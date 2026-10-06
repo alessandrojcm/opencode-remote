@@ -30,6 +30,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Cloudflare agent primitives catalogue](issues/05-cloudflare-agent-primitives.md) — OpenCode workerd in a plain SQLite DO (not Agents SDK), DO alarms for lifecycle, Access only as edge gate, Secrets Store unfit for per-User secrets, Static Assets for the PWA
 - [Provider and MCP auth in the workerd profile](issues/06-provider-and-mcp-auth-in-workerd.md) — credentials sit raw in the Brain's SQLite, not User-partitioned; API keys and device flows work, localhost OAuth (incl. remote MCP OAuth) doesn't; stdio MCP can run on the Devbox
 - [Persisting uncommitted Devbox work](issues/07-devbox-workspace-persistence.md) — destroy wipes storage; push a Session WIP branch to GitHub before destroying; idle *stop* would keep files instead
+- [Namespace API from workerd](issues/16-namespace-api-from-workerd.md) — lifecycle is unary Connect over `fetch` (private endpoint, support unconfirmed); commands, files and PTY ride a WebSocket gateway as gRPC/HTTP2 and SSH/SFTP; OIDC needs Namespace to register an issuer
 
 ## Not yet specified
 
