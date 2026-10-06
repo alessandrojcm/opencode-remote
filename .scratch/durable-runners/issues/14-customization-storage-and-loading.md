@@ -2,9 +2,13 @@
 
 Type: grilling
 Status: open
-Blocked by: 03, 09
+Blocked by: 03, 09, 26
 Map: [../map.md](../map.md)
 
 ## Question
 
 Given what the DO can do at runtime, how are Customizations (skills, plugins, agents, config) stored, versioned, loaded, and rolled back? How does the agent write a new plugin for itself and have it take effect, and what stops a bad self-written plugin from bricking the Brain?
+
+## Comments
+
+- Agent-written plugins must reload without a redeploy, like OpenCode on Bun; the user rejected a rebuild-and-redeploy pipeline as the default answer. Decide after [Self-written plugin hot-load spike](26-self-written-plugin-spike.md).

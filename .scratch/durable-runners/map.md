@@ -12,7 +12,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - Every grilling session uses `/grilling` and `/domain-modeling`; research tickets use `/research` and cite primary sources (OpenCode V2 source is the `opencode` project reference, branch `v2`).
 - Hard constraints: the Brain lives in a Durable Object, fully detached from Devboxes. One Devbox per Session, destroyed when idle; it never outlives its usefulness.
 - Code persists by committing and pushing to the version control system the Project was cloned from (GitHub for now). The Devbox gets that host's credentials.
-- Self-modification is a core goal, not optional: losing it would be a big downgrade from OpenCode V2.
+- Self-modification is a core goal, not optional: losing it would be a big downgrade from OpenCode V2. Agent-written plugins (TypeScript + npm deps) must go live without a redeploy, as on Bun. This is a deliberate stress test of Cloudflare's runtime-code primitives (Worker Loader, DO storage, Artifacts); don't settle for skills-only or a redeploy pipeline without proving the harder path fails.
 - Model providers: whatever OpenCode supports, bring-your-own credentials per User.
 - Prefer a Cloudflare agent primitive (Agents SDK, Artifacts, Workflows, Secrets Store, Access, Worker Loader, …) when it fits; say why when we don't use one.
 - Execution override: `prototype` and `task` tickets may produce throwaway spike code on `spike/<name>` branches. Production building happens after the map.
@@ -25,7 +25,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 
 - [Namespace Devbox API capabilities](issues/01-namespace-devbox-api.md) — full lifecycle/exec/file/PTY coverage over a Connect HTTP API; Node SDK not proven on workerd; delete wipes storage; $0.004/Devbox Minute; scoped token, no Cloudflare OIDC yet
 - [OpenCode V2 remote execution seam](issues/02-opencode-remote-execution-seam.md) — a Namespace Workspace driver per Session covers file tools and command spawning; Shell, Pty, FileSystem endpoints, Vcs and Snapshot need replacements that the Promise SDK can't inject
-- [Runtime-mutable storage for self-modification in a DO](issues/03-do-runtime-filesystem-self-modification.md) — no durable DO filesystem; DO SQLite + R2 (Artifacts optional) as store; skills loadable via a bridge plugin, self-written plugins need Dynamic Workers or a rebuild pipeline
+- [Runtime-mutable storage for self-modification in a DO](issues/03-do-runtime-filesystem-self-modification.md) — no durable DO filesystem; DO SQLite + R2 (Artifacts optional) as store; skills loadable via a bridge plugin, self-written plugins can't be imported into the Brain isolate (no eval, fixed module graph); Worker Loader is the path to stress-test
 - [Reuse OpenCode's web UI or build a Svelte client](issues/04-opencode-ui-reuse.md) — build a Svelte PWA on the OpenCode HTTP API behind an authenticated facade; OpenCode's Solid UI isn't reusable
 - [Cloudflare agent primitives catalogue](issues/05-cloudflare-agent-primitives.md) — OpenCode workerd in a plain SQLite DO (not Agents SDK), DO alarms for lifecycle, Access only as edge gate, Secrets Store unfit for per-User secrets, Static Assets for the PWA
 - [Provider and MCP auth in the workerd profile](issues/06-provider-and-mcp-auth-in-workerd.md) — credentials sit raw in the Brain's SQLite, not User-partitioned; API keys and device flows work, localhost OAuth (incl. remote MCP OAuth) doesn't; stdio MCP can run on the Devbox
