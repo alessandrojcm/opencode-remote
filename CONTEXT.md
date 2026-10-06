@@ -25,7 +25,7 @@ A throwaway Namespace machine where one Session's tools execute; created for a S
 _Avoid_: Sandbox, instance, environment, dev box
 
 **Blueprint**:
-The recipe a Project uses to build a Devbox (base image, setup steps, services).
+The recipe a Project uses to build a Devbox (base image, setup steps, services). Distinct from a **Namespace Blueprint**, Namespace's own stored Devbox definition, which may be one way a Blueprint is realized.
 _Avoid_: Template, environment, image
 
 **Customization**:

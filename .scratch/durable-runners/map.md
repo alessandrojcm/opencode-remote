@@ -4,7 +4,7 @@ Label: wayfinder:map
 
 ## Destination
 
-A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA on Cloudflare, picks a Project, and starts a Session; the Brain (OpenCode V2 in a Durable Object) runs the agent loop and executes tools on a throwaway Devbox in Namespace built from the Project's Blueprint; the Session survives the User's device going away; Customizations (skills and plugins written by the User or by the agent itself) persist in the Brain. Built for one User, but with per-User data isolation so others can use it later.
+A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA on Cloudflare, picks a Project, and starts a Session; the Brain (OpenCode V2 in a Durable Object) runs the agent loop and executes tools on a throwaway Devbox in Namespace built from the Project's Blueprint; the Session survives the User's device going away; Customizations (skills and plugins written by the User or by the agent itself) work as in vanilla OpenCode: global ones persist in the Brain, Project ones in the Project's repo. Built for one User, but with per-User data isolation so others can use it later.
 
 ## Notes
 
@@ -34,6 +34,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Workerd remote service composition](issues/17-workerd-remote-service-composition.md) — public SDK can't inject remote services; spike via internal `ServerFetch`/`EmbeddedHost` overrides, product needs an upstream additive replacements option (fork as fallback)
 - [Agent-written plugins via Worker Loader](issues/25-worker-loader-for-opencode-plugins.md) — feasible: `@cloudflare/worker-bundler` builds TS + npm at runtime, Worker Loader runs it by content hash, a trusted bridge proxies a narrowed remote-plugin contract into OpenCode; open beta, Workers Paid
 - [Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md) — add an upstream location-aware `ConfigSource` beneath `Config` that yields global Customizations from the Brain, then Project ones from the Devbox (or a pinned GitHub tree), keeping vanilla precedence; no virtual filesystem, no bridge transform; Project plugins still go through the Worker Loader bridge
+- [Durable Object topology and ownership](issues/09-durable-object-topology.md) — one Brain (one OpenCode instance) per User, routed by `idFromName(userId)`; stores only what OpenCode stores (Project = `/projects/<owner>/<repo>`, Devbox = Workspace binding); no Session cap, stress-test it; plugin spike now tests the Brain itself as a Dynamic Worker first
 
 ## Not yet specified
 
@@ -49,7 +50,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 
 ## Out of scope
 
-- Cloudflare Sandbox/Containers as the Devbox — Namespace is a fixed constraint ([Cloudflare agent primitives catalogue](issues/05-cloudflare-agent-primitives.md)).
+- Cloudflare Sandbox/Containers as the Devbox — Namespace is a fixed constraint (Sandbox as a *plugin runtime* is still explored in [Self-written plugin hot-load spike](issues/26-self-written-plugin-spike.md)) ([Cloudflare agent primitives catalogue](issues/05-cloudflare-agent-primitives.md)).
 - Version control hosts other than GitHub (for now).
 - A shared, operator-paid model key.
 - Pooled or pre-warmed shared Devboxes — conflicts with one throwaway Devbox per Session ([Namespace Devbox API capabilities](issues/01-namespace-devbox-api.md)).

@@ -7,6 +7,16 @@ Map: [../map.md](../map.md)
 
 ## Question
 
+**Reframed by [Durable Object topology and ownership](09-durable-object-topology.md).** The Brain is just OpenCode and should behave exactly like vanilla, including native plugins. Compare these three hosting models side by side, in this order, on the same loop and measurements. Within each one, store plugin source in DO storage or in Cloudflare Artifacts (closed beta).
+
+- **A (primary): the Brain itself as a Dynamic Worker.** This is item 6 of Part B below, promoted. OpenCode and the User's plugins (global plus Project) are bundled together and loaded through Worker Loader. A thin DO owns storage and passes it in as an RPC binding, so plugins run natively in-isolate with no bridge. Key risks: OpenCode's synchronous DO SQLite (`sql.exec`) behind an RPC stub; bundle size and rebuild time on every plugin change (64 MiB Worker size, 1 s startup); eviction recovery; and how Project plugins change the bundle per Project.
+- **B (fallback): the plugin as a separate Dynamic Worker behind the trusted RPC bridge.** This is the original framing below, plus Part B items 1–5.
+- **C (explore): [Cloudflare Sandbox](https://developers.cloudflare.com/sandbox/) as the plugin runtime.** A container running Bun could load plugins the vanilla way: native TypeScript, real npm installs, no bundler. Check whether it can host plugins for a Brain that stays in a DO, which still means a bridge. The alternative, OpenCode itself running in the Sandbox, would break the hard constraint that the Brain lives in a DO, so record what that would cost rather than adopt it. Note the map rules out Sandbox only *as the Devbox*. Measure cold start, cost while idle, how state survives the container sleeping, and latency per hook call.
+
+Compilation (TypeScript plus npm) is needed for A and B because Worker Loader accepts JS/Python modules only, with no build step. Use `@cloudflare/worker-bundler`, or build with Bun on the Devbox when one is running. Worker Loader IDs are always `<userId>:<hash of code + config>`.
+
+Original framing (still applies to B):
+
 Does the end-to-end self-modification loop actually work on Cloudflare? Spike: in a Brain on workerd, the agent writes a TypeScript plugin with at least one npm dependency (e.g. a new tool, or a new provider), it's stored durably, transpiled and bundled at runtime, loaded via Worker Loader (or whatever [Agent-written plugins via Worker Loader](25-worker-loader-for-opencode-plugins.md) recommends), registered with OpenCode through an RPC bridge, and usable in the next turn without a redeploy. Then: survive a DO eviction (plugin reloads on wake), and roll back a deliberately broken plugin without bricking the Brain. Measure load latency and cost. Spike code on `spike/self-written-plugin`.
 
 **Part B: do we really have to give up full plugins?** The research excluded some capabilities because they *seemed* not to cross an isolate boundary. They aren't proven impossible. Try to break that assumption, one capability at a time, and record for each whether it works, works degraded, or is impossible, with the reason:
