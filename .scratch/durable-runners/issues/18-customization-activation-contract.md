@@ -8,3 +8,7 @@ Map: [../map.md](../map.md)
 ## Question
 
 What is the contract for agent-authored code becoming live in the Brain? Source schema, validation/build step, capability allowlist, health check on activation, revision pinning by content hash, failure isolation (so a bad plugin can't brick the Brain or other Users), approval by the User, and rollback.
+
+## Comments
+
+- From [Agent-written plugins via Worker Loader](25-worker-loader-for-opencode-plugins.md): the contract has two artifacts, an agent-authored remote-plugin manifest (capabilities + declarative registrations) and a compiler-produced content-hash module set. Cover the npm package/version policy, size limits, `globalOutbound: null` by default, scoped capability stubs, health check, timeouts, and rollback to the last known-good hash.

@@ -32,6 +32,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Persisting uncommitted Devbox work](issues/07-devbox-workspace-persistence.md) — destroy wipes storage; push a Session WIP branch to GitHub before destroying; idle *stop* would keep files instead
 - [Namespace API from workerd](issues/16-namespace-api-from-workerd.md) — lifecycle is unary Connect over `fetch` (private endpoint, support unconfirmed); commands, files and PTY ride a WebSocket gateway as gRPC/HTTP2 and SSH/SFTP; OIDC needs Namespace to register an issuer
 - [Workerd remote service composition](issues/17-workerd-remote-service-composition.md) — public SDK can't inject remote services; spike via internal `ServerFetch`/`EmbeddedHost` overrides, product needs an upstream additive replacements option (fork as fallback)
+- [Agent-written plugins via Worker Loader](issues/25-worker-loader-for-opencode-plugins.md) — feasible: `@cloudflare/worker-bundler` builds TS + npm at runtime, Worker Loader runs it by content hash, a trusted bridge proxies a narrowed remote-plugin contract into OpenCode; open beta, Workers Paid
 
 ## Not yet specified
 
