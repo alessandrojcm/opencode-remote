@@ -8,3 +8,7 @@ Map: [../map.md](../map.md)
 ## Question
 
 Does the riskiest path work end to end? Spike: OpenCode V2 booted in a DO via `@opencode/sdk/workerd`, one Session, a Namespace Devbox created for it, and the agent's bash/read/edit tools executing on that Devbox. Measure latency per tool call and confirm the Session resumes after DO eviction. Spike code on `spike/brain-to-devbox`.
+
+## Comments
+
+- Use the internal composition route from [Workerd remote service composition](17-workerd-remote-service-composition.md); watch upstream #42184 (workerd shell permission parser).

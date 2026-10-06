@@ -31,6 +31,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Provider and MCP auth in the workerd profile](issues/06-provider-and-mcp-auth-in-workerd.md) — credentials sit raw in the Brain's SQLite, not User-partitioned; API keys and device flows work, localhost OAuth (incl. remote MCP OAuth) doesn't; stdio MCP can run on the Devbox
 - [Persisting uncommitted Devbox work](issues/07-devbox-workspace-persistence.md) — destroy wipes storage; push a Session WIP branch to GitHub before destroying; idle *stop* would keep files instead
 - [Namespace API from workerd](issues/16-namespace-api-from-workerd.md) — lifecycle is unary Connect over `fetch` (private endpoint, support unconfirmed); commands, files and PTY ride a WebSocket gateway as gRPC/HTTP2 and SSH/SFTP; OIDC needs Namespace to register an issuer
+- [Workerd remote service composition](issues/17-workerd-remote-service-composition.md) — public SDK can't inject remote services; spike via internal `ServerFetch`/`EmbeddedHost` overrides, product needs an upstream additive replacements option (fork as fallback)
 
 ## Not yet specified
 
@@ -41,6 +42,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - **Smarter Devbox lifecycle**: beyond idle timeout + hard deadline (e.g. pre-warming, suspend/resume) once the simple policy exists.
 - **Per-Project Customization opt-in**: whether a Project can enable or disable specific Customizations.
 - **AI Gateway**: routing model traffic through Cloudflare AI Gateway for logging, caching, or limits.
+- **Upstream contribution**: proposing the workerd remote-service composition option to OpenCode (and tracking #45612, #42184) — a build prerequisite rather than a decision; shape it once the spike shows which services matter.
 - **Offline PWA behaviour**: what the app does without a connection.
 
 ## Out of scope
