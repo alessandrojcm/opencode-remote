@@ -1,0 +1,10 @@
+# Brain-to-Devbox walking skeleton
+
+Type: prototype
+Status: open
+Blocked by: 01, 02
+Map: [../map.md](../map.md)
+
+## Question
+
+Does the riskiest path work end to end? Spike: OpenCode V2 booted in a DO via `@opencode/sdk/workerd`, one Session, a Namespace Devbox created for it, and the agent's bash/read/edit tools executing on that Devbox. Measure latency per tool call and confirm the Session resumes after DO eviction. Spike code on `spike/brain-to-devbox`.
