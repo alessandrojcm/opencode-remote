@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/opencode-remote-execution-seam`, findings at `.scratch/durable-runners/research/opencode-remote-execution-seam.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question

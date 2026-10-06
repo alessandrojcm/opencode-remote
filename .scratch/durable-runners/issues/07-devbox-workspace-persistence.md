@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/devbox-workspace-persistence`, findings at `.scratch/durable-runners/research/devbox-workspace-persistence.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question

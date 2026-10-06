@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/do-runtime-filesystem-self-modification`, findings at `.scratch/durable-runners/research/do-runtime-filesystem-self-modification.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question

@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/provider-and-mcp-auth-in-workerd`, findings at `.scratch/durable-runners/research/provider-and-mcp-auth-in-workerd.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question

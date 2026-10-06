@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/cloudflare-agent-primitives`, findings at `.scratch/durable-runners/research/cloudflare-agent-primitives.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question

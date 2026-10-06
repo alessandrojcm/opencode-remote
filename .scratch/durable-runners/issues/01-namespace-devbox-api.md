@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/namespace-devbox-api`, findings at `.scratch/durable-runners/research/namespace-devbox-api.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question

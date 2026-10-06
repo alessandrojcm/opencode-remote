@@ -3,6 +3,7 @@
 Type: research
 Status: open
 Blocked by: none
+Research: branch `research/opencode-ui-reuse`, findings at `.scratch/durable-runners/research/opencode-ui-reuse.md` on that branch
 Map: [../map.md](../map.md)
 
 ## Question
