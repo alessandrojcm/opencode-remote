@@ -33,6 +33,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Namespace API from workerd](issues/16-namespace-api-from-workerd.md) — lifecycle is unary Connect over `fetch` (private endpoint, support unconfirmed); commands, files and PTY ride a WebSocket gateway as gRPC/HTTP2 and SSH/SFTP; OIDC needs Namespace to register an issuer
 - [Workerd remote service composition](issues/17-workerd-remote-service-composition.md) — public SDK can't inject remote services; spike via internal `ServerFetch`/`EmbeddedHost` overrides, product needs an upstream additive replacements option (fork as fallback)
 - [Agent-written plugins via Worker Loader](issues/25-worker-loader-for-opencode-plugins.md) — feasible: `@cloudflare/worker-bundler` builds TS + npm at runtime, Worker Loader runs it by content hash, a trusted bridge proxies a narrowed remote-plugin contract into OpenCode; open beta, Workers Paid
+- [Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md) — add an upstream location-aware `ConfigSource` beneath `Config` that yields global Customizations from the Brain, then Project ones from the Devbox (or a pinned GitHub tree), keeping vanilla precedence; no virtual filesystem, no bridge transform; Project plugins still go through the Worker Loader bridge
 
 ## Not yet specified
 
@@ -43,7 +44,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - **Smarter Devbox lifecycle**: beyond idle timeout + hard deadline (e.g. pre-warming, suspend/resume) once the simple policy exists.
 - **Per-Project Customization opt-in**: whether a Project can enable or disable specific Customizations.
 - **AI Gateway**: routing model traffic through Cloudflare AI Gateway for logging, caching, or limits.
-- **Upstream contribution**: proposing the workerd remote-service composition option to OpenCode (and tracking #45612, #42184) — a build prerequisite rather than a decision; shape it once the spike shows which services matter.
+- **Upstream contribution**: proposing the workerd remote-service composition option and the location-aware `ConfigSource` ([Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md)) to OpenCode (and tracking #45612, #42184) — a build prerequisite rather than a decision; shape it once the spike shows which services matter.
 - **Offline PWA behaviour**: what the app does without a connection.
 
 ## Out of scope
