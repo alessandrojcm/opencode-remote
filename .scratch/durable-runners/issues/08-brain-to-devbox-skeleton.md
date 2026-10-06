@@ -12,3 +12,4 @@ Does the riskiest path work end to end? Spike: OpenCode V2 booted in a DO via `@
 ## Comments
 
 - Use the internal composition route from [Workerd remote service composition](17-workerd-remote-service-composition.md); watch upstream #42184 (workerd shell permission parser).
+- From [Durable Object topology and ownership](09-durable-object-topology.md): include a stress test. With one per-User Brain and no cap on concurrent Sessions, add Sessions until something breaks, and record which limit gave out first: memory (128 MB), single-thread CPU, the 6 simultaneous outbound connections, or storage.

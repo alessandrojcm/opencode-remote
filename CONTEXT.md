@@ -17,7 +17,7 @@ One OpenCode conversation with an agent, living in the Brain, scoped to a Projec
 _Avoid_: Run, thread, chat
 
 **Brain**:
-The OpenCode server and agent loop running inside a Cloudflare Durable Object; it holds Session state and outlives any Devbox.
+The OpenCode server and agent loop running inside a Cloudflare Durable Object; each User has exactly one, holding all their Projects' Sessions and their global Customizations, and it outlives any Devbox.
 _Avoid_: Server, backend, runner
 
 **Devbox**:
@@ -29,5 +29,5 @@ The recipe a Project uses to build a Devbox (base image, setup steps, services).
 _Avoid_: Template, environment, image
 
 **Customization**:
-A skill, plugin, or similar addition a User (or the agent acting for them) makes to their Brain, persisting independently of any Devbox.
+A skill, plugin, agent, command, instruction, or config a User (or the agent acting for them) adds to OpenCode, at one of two levels, as in vanilla OpenCode. A **global Customization** belongs to the User, applies to all their Projects, and persists in the Brain independently of any Devbox. A **Project Customization** lives in the Project's repository and persists through version control.
 _Avoid_: Extension, add-on, self-modification (as a noun)
