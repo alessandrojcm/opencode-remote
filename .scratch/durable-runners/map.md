@@ -23,6 +23,8 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 
 <!-- one line per closed ticket: [title](issues/NN-slug.md) — gist -->
 
+- [Namespace Devbox API capabilities](issues/01-namespace-devbox-api.md) — full lifecycle/exec/file/PTY coverage over a Connect HTTP API; Node SDK not proven on workerd; delete wipes storage; $0.004/Devbox Minute; scoped token, no Cloudflare OIDC yet
+
 ## Not yet specified
 
 - **Hosted vs self-hosted distribution**: publish a hosted service, or a repo people deploy to their own Cloudflare + Namespace accounts. Affects auth provider choice, billing, and who owns Namespace credentials.
@@ -38,3 +40,4 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 
 - Version control hosts other than GitHub (for now).
 - A shared, operator-paid model key.
+- Pooled or pre-warmed shared Devboxes — conflicts with one throwaway Devbox per Session ([Namespace Devbox API capabilities](issues/01-namespace-devbox-api.md)).
