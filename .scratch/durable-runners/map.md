@@ -24,6 +24,12 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 <!-- one line per closed ticket: [title](issues/NN-slug.md) — gist -->
 
 - [Namespace Devbox API capabilities](issues/01-namespace-devbox-api.md) — full lifecycle/exec/file/PTY coverage over a Connect HTTP API; Node SDK not proven on workerd; delete wipes storage; $0.004/Devbox Minute; scoped token, no Cloudflare OIDC yet
+- [OpenCode V2 remote execution seam](issues/02-opencode-remote-execution-seam.md) — a Namespace Workspace driver per Session covers file tools and command spawning; Shell, Pty, FileSystem endpoints, Vcs and Snapshot need replacements that the Promise SDK can't inject
+- [Runtime-mutable storage for self-modification in a DO](issues/03-do-runtime-filesystem-self-modification.md) — no durable DO filesystem; DO SQLite + R2 (Artifacts optional) as store; skills loadable via a bridge plugin, self-written plugins need Dynamic Workers or a rebuild pipeline
+- [Reuse OpenCode's web UI or build a Svelte client](issues/04-opencode-ui-reuse.md) — build a Svelte PWA on the OpenCode HTTP API behind an authenticated facade; OpenCode's Solid UI isn't reusable
+- [Cloudflare agent primitives catalogue](issues/05-cloudflare-agent-primitives.md) — OpenCode workerd in a plain SQLite DO (not Agents SDK), DO alarms for lifecycle, Access only as edge gate, Secrets Store unfit for per-User secrets, Static Assets for the PWA
+- [Provider and MCP auth in the workerd profile](issues/06-provider-and-mcp-auth-in-workerd.md) — credentials sit raw in the Brain's SQLite, not User-partitioned; API keys and device flows work, localhost OAuth (incl. remote MCP OAuth) doesn't; stdio MCP can run on the Devbox
+- [Persisting uncommitted Devbox work](issues/07-devbox-workspace-persistence.md) — destroy wipes storage; push a Session WIP branch to GitHub before destroying; idle *stop* would keep files instead
 
 ## Not yet specified
 
@@ -38,6 +44,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 
 ## Out of scope
 
+- Cloudflare Sandbox/Containers as the Devbox — Namespace is a fixed constraint ([Cloudflare agent primitives catalogue](issues/05-cloudflare-agent-primitives.md)).
 - Version control hosts other than GitHub (for now).
 - A shared, operator-paid model key.
 - Pooled or pre-warmed shared Devboxes — conflicts with one throwaway Devbox per Session ([Namespace Devbox API capabilities](issues/01-namespace-devbox-api.md)).
