@@ -10,7 +10,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 
 - Domain glossary: `CONTEXT.md` (User, Project, Session, Brain, Devbox, Blueprint, Customization). Use those terms.
 - Every grilling session uses `/grilling` and `/domain-modeling`; research tickets use `/research` and cite primary sources (OpenCode V2 source is the `opencode` project reference, branch `v2`).
-- Hard constraints: the Brain lives in a Durable Object, fully detached from Devboxes. One Devbox per Session, destroyed when idle; it never outlives its usefulness.
+- Hard constraints: the Brain lives in a Durable Object, fully detached from Devboxes. At most one Devbox per Session at a time: stopped when idle, destroyed after a User-set idle time (after a WIP checkpoint); it never outlives its usefulness.
 - Code persists by committing and pushing to the version control system the Project was cloned from (GitHub for now). The Devbox gets that host's credentials.
 - Self-modification is a core goal, not optional: losing it would be a big downgrade from OpenCode V2. Agent-written plugins (TypeScript + npm deps) must go live without a redeploy, as on Bun. This is a deliberate stress test of Cloudflare's runtime-code primitives (Worker Loader, DO storage, Artifacts); don't settle for skills-only or a redeploy pipeline without proving the harder path fails.
 - Model providers: whatever OpenCode supports, bring-your-own credentials per User.
@@ -36,6 +36,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md) — add an upstream location-aware `ConfigSource` beneath `Config` that yields global Customizations from the Brain, then Project ones from the Devbox (or a pinned GitHub tree), keeping vanilla precedence; no virtual filesystem, no bridge transform; Project plugins still go through the Worker Loader bridge
 - [Durable Object topology and ownership](issues/09-durable-object-topology.md) — one Brain (one OpenCode instance) per User, routed by `idFromName(userId)`; stores only what OpenCode stores (Project = `/projects/<owner>/<repo>`, Devbox = Workspace binding); no Session cap, stress-test it; plugin spike now tests the Brain itself as a Dynamic Worker first
 - [Auth and User isolation](issues/10-auth-and-user-isolation.md) — Sign in with GitHub at the edge Worker, operator-only allowlist; user id `github:<numeric id>`; stateless signed `HttpOnly` cookie authenticates API and event stream with `Origin` checks; Brain reachable only via the Worker's DO binding and checks its owner id; no Access, no OpenCode password
+- [Devbox lifecycle policy](issues/11-devbox-lifecycle-policy.md) — provisioned at Session creation; User-set idle *stop* (10 min) then *destroy* (2 h) counted from waiting-on-User, after a WIP push; never deleted with unpushed work (retry while stopped); Brain-owned via DO alarms with Namespace timeouts as backstop; agent gets a non-resuming message; UI shows state and rebuilds on send
 
 ## Not yet specified
 
@@ -44,7 +45,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - **Cross-User / shared data**: whether anything needs a database beyond each DO's SQLite (Turso, D1). Likely only once there is shared or aggregated data.
 - **Notifications**: telling a User on their phone when the agent needs a permission answer or finishes (Web Push from the PWA).
 - **Cost controls**: per-User budgets for Devbox minutes and model spend; what happens when exceeded.
-- **Smarter Devbox lifecycle**: beyond idle timeout + hard deadline (e.g. pre-warming, suspend/resume) once the simple policy exists.
+- **Smarter Devbox lifecycle**: beyond the two-tier stop/destroy policy ([Devbox lifecycle policy](issues/11-devbox-lifecycle-policy.md)) — e.g. a *Keep alive* override, pre-warming, per-Project timer overrides.
 - **Per-Project Customization opt-in**: whether a Project can enable or disable specific Customizations.
 - **AI Gateway**: routing model traffic through Cloudflare AI Gateway for logging, caching, or limits.
 - **Upstream contribution**: proposing the workerd remote-service composition option and the location-aware `ConfigSource` ([Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md)) to OpenCode (and tracking #45612, #42184) — a build prerequisite rather than a decision; shape it once the spike shows which services matter.

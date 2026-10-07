@@ -25,7 +25,7 @@ The OpenCode server and agent loop running inside a Cloudflare Durable Object; e
 _Avoid_: Server, backend, runner
 
 **Devbox**:
-A throwaway Namespace machine where one Session's tools execute; created for a Session and destroyed when it ends.
+A throwaway Namespace machine where one Session's tools execute. A Session has at most one Devbox at a time but may go through several over its life: an idle Devbox is stopped, then destroyed, and a fresh one is built when the Session resumes. The Session's work carries over between them in version control, not on the machine.
 _Avoid_: Sandbox, instance, environment, dev box
 
 **Blueprint**:
