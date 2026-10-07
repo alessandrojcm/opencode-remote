@@ -18,3 +18,4 @@ How does the provisioning agent from [Blueprint definition and authorship](12-bl
 
 ## Comments
 - From [Credential storage and injection](13-credential-storage-and-injection.md): the agent reads the repo from the Brain with a GitHub App installation token limited to that repo and `contents: read`. It creates Blueprints in the User's own linked Namespace workspace, and the smoke-check Devbox gets the declared Secrets as create env.
+- From [PWA feature scope and UI approach](15-pwa-feature-scope.md): the proposal is reached from *Add Project* (repo picked from the GitHub App installation). A proposal that's ready or a failed smoke check sends a Web Push to the User. The UI kit is Tailwind + shadcn-svelte, phone-first.
