@@ -18,3 +18,4 @@ Host the Brain as `@opencode/sdk/workerd` directly in a SQLite-backed DO (10 GB 
 
 - [Credential storage and injection](13-credential-storage-and-injection.md) must pick an encrypted per-User store (not Secrets Store).
 - Use hibernatable WebSockets/SSE for UI connections so idle clients don't bill DO duration — relevant to [Browser-to-Brain API contract](19-browser-to-brain-api-contract.md).
+- Superseded in part by [Capabilities deferred from the minimal slice](20-deferred-opencode-capabilities.md): Artifacts is now **in** the slice, as a per-Session store for OpenCode snapshot refs. GitHub stays the source of truth for code.

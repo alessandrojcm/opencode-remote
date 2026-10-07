@@ -13,3 +13,4 @@ How does the Brain talk to a Devbox for commands, files and (optionally) termina
 
 - From [Durable Object topology and ownership](09-durable-object-topology.md): the Brain is per User and runs any number of Sessions. Decide whether the SSH/SFTP and gRPC-over-HTTP/2 transport runs in the Brain's single thread or in one DO per Devbox that the Brain calls over RPC. The walking skeleton's stress test should measure transport CPU.
 - Correction: the 6-connection limit only covers connections still waiting for response headers (Workers limits docs), so long-lived gateway streams do not consume it.
+- Hard requirements from [Capabilities deferred from the minimal slice](20-deferred-opencode-capabilities.md): long-lived **bidirectional stdin** for stdio MCP, the full Shell contract (background executions with output cursor, cancel, reattach by id), and every FileSystem operation including write. Pty is not needed (the User terminal is `devbox ssh`).
