@@ -35,10 +35,12 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Agent-written plugins via Worker Loader](issues/25-worker-loader-for-opencode-plugins.md) — feasible: `@cloudflare/worker-bundler` builds TS + npm at runtime, Worker Loader runs it by content hash, a trusted bridge proxies a narrowed remote-plugin contract into OpenCode; open beta, Workers Paid
 - [Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md) — add an upstream location-aware `ConfigSource` beneath `Config` that yields global Customizations from the Brain, then Project ones from the Devbox (or a pinned GitHub tree), keeping vanilla precedence; no virtual filesystem, no bridge transform; Project plugins still go through the Worker Loader bridge
 - [Durable Object topology and ownership](issues/09-durable-object-topology.md) — one Brain (one OpenCode instance) per User, routed by `idFromName(userId)`; stores only what OpenCode stores (Project = `/projects/<owner>/<repo>`, Devbox = Workspace binding); no Session cap, stress-test it; plugin spike now tests the Brain itself as a Dynamic Worker first
+- [Auth and User isolation](issues/10-auth-and-user-isolation.md) — Sign in with GitHub at the edge Worker, operator-only allowlist; user id `github:<numeric id>`; stateless signed `HttpOnly` cookie authenticates API and event stream with `Origin` checks; Brain reachable only via the Worker's DO binding and checks its owner id; no Access, no OpenCode password
 
 ## Not yet specified
 
 - **Hosted vs self-hosted distribution**: publish a hosted service, or a repo people deploy to their own Cloudflare + Namespace accounts. Affects auth provider choice, billing, and who owns Namespace credentials.
+- **Auth library and open sign-up**: replacing the hand-rolled GitHub sign-in with Better Auth (or similar), opening sign-up beyond the operator allowlist, and revoking one Sign-in at a time. Revisit with hosted vs self-hosted; the library likely needs shared storage (D1).
 - **Cross-User / shared data**: whether anything needs a database beyond each DO's SQLite (Turso, D1). Likely only once there is shared or aggregated data.
 - **Notifications**: telling a User on their phone when the agent needs a permission answer or finishes (Web Push from the PWA).
 - **Cost controls**: per-User budgets for Devbox minutes and model spend; what happens when exceeded.

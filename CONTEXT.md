@@ -14,7 +14,11 @@ _Avoid_: Workspace, repo (when meaning the settings too)
 
 **Session**:
 One OpenCode conversation with an agent, living in the Brain, scoped to a Project.
-_Avoid_: Run, thread, chat
+_Avoid_: Run, thread, chat, login session
+
+**Sign-in**:
+One browser or device signed in as a User. Signing out or expiring ends the Sign-in, never a Session.
+_Avoid_: Login session, session (when meaning authentication)
 
 **Brain**:
 The OpenCode server and agent loop running inside a Cloudflare Durable Object; each User has exactly one, holding all their Projects' Sessions and their global Customizations, and it outlives any Devbox.
