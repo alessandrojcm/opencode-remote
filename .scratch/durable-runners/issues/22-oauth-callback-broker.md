@@ -12,3 +12,4 @@ Does the minimal slice need browser-redirect OAuth (provider logins, remote MCP 
 ## Comments
 
 - From [Credential storage and injection](13-credential-storage-and-injection.md): completed OAuth credentials live in the Brain's OpenCode credential store (no app-layer encryption in the slice). Pending attempts must live in DO storage to survive eviction, as Link Namespace keeps its `login_id`. A GitHub App now handles sign-in, so the broker may share the edge Worker's callback route.
+- From [Browser-to-Brain API contract](19-browser-to-brain-api-contract.md): `integration.oauth.*` is off the gateway allowlist until this ticket decides the broker. If it's built, the callback goes under `/auth/*` or `/oauth/*` in the gateway, and the OAuth routes are added to the allowlist deliberately.

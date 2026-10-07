@@ -42,6 +42,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Session-branch Git proxy](issues/29-session-branch-git-proxy.md) — feasible: a streaming smart-HTTP relay in the Worker checks receive-pack commands before any pack bytes go upstream; Devbox gets a short-lived HMAC capability; one push capped by Cloudflare's inbound body limit (100 MB on Free/Pro); no LFS; v2 and error behaviour to verify in the skeleton
 - [PWA feature scope and UI approach](issues/15-pwa-feature-scope.md) — phone-first Svelte 5 PWA, Tailwind + shadcn-svelte, no OpenCode UI packages; six screens (sign in, onboarding checklist, Projects, Sessions, Session, Settings); read-only Customization list with load status; Web Push in the slice (Brain-sent, one subscription per Sign-in, suppressed by the Brain while the Session is visible); app-shell caching only, no offline queue; stack and transport moved to the API contract
 - [SvelteKit as the edge Worker](issues/30-sveltekit-as-edge-worker.md) — `adapter-cloudflare` owns the Worker entry, can't export the Brain DO without an unsupported wrapper, drops `ctx`, WebSocket pass-through unverified; favours `adapter-static` beside a hand-written gateway Worker (a screen-shaped API can still live there)
+- [Browser-to-Brain API contract](issues/19-browser-to-brain-api-contract.md) — static SvelteKit PWA on a hand-written gateway Worker that also exports the Brain; `@opencode/client` at `/api/oc` through a deny-by-default route allowlist (no `credential.list`, fs, pty, shell, config writes); product routes `/api/app/*` in the Brain DO class with DO KV state; `signInId` in the cookie; SSE `/api/event` while visible, re-fetch on reconnect, presence heartbeat for push suppression
 
 ## Not yet specified
 
@@ -56,6 +57,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - **AI Gateway**: routing model traffic through Cloudflare AI Gateway for logging, caching, or limits.
 - **Upstream contribution**: proposing the workerd remote-service composition option and the location-aware `ConfigSource` ([Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md)) to OpenCode (and tracking #45612, #42184) — a build prerequisite rather than a decision; shape it once the spike shows which services matter.
 - **Offline PWA behaviour**: what the app does without a connection.
+- **Live transport upgrades**: a hibernatable WebSocket instead of SSE so an idle Brain can sleep, and resuming with the experimental `session.log?after=<seq>` cursor instead of re-fetching long transcripts ([Browser-to-Brain API contract](issues/19-browser-to-brain-api-contract.md)).
 - **Faster Devbox boots**: custom Dockerfile images built with `devbox image build` (needs a builder flow and Namespace credentials on a Devbox), per-site image optimisation, Cache Volumes, replacing per-Devbox `initScript` runs ([Blueprint definition and authorship](issues/12-blueprint-definition.md)).
 - **Sharing Blueprints between Users**: today each User's catalogue is private.
 - **Voice dictation**: describing a Blueprint (and maybe prompting) by voice in the PWA.
