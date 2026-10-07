@@ -1,0 +1,8 @@
+default_provider = "keychain"
+
+[providers.keychain]
+type = "keychain"
+service = "fnox"
+
+[secrets]
+NSC_TOKEN= { provider = "keychain", value = "NSC_TOKEN" }

@@ -1,0 +1,4 @@
+[tools]
+fnox = "latest"
+node = "latest"
+pnpm = "latest"
