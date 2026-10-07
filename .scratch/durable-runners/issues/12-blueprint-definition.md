@@ -43,3 +43,4 @@ Graduated: [Provisioning agent](28-provisioning-agent.md).
 ## Comments
 
 - Correction from [Credential storage and injection](13-credential-storage-and-injection.md): each User links their own Namespace workspace. Their Blueprint catalogue is the Namespace Blueprints in *their* workspace, not the operator's, so the user-id name prefix and label are no longer an isolation boundary (keep the label to tell our Blueprints from the User's others). Secret values are passed as Devbox create env by the Brain, never stored in the Namespace Blueprint or vault.
+- From [Confirm Namespace's supported interfaces](24-confirm-namespace-interfaces.md): Blueprint `list` has no label filter (filter client-side), and a Blueprint-based `devboxes.create` cannot override `initScript`/`environment`, so the repo startup script runs as a post-boot exec.
