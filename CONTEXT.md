@@ -9,7 +9,7 @@ A person with their own isolated set of Projects, credentials, and Sessions.
 _Avoid_: Account, tenant, customer
 
 **Project**:
-A code repository plus the settings a User keeps for working on it, including its Blueprint.
+A code repository plus the settings a User keeps for working on it, including its Project setup.
 _Avoid_: Workspace, repo (when meaning the settings too)
 
 **Session**:
@@ -29,8 +29,12 @@ A throwaway Namespace machine where one Session's tools execute. A Session has a
 _Avoid_: Sandbox, instance, environment, dev box
 
 **Blueprint**:
-The recipe a Project uses to build a Devbox (base image, setup steps, services). Distinct from a **Namespace Blueprint**, Namespace's own stored Devbox definition, which may be one way a Blueprint is realized.
-_Avoid_: Template, environment, image
+A reusable, named Devbox definition (base image, toolchains, machine size, the secrets it needs) in a User's catalogue, shared by any of their Projects. Never changed once created; a change makes a new Blueprint.
+_Avoid_: Template, environment, image, Namespace Blueprint (it is one, so don't distinguish)
+
+**Project setup**:
+What one Project adds on top of a Blueprint: which Blueprint it uses, and the startup steps run after the code is checked out (kept in the Project's repository).
+_Avoid_: Bootstrap, init script, Blueprint (when meaning the per-Project part)
 
 **Customization**:
 A skill, plugin, agent, command, instruction, or config a User (or the agent acting for them) adds to OpenCode, at one of two levels, as in vanilla OpenCode. A **global Customization** belongs to the User, applies to all their Projects, and persists in the Brain independently of any Devbox. A **Project Customization** lives in the Project's repository and persists through version control.

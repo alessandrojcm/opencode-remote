@@ -37,6 +37,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Durable Object topology and ownership](issues/09-durable-object-topology.md) — one Brain (one OpenCode instance) per User, routed by `idFromName(userId)`; stores only what OpenCode stores (Project = `/projects/<owner>/<repo>`, Devbox = Workspace binding); no Session cap, stress-test it; plugin spike now tests the Brain itself as a Dynamic Worker first
 - [Auth and User isolation](issues/10-auth-and-user-isolation.md) — Sign in with GitHub at the edge Worker, operator-only allowlist; user id `github:<numeric id>`; stateless signed `HttpOnly` cookie authenticates API and event stream with `Origin` checks; Brain reachable only via the Worker's DO binding and checks its owner id; no Access, no OpenCode password
 - [Devbox lifecycle policy](issues/11-devbox-lifecycle-policy.md) — provisioned at Session creation; User-set idle *stop* (10 min) then *destroy* (2 h) counted from waiting-on-User, after a WIP push; never deleted with unpushed work (retry while stopped); Brain-owned via DO alarms with Namespace timeouts as backstop; agent gets a non-resuming message; UI shows state and rebuilds on send
+- [Blueprint definition and authorship](issues/12-blueprint-definition.md) — Blueprints are an immutable, per-User catalogue of Namespace Blueprints shared across Projects; a Project setup (Blueprint choice in global config, startup script in the repo) sits on top; a provisioning agent matches, adapts or creates and the User confirms; stock images plus `initScript` only in the slice
 
 ## Not yet specified
 
@@ -50,6 +51,9 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - **AI Gateway**: routing model traffic through Cloudflare AI Gateway for logging, caching, or limits.
 - **Upstream contribution**: proposing the workerd remote-service composition option and the location-aware `ConfigSource` ([Config discovery for Brain and Project Customizations](issues/27-config-discovery-for-customizations.md)) to OpenCode (and tracking #45612, #42184) — a build prerequisite rather than a decision; shape it once the spike shows which services matter.
 - **Offline PWA behaviour**: what the app does without a connection.
+- **Faster Devbox boots**: custom Dockerfile images built with `devbox image build` (needs a builder flow and Namespace credentials on a Devbox), per-site image optimisation, Cache Volumes, replacing per-Devbox `initScript` runs ([Blueprint definition and authorship](issues/12-blueprint-definition.md)).
+- **Sharing Blueprints between Users**: today each User's catalogue is private.
+- **Voice dictation**: describing a Blueprint (and maybe prompting) by voice in the PWA.
 
 ## Out of scope
 
