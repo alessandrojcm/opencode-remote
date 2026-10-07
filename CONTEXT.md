@@ -28,6 +28,10 @@ _Avoid_: Server, backend, runner
 A throwaway Namespace machine where one Session's tools execute. A Session has at most one Devbox at a time but may go through several over its life: an idle Devbox is stopped, then destroyed, and a fresh one is built when the Session resumes. The Session's work carries over between them in version control, not on the machine.
 _Avoid_: Sandbox, instance, environment, dev box
 
+**Checkpoint**:
+A work-in-progress commit of everything on the Devbox, pushed to the Project's remote on whatever branch is checked out, made before a Devbox is shut down for good. A Devbox is never thrown away until its last Checkpoint has reached the remote.
+_Avoid_: Snapshot (OpenCode's undo history), save, backup
+
 **Blueprint**:
 A reusable, named Devbox definition (base image, toolchains, machine size, the secrets it needs) in a User's catalogue, shared by any of their Projects. Never changed once created; a change makes a new Blueprint.
 _Avoid_: Template, environment, image, Namespace Blueprint (it is one, so don't distinguish)

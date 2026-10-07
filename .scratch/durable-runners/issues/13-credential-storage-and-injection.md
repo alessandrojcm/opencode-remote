@@ -34,3 +34,4 @@ Decided in a grilling session (2026-10-07). New research: [research/namespace-ac
 
 Graduated: [Session-branch Git proxy](29-session-branch-git-proxy.md).
 - From [Capabilities deferred from the minimal slice](20-deferred-opencode-capabilities.md): the Devbox also gets a short-lived, repo-scoped **Cloudflare Artifacts** token for its Session's snapshot repo, minted by the Brain on each Devbox start. This doesn't break the no-GitHub-token rule.
+- From [Session checkpoint protocol](21-session-checkpoint-protocol.md): item 7 is loosened. The Git proxy accepts pushes to any branch of the Project's repo except the default branch, not only the Session branch, and the capability token is no longer bound to one branch. Branch protection is the User's job on their remote.
