@@ -36,6 +36,10 @@ _Avoid_: Template, environment, image, Namespace Blueprint (it is one, so don't 
 What one Project adds on top of a Blueprint: which Blueprint it uses, and the startup steps run after the code is checked out (kept in the Project's repository).
 _Avoid_: Bootstrap, init script, Blueprint (when meaning the per-Project part)
 
+**Secret**:
+A named value a User stores once (e.g. `DATABASE_URL`) and makes available to their OpenCode config, their plugins, and the Devboxes whose Blueprint asks for it by name. Anything the agent can run can read it. Separate from the model provider credentials the Brain uses itself.
+_Avoid_: Env var (when meaning the stored value), credential (when meaning a provider login), token
+
 **Customization**:
 A skill, plugin, agent, command, instruction, or config a User (or the agent acting for them) adds to OpenCode, at one of two levels, as in vanilla OpenCode. A **global Customization** belongs to the User, applies to all their Projects, and persists in the Brain independently of any Devbox. A **Project Customization** lives in the Project's repository and persists through version control.
 _Avoid_: Extension, add-on, self-modification (as a noun)

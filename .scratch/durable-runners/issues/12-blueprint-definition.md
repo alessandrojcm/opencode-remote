@@ -39,3 +39,7 @@ Decided in a grilling session (2026-10-07).
 7. **Deferred to fog:** custom Dockerfile images (built by `devbox image build` on a builder Devbox, which needs Namespace credentials on a Devbox), image optimisation for faster boots, Cache Volumes, Blueprint sharing between Users, and voice dictation.
 
 Graduated: [Provisioning agent](28-provisioning-agent.md).
+
+## Comments
+
+- Correction from [Credential storage and injection](13-credential-storage-and-injection.md): each User links their own Namespace workspace. Their Blueprint catalogue is the Namespace Blueprints in *their* workspace, not the operator's, so the user-id name prefix and label are no longer an isolation boundary (keep the label to tell our Blueprints from the User's others). Secret values are passed as Devbox create env by the Brain, never stored in the Namespace Blueprint or vault.

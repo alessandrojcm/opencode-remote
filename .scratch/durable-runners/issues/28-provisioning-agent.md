@@ -17,3 +17,4 @@ How does the provisioning agent from [Blueprint definition and authorship](12-bl
 - How does the free-text describe flow feed into the same path?
 
 ## Comments
+- From [Credential storage and injection](13-credential-storage-and-injection.md): the agent reads the repo from the Brain with a GitHub App installation token limited to that repo and `contents: read`. It creates Blueprints in the User's own linked Namespace workspace, and the smoke-check Devbox gets the declared Secrets as create env.
