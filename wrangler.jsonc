@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "opencode-brain-devbox-spike",
+  "account_id": "a07a8aaa70c92c93aba98ced034eeb35",
   "main": "src/worker.ts",
   "compatibility_date": "2026-10-08",
   "durable_objects": {
@@ -8,14 +9,32 @@
       {
         "name": "BRAIN",
         "class_name": "Brain"
+      },
+      {
+        "name": "PLUGIN_SANDBOX",
+        "class_name": "PluginSandbox"
       }
     ]
   },
+  "containers": [
+    {
+      "name": "plugin-sandbox",
+      "class_name": "PluginSandbox",
+      "scheduling_policy": "durable_object",
+      "images": {
+        "bun": { "dockerfile": "./container/Dockerfile" }
+      }
+    }
+  ],
   "worker_loaders": [{ "binding": "LOADER" }],
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["Brain"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["PluginSandbox"]
     }
   ]
 }

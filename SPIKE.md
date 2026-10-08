@@ -25,15 +25,22 @@ synchronous methods and cannot be supplied by an RPC stub. A Dynamic DO Facet
 would give the Dynamic Worker a different SQLite database, so it does not meet
 the "thin DO owns Brain storage" requirement.
 
-This harness does **not** implement model C (a Container/Sandbox plugin
-runtime). That needs a separate container image and Workers Paid account; its
-comparative procedure and expected trade-offs are recorded in the ticket
-resolution once a deployed account can measure it.
+`POST /spike/sandbox` adds model C: a separate `PluginSandbox` DO starts a Bun
+Container, persists plugin source in its own DO storage, performs a native
+`bun install`, and runs the TypeScript source. It is intentionally a separate
+DO from the Brain, making the bridge latency visible in `elapsedMs`. It enables
+Internet only to fetch `lodash-es`; do not copy that egress policy to product
+code. `POST /spike/sandbox/destroy` destroys the Container while retaining the
+source to exercise cold restore.
 
 ## Run locally
 
 Worker Loader is experimental and only runs inside workerd. It does not run in
 Node test runners.
+
+Model C's configured Container image is built by Docker even for
+`wrangler deploy --dry-run`. Start Docker Desktop or Colima first (for example,
+`colima start`).
 
 ```sh
 mise exec -- pnpm typecheck
@@ -54,6 +61,10 @@ curl -X POST http://localhost:8787/spike/run \
   -H 'content-type: application/json' \
   --data '{"phrase":"cold wake rebuild"}'
 curl -X POST http://localhost:8787/spike/dynamic-brain
+curl -X POST http://localhost:8787/spike/sandbox \
+  -H 'content-type: application/json' \
+  --data '{"phrase":"Sandbox native plugin"}'
+curl -X POST http://localhost:8787/spike/sandbox/destroy
 ```
 
 `/spike/status` reports the durable source revision, the last bundle/activation
@@ -77,9 +88,11 @@ curl -X POST http://localhost:8787/spike/rollback
 
 Worker Loader may require Workers Paid access and/or beta access. Deploy only
 to an account permitted to use it. Before a deploy, configure a `SPIKE_TOKEN`
-secret; all Dynamic Worker endpoints reject requests without its bearer token.
-The endpoint is intentionally local-open when the secret is absent so Wrangler
-local development stays simple.
+secret; the stateless edge Worker rejects every Dynamic Worker endpoint without
+its bearer token. The Brain is private behind its Durable Object binding and
+does not re-check it: a long-lived DO can retain a prior `Env` value across a
+secret deployment. The endpoint is intentionally local-open when the secret is
+absent so Wrangler local development stays simple.
 
 ```sh
 mise exec -- pnpm exec wrangler secret put SPIKE_TOKEN
@@ -89,3 +102,8 @@ mise exec -- pnpm exec wrangler deploy
 Then include `-H "authorization: Bearer $SPIKE_TOKEN"` on every `/spike/*`
 request. Do not deploy without the secret: source revision endpoints execute
 user-supplied code.
+
+When updating a deployed version that changes either Durable Object class, use
+`--durable-objects-code-update-mode immediate` for this spike. Otherwise a
+live DO can continue serving the old method implementation during a revision
+test. Secret updates affect only the edge; wait for propagation before testing.

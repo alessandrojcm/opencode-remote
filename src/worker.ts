@@ -7,9 +7,10 @@
  * Worker. A native, precompiled OpenCode plugin registers one tool whose
  * execution crosses that boundary. See `SPIKE.md` for the experiment steps.
  */
-import { createWorker, type Modules } from "@cloudflare/worker-bundler";
-import { create as createOpenCode } from "@opencode/sdk/workerd";
-import { Plugin } from "@opencode/plugin";
+import { DurableObject } from "cloudflare:workers";
+import type { CreateWorkerOptions, Modules } from "@cloudflare/worker-bundler";
+import type { create as createOpenCode } from "@opencode/sdk/workerd";
+import type { Plugin as PromisePlugin } from "@opencode/plugin";
 
 const COMPATIBILITY_DATE = "2026-10-08";
 const PLUGIN_PACKAGE = JSON.stringify({
@@ -87,9 +88,74 @@ interface WorkerLoader {
 
 export interface Env {
   BRAIN: DurableObjectNamespace;
+  PLUGIN_SANDBOX: DurableObjectNamespace<PluginSandbox>;
   LOADER: WorkerLoader;
   /** Required outside local development before any Dynamic Worker is invoked. */
   SPIKE_TOKEN?: string;
+}
+
+const SANDBOX_PLUGIN_SOURCE = `
+import { camelCase } from "lodash-es";
+
+console.log(JSON.stringify({
+  pluginRevision: "sandbox-initial",
+  phrase: camelCase(process.argv[2]),
+  receivedAt: new Date().toISOString(),
+}));
+`;
+
+/**
+ * Model C: the Brain calls this separate DO over its binding; this DO owns a
+ * Bun container. The plugin source is retained in DO storage while the
+ * container disk is deliberately disposable. This gives user code its native
+ * TypeScript/npm process semantics, but every OpenCode hook would cross this
+ * additional DO/container boundary.
+ */
+export class PluginSandbox extends DurableObject<Env> {
+  async runNativePlugin(phrase: string) {
+    const source = (await this.ctx.storage.get<string>("source")) ?? SANDBOX_PLUGIN_SOURCE;
+    await this.ctx.storage.put("source", source);
+    const container = this.ctx.container;
+    if (!container) throw new Error("Container binding is unavailable for PluginSandbox");
+
+    const coldStart = !container.running;
+    const startedAt = Date.now();
+    if (coldStart) container.start({ image: container.images.bun, enableInternet: true });
+
+    // This spike enables egress solely to install the declared npm dependency.
+    // A product runtime must instead broker registry and plugin egress.
+    const plugin = btoa(source);
+    const manifest = btoa(JSON.stringify({ type: "module", dependencies: { "lodash-es": "4.17.21" } }));
+    const input = btoa(phrase);
+    const command = [
+      "set -eu",
+      "mkdir -p /workspace/plugin",
+      `echo ${manifest} | base64 -d > /workspace/plugin/package.json`,
+      `echo ${plugin} | base64 -d > /workspace/plugin/plugin.ts`,
+      "cd /workspace/plugin",
+      "bun install --no-progress",
+      `bun run plugin.ts \"$(echo ${input} | base64 -d)\"`,
+    ].join(" && ");
+    const process = await container.exec(["/bin/sh", "-lc", command]);
+    const output = await process.output();
+    return {
+      model: "C",
+      coldStart,
+      elapsedMs: Date.now() - startedAt,
+      exitCode: output.exitCode,
+      stdout: new TextDecoder().decode(output.stdout),
+      stderr: new TextDecoder().decode(output.stderr),
+      source: "Durable Object storage",
+      runtime: "Bun container with native TypeScript and npm",
+    };
+  }
+
+  async destroyPluginRuntime() {
+    const container = this.ctx.container;
+    if (!container) throw new Error("Container binding is unavailable for PluginSandbox");
+    await container.destroy();
+    return { destroyed: true, sourceRetainedIn: "Durable Object storage" };
+  }
 }
 
 interface PluginRevision {
@@ -122,6 +188,16 @@ interface Measurement {
   warnings: string[];
 }
 
+type OpenCode = Awaited<ReturnType<typeof createOpenCode>>;
+
+async function bundleWorker(options: CreateWorkerOptions) {
+  // Both OpenCode and worker-bundler are deliberately loaded on first use. The
+  // Dynamic Worker experiment must not make the small routing Worker exceed
+  // Cloudflare's module-evaluation startup CPU limit before a Brain is needed.
+  const { createWorker } = await import("@cloudflare/worker-bundler");
+  return createWorker(options);
+}
+
 function asError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -145,8 +221,8 @@ async function requestBody(request: Request): Promise<Record<string, unknown>> {
   return body;
 }
 
-function pluginBridge(run: (phrase: string) => Promise<PluginOutput>) {
-  return Plugin.define({
+function pluginBridge(define: typeof PromisePlugin.define, run: (phrase: string) => Promise<PluginOutput>) {
+  return define({
     id: "worker-loader-plugin-bridge",
     async setup(ctx) {
       await ctx.tool.transform((editor) =>
@@ -182,7 +258,7 @@ function pluginBridge(run: (phrase: string) => Promise<PluginOutput>) {
 }
 
 export class Brain {
-  private readonly opencode: ReturnType<typeof createOpenCode>;
+  private readonly opencode: Promise<OpenCode>;
   private readonly bridgeRegistration: Promise<void>;
   private compiledPlugin?: CompiledPlugin;
 
@@ -192,9 +268,9 @@ export class Brain {
   ) {
     // The workerd profile stores OpenCode's SQLite database in DO storage and
     // keeps persisted events enabled for eviction recovery.
-    this.opencode = createOpenCode({ storage: state.storage });
-    this.bridgeRegistration = this.opencode.then((opencode) =>
-      opencode.plugin(pluginBridge((phrase) => this.invokeRemotePlugin(phrase))),
+    this.opencode = import("@opencode/sdk/workerd").then(({ create }) => create({ storage: state.storage }));
+    this.bridgeRegistration = Promise.all([this.opencode, import("@opencode/plugin")]).then(([opencode, { Plugin }]) =>
+      opencode.plugin(pluginBridge(Plugin.define, (phrase) => this.invokeRemotePlugin(phrase))),
     );
   }
 
@@ -216,8 +292,6 @@ export class Brain {
       return new Response(null, { status: 204 });
     }
 
-    if (!this.authorized(request)) return new Response("Unauthorized", { status: 401 });
-
     try {
       if (request.method === "GET" && url.pathname === "/spike/status") return this.status();
       if (request.method === "POST" && url.pathname === "/spike/run") {
@@ -236,17 +310,19 @@ export class Brain {
         return json({ cache: "cleared", note: "Next run recompiles from durable source, like a DO wake." });
       }
       if (request.method === "POST" && url.pathname === "/spike/dynamic-brain") return json(await this.probeDynamicBrain());
+      if (request.method === "POST" && url.pathname === "/spike/sandbox") {
+        const body = await requestBody(request);
+        const phrase = typeof body.phrase === "string" ? body.phrase : "Sandbox plugin hot load";
+        return json(await this.env.PLUGIN_SANDBOX.getByName("spike-user").runNativePlugin(phrase));
+      }
+      if (request.method === "POST" && url.pathname === "/spike/sandbox/destroy") {
+        return json(await this.env.PLUGIN_SANDBOX.getByName("spike-user").destroyPluginRuntime());
+      }
     } catch (error) {
       return json({ error: asError(error) }, 500);
     }
 
     return new Response("Not found", { status: 404 });
-  }
-
-  private authorized(request: Request): boolean {
-    // Never leave a deployed user-code execution endpoint open. A local
-    // `wrangler dev` has no secret by default so the spike remains easy to run.
-    return this.env.SPIKE_TOKEN === undefined || request.headers.get("authorization") === `Bearer ${this.env.SPIKE_TOKEN}`;
   }
 
   private async status(): Promise<Response> {
@@ -308,7 +384,7 @@ export class Brain {
     if (this.compiledPlugin?.loaderId === revision.loaderId) return this.compiledPlugin;
 
     const startedAt = Date.now();
-    const result = await createWorker({
+    const result = await bundleWorker({
       files: { "src/plugin.ts": revision.source, "package.json": PLUGIN_PACKAGE },
       entryPoint: "src/plugin.ts",
       bundle: true,
@@ -393,7 +469,7 @@ export class Brain {
   private async probeDynamicBrain() {
     const startedAt = Date.now();
     try {
-      const result = await createWorker({
+      const result = await bundleWorker({
         files: { "src/dynamic-brain.ts": DYNAMIC_BRAIN_SOURCE, "package.json": BRAIN_PACKAGE },
         entryPoint: "src/dynamic-brain.ts",
         bundle: true,
@@ -423,7 +499,18 @@ export class Brain {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    const id = env.BRAIN.idFromName("spike-user");
+    // Authentication belongs at the stateless edge. A Durable Object may stay
+    // alive across a secret deployment and therefore retain its previous Env.
+    // It is private behind this binding, so it must not independently validate
+    // a mutable edge secret.
+    if (
+      url.pathname !== "/health" &&
+      env.SPIKE_TOKEN !== undefined &&
+      request.headers.get("authorization") !== `Bearer ${env.SPIKE_TOKEN}`
+    ) {
+      return new Response("Unauthorized", { status: 401 });
+    }
+    const id = env.BRAIN.idFromName("spike-user-v2");
     return env.BRAIN.get(id).fetch(new Request(`https://brain.internal${url.pathname}${url.search}`, request));
   },
 };
