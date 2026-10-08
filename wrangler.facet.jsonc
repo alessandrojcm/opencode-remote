@@ -1,0 +1,8 @@
+// THROWAWAY SPIKE: build-only config. `pnpm build:facet` bundles the Brain
+// facet (OpenCode workerd + facet class) once; it is never deployed by itself.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "opencode-brain-facet-bundle",
+  "main": "src/brain-facet.ts",
+  "compatibility_date": "2026-10-08"
+}

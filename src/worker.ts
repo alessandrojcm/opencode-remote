@@ -12,6 +12,8 @@ import type { CreateWorkerOptions, Modules } from "@cloudflare/worker-bundler";
 import type { create as createOpenCode } from "@opencode/sdk/workerd";
 import type { Plugin as PromisePlugin } from "@opencode/plugin";
 
+export { BrainSupervisor } from "./brain-supervisor";
+
 const COMPATIBILITY_DATE = "2026-10-08";
 const PLUGIN_PACKAGE = JSON.stringify({
   type: "module",
@@ -89,6 +91,7 @@ interface WorkerLoader {
 export interface Env {
   BRAIN: DurableObjectNamespace;
   PLUGIN_SANDBOX: DurableObjectNamespace<PluginSandbox>;
+  BRAIN_SUPERVISOR: DurableObjectNamespace;
   LOADER: WorkerLoader;
   /** Required outside local development before any Dynamic Worker is invoked. */
   SPIKE_TOKEN?: string;
@@ -509,6 +512,10 @@ export default {
       request.headers.get("authorization") !== `Bearer ${env.SPIKE_TOKEN}`
     ) {
       return new Response("Unauthorized", { status: 401 });
+    }
+    if (url.pathname.startsWith("/spike/facet")) {
+      const supervisor = env.BRAIN_SUPERVISOR.get(env.BRAIN_SUPERVISOR.idFromName("spike-user"));
+      return supervisor.fetch(new Request(`https://brain.internal${url.pathname}${url.search}`, request));
     }
     const id = env.BRAIN.idFromName("spike-user-v2");
     return env.BRAIN.get(id).fetch(new Request(`https://brain.internal${url.pathname}${url.search}`, request));

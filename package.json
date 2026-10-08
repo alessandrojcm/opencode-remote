@@ -5,12 +5,13 @@
   "description": "THROWAWAY SPIKE: test the Brain-to-Devbox path, not production code.",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "build": "wrangler deploy --dry-run",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
+    "dev": "pnpm build:facet && wrangler dev",
+    "build": "pnpm build:facet && wrangler deploy --dry-run",
+    "typecheck": "pnpm build:facet && tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
     "probe:namespace": "tsx scripts/probe-namespace.ts",
     "probe:namespace:browser": "tsx scripts/probe-namespace.ts --browser-auth",
-    "diagnose:namespace": "tsx scripts/diagnose-namespace-gateway.ts"
+    "diagnose:namespace": "tsx scripts/diagnose-namespace-gateway.ts",
+    "build:facet": "wrangler deploy --dry-run -c wrangler.facet.jsonc --outdir .wrangler/facet-bundle && node -e \"require('fs').copyFileSync('.wrangler/facet-bundle/brain-facet.js','src/generated/brain-facet.txt')\""
   },
   "dependencies": {
     "@cloudflare/worker-bundler": "^0.2.6",

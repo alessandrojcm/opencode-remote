@@ -13,6 +13,10 @@
       {
         "name": "PLUGIN_SANDBOX",
         "class_name": "PluginSandbox"
+      },
+      {
+        "name": "BRAIN_SUPERVISOR",
+        "class_name": "BrainSupervisor"
       }
     ]
   },
@@ -35,6 +39,10 @@
     {
       "tag": "v2",
       "new_sqlite_classes": ["PluginSandbox"]
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": ["BrainSupervisor"]
     }
   ]
 }
