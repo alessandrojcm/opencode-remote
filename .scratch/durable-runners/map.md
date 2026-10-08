@@ -47,6 +47,7 @@ A buildable spec for a minimal end-to-end slice: a User signs into a Svelte PWA 
 - [Session checkpoint protocol](issues/21-session-checkpoint-protocol.md) — the Brain tells the agent to WIP-commit and push whatever branch is active, checks that GitHub has it, then kills the box; Git proxy now allows any branch except the default; no special refs, Artifacts snapshot push best-effort
 - [OAuth callback broker](issues/22-oauth-callback-broker.md) — broker for remote MCP OAuth only (provider browser logins are loopback-registered, so device flow or key instead); attempts durable in DO storage with alarm-driven device polling; upstream callback-receiver and attempt-store seams; own CIMD document on the gateway plus DCR fallback; HMAC-signed `state` routes `/oauth/callback`
 - [Confirm Namespace's supported interfaces](issues/24-confirm-namespace-interfaces.md) — public docs answer it, nothing to ask Namespace; build on `@namespacelabs/sdk` (injectable fetch transport for lifecycle; Node-only `ws`/`ssh2`/HTTP2 connections to test on workerd); scoped revocable tokens, pasted by the User in the slice (no documented delegated flow); Blueprint creates can't override `initScript`/env, list has no label filter
+- [Brain-to-Devbox walking skeleton](issues/08-brain-to-devbox-skeleton.md) — OpenCode boots in a DO and Namespace bash/write/read works from Node, but no end-to-end Brain path yet: its native command transport relies on Node HTTP/2 and OpenCode needs injected remote services
 
 ## Not yet specified
 
