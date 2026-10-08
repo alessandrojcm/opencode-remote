@@ -1,13 +1,19 @@
 # Brain-to-Devbox transport
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: 24
 Map: [../map.md](../map.md)
 
 ## Question
 
 How does the Brain talk to a Devbox for commands, files and (optionally) terminals? Options: (a) speak Namespace's gateway protocols from workerd: gRPC over HTTP/2 over WebSocket for commands, SSH/SFTP for files and PTY; (b) bake a small Brain-owned execution agent into every Blueprint image, exposing a simple HTTP/WebSocket API through Namespace ingress with an access token, and use Namespace's API only for lifecycle; (c) commands-only via `StartExec`/`StreamExecLogs`, with file operations implemented as structured commands. Weigh workerd feasibility, durability across DO eviction (reattachable execution IDs), the 6-connection limit, security, and how much it couples us to Namespace.
+
+## Answer
+
+Use Namespace's native Devbox transport; do not introduce a separate Brain-owned execution service in the walking skeleton.
+
+The `@namespacelabs/sdk` already provides the transport: commands use its gateway connection, while files and terminals use its SSH/SFTP connection. Lifecycle uses the SDK's Connect client. The walking skeleton must test these supplied transports in workerd, including any `nodejs_compat` requirements or substitutions at its socket boundary. If a supplied transport cannot run in workerd, that is a spike result to record and an explicit constraint for a subsequent decision—not grounds to pre-emptively replace it with a custom protocol.
 
 ## Comments
 
