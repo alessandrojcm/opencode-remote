@@ -1,7 +1,7 @@
 # Self-written plugin hot-load spike
 
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: 25
 Map: [../map.md](../map.md)
 
@@ -32,3 +32,4 @@ Outcome: a capability table that tells [Customization storage and loading](14-cu
 ## Comments
 
 - Narrowed by [Agent-written plugins via Worker Loader](25-worker-loader-for-opencode-plugins.md): agent-written TS + one npm dep → `@cloudflare/worker-bundler` → persisted content hash → `LOADER.get()` → trusted bridge registers one tool → usable next turn. Also prove cold-wake reload, failed build or health check keeps the old revision, rollback, and whether abort/cancellation and tool progress cross the RPC boundary. Measure bundle size, build time, cold and warm activation, CPU, and the 10-in-flight Dynamic Worker limit. Needs a Workers Paid plan.
+- Prototype branch `spike/self-written-plugin` now has a local Worker Loader harness (`SPIKE.md`). Model B bundled a TypeScript `lodash-es` plugin from durable DO source (279,896-byte output; 4.3–4.6 s local cold build/activation), invoked it from the Brain, and received its callback. A rejected broken revision kept the prior revision; a healthy revision activated and rollback restored the initial revision; restarting Wrangler rebuilt from the persisted source. The Brain registers the bundled `worker_loader_plugin` through OpenCode's runtime SDK plugin seam, but a model-backed Session has not chosen it yet. Model A bundled the dynamic Brain attempt but Worker Loader rejected the `DurableObjectStorage` binding as unserializable after 33.2 s. Model C and paid-account/cost measurements remain unrun.

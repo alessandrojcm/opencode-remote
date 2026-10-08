@@ -13,8 +13,11 @@
     "diagnose:namespace": "tsx scripts/diagnose-namespace-gateway.ts"
   },
   "dependencies": {
+    "@cloudflare/worker-bundler": "^0.2.6",
     "@namespacelabs/sdk": "1.4.0",
+    "@opencode/plugin": "2.0.25",
     "@opencode/sdk": "2.0.25",
+    "effect": "4.0.0-rc.112",
     "ws": "8.22.0"
   },
   "devDependencies": {
