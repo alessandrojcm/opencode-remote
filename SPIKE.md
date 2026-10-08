@@ -33,6 +33,21 @@ Internet only to fetch `lodash-es`; do not copy that egress policy to product
 code. `POST /spike/sandbox/destroy` destroys the Container while retaining the
 source to exercise cold restore.
 
+## Primary model: the Brain as a Dynamic DO Facet
+
+`BrainSupervisor` (`src/brain-supervisor.ts`) keeps plugin revisions in its own SQLite. It runs the Brain (`src/brain-facet.ts`) as the `brain` facet: OpenCode, prebuilt by `pnpm build:facet`, plus the agent's plugin, bundled at runtime as `plugin.js`. Both run in one isolate on the facet's native SQLite.
+
+```sh
+curl http://localhost:8787/spike/facet/probe                 # boot + native plugin setup report
+curl -X POST http://localhost:8787/spike/facet/state -H 'content-type: application/json' --data '{"label":"x"}'
+curl http://localhost:8787/spike/facet/state                 # OpenCode sessions + facet KV
+curl -X POST http://localhost:8787/spike/facet/plugin -H 'content-type: application/json' --data "$(jq -Rs '{source: .}' plugin.js)"
+curl -X POST http://localhost:8787/spike/facet/abort         # same code, fresh isolate
+curl http://localhost:8787/spike/facet/revision
+```
+
+A revision is activated only if the plugin bundles, the facet boots, and the plugin's `setup()` completes within 10 s. Otherwise the supervisor restores the previous revision.
+
 ## Run locally
 
 Worker Loader is experimental and only runs inside workerd. It does not run in
