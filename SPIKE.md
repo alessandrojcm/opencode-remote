@@ -70,6 +70,20 @@ curl -X POST 'http://localhost:8791/spike/facet/inflight?ms=3000&abortAfter=500&
 
 Deploy with `pnpm swap:deploy --secrets-file <json with SPIKE_TOKEN>`, pass `-H "authorization: Bearer …"` (the scripts take it as an argument), then `wrangler delete -c wrangler.swap.jsonc`. Workers clocks only advance on I/O, so the facet's internal timings read near zero when deployed. Use the supervisor's wall times around RPCs.
 
+## Effect plugins
+
+Answers [Effect plugins in the Facet Brain](.scratch/durable-runners/issues/37-effect-plugins-in-facet-brain.md).
+
+- The facet boots through `@opencode/sdk/workerd/effect`, whose `plugin()` registers `{ id, effect }` plugins as they are. Promise `{ id, setup }` plugins go through `fromPromise` (`@opencode/plugin/promise/adapter`), which matches vanilla's module loader.
+- `pnpm build:facet` first runs `scripts/gen-runtime-modules.mjs`. It writes `src/generated/runtime-modules.ts`, which imports every shared specifier into the facet bundle and publishes it on `globalThis.__opencodeRuntimeModules`, and `src/generated/runtime-shims.json`, which holds one re-export shim per specifier. `RUNTIME_MODULES=core` (the default) shares `effect`, its top-level modules and `@opencode/plugin{,/effect}`. `vanilla` shares Bun's full set (407 specifiers, +7.2 MB). `none` shares nothing.
+- The bundler marks `effect` and `@opencode/plugin` external. The supervisor adds a shim for each specifier the plugin imports to the Worker Loader module set, using the bare specifier as the module name (`"effect": { js: shim }`). It rejects a shared import that has no shim, as vanilla does.
+- `POST /plugin` also accepts `shared: false` (bundle a private `effect`, optionally `effectVersion`) and `graceful: true` (close OpenCode before the abort, which runs plugin finalizers). `POST /shutdown-abort` does a graceful same-code restart. `POST /interrupt?id=` interrupts a Session. `GET /plugin-events` lists the lifecycle reports sent by `plugins/effect-probe.js`. `POST /model/script` accepts `tool`/`toolArgs`, so the fake model calls a tool first.
+
+```sh
+jq -Rs '{source: ., bundler: "do", graceful: true}' plugins/effect-probe.js | curl -X POST localhost:8791/spike/facet/plugin -H 'content-type: application/json' --data @-
+curl localhost:8791/spike/facet/plugin-events
+```
+
 ## Run locally
 
 Worker Loader is experimental and only runs inside workerd. It does not run in

@@ -10,9 +10,17 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Modules } from "@cloudflare/worker-bundler";
 // Built by `pnpm build:facet` from src/brain-facet.ts.
 import FACET_SOURCE from "./generated/brain-facet.txt";
+// Built by `scripts/gen-runtime-modules.mjs`: one re-export shim per shared specifier.
+import RUNTIME_SHIMS from "./generated/runtime-shims.json";
 
 const COMPATIBILITY_DATE = "2026-10-08";
-const PLUGIN_PACKAGE = JSON.stringify({ type: "module", dependencies: { "lodash-es": "4.17.21" } });
+const PLUGIN_DEPENDENCIES = { "lodash-es": "4.17.21" };
+/** Pinned to the Brain's own version, for the private-copy control only. */
+const PRIVATE_EFFECT = "4.0.0-rc.112";
+const SHIMS: Record<string, string> = (RUNTIME_SHIMS as { shims: Record<string, string> }).shims;
+/** The packages the Brain provides to plugins, as in vanilla's Bun runtime modules. */
+const SHARED_PACKAGES = ["effect", "@opencode/plugin"];
+const isShared = (specifier: string) => SHARED_PACKAGES.some((name) => specifier === name || specifier.startsWith(`${name}/`));
 const SUPERVISOR_NAME = "spike-user";
 
 /**
@@ -82,6 +90,8 @@ interface FacetBrain extends Fetcher {
   startTurn(text: string): Promise<{ sessionID: string } & Record<string, unknown>>;
   turnStatus(sessionID: string): Promise<unknown>;
   slow(ms: number): Promise<unknown>;
+  shutdown(): Promise<Record<string, unknown>>;
+  interruptTurn(sessionID: string): Promise<unknown>;
 }
 
 interface Facets {
@@ -95,9 +105,19 @@ interface SupervisorEnv {
   PLUGIN_BUNDLER?: DurableObjectNamespace<PluginBundler>;
 }
 
+interface BundleOptions {
+  /** Resolve `effect` and `@opencode/plugin` to the Brain's instances (default), or bundle private copies. */
+  shared: boolean;
+  /** Version of the private `effect` copy when `shared` is false (default: the Brain's own). */
+  effectVersion?: string;
+}
+
 interface PluginRevision {
   hash: string;
   pluginJs: string;
+  shared?: boolean;
+  /** Shared specifiers the plugin imports; the Loader adds a shim module for each. */
+  runtimeImports?: string[];
   sourceBytes: number;
   bundleBytes: number;
   bundleMs: number;
@@ -106,6 +126,16 @@ interface PluginRevision {
 interface ModelScript {
   chunks: number;
   delayMs: number;
+  /** If set, the first model step of a turn calls this tool; the next step answers in text. */
+  tool?: string;
+  toolArgs?: string;
+}
+
+interface PluginEvent {
+  at: number;
+  revision?: string;
+  kind: string;
+  detail?: unknown;
 }
 
 interface ModelRequestLog {
@@ -147,6 +177,11 @@ export class FakeModel extends WorkerEntrypoint<SupervisorEnv> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const supervisor = this.env.BRAIN_SUPERVISOR.get(this.env.BRAIN_SUPERVISOR.idFromName(SUPERVISOR_NAME));
+    if (url.pathname === "/plugin-event") {
+      // The probe plugin reports its lifecycle (acquire, ticks, finalizers, interrupts) here.
+      await supervisor.pluginEvent((await request.json()) as Omit<PluginEvent, "at">);
+      return new Response("ok");
+    }
     const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as { messages?: Array<{ role: string; content: unknown }> }) : {};
     const lastUser = body.messages?.filter((message) => message.role === "user").at(-1)?.content;
     const { seq, script } = await supervisor.modelRequest({
@@ -165,9 +200,20 @@ export class FakeModel extends WorkerEntrypoint<SupervisorEnv> {
       encoder.encode(
         `data: ${JSON.stringify({ id: `fake-${seq}`, object: "chat.completion.chunk", created: 0, model: "slow", choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`,
       );
+    const callTool = script.tool !== undefined && !body.messages?.some((message) => message.role === "tool");
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         try {
+          if (callTool) {
+            controller.enqueue(
+              chunk({ role: "assistant", content: null, tool_calls: [{ index: 0, id: `call_${seq}`, type: "function", function: { name: script.tool, arguments: script.toolArgs ?? "{}" } }] }, null),
+            );
+            controller.enqueue(chunk({}, "tool_calls", { usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 } }));
+            controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+            controller.close();
+            await supervisor.modelDone(seq, `tool-call: ${script.tool}`, 0);
+            return;
+          }
           controller.enqueue(chunk({ role: "assistant", content: "" }, null));
           for (let index = 0; index < script.chunks; index++) {
             await sleep(script.delayMs);
@@ -192,18 +238,45 @@ export class FakeModel extends WorkerEntrypoint<SupervisorEnv> {
   }
 }
 
-async function bundlePlugin(source: string): Promise<PluginRevision> {
+/** Bare specifiers a bundled module still imports (esbuild leaves externals as plain import statements). */
+function externalImports(js: string): string[] {
+  const found = new Set<string>();
+  // Line-anchored, so example imports inside a library's doc comments don't count.
+  for (const match of js.matchAll(/^(?:import|export)\s*(?:[^'"()]*?\sfrom\s*)?["']([^"'./][^"']*)["']|^[^*/\n]*\bimport\(\s*["']([^"'./][^"']*)["']\s*\)/gm)) {
+    const specifier = match[1] ?? match[2];
+    if (specifier && !specifier.startsWith("cloudflare:") && !specifier.startsWith("node:")) found.add(specifier);
+  }
+  return [...found].sort();
+}
+
+async function bundlePlugin(source: string, options: BundleOptions = { shared: true }): Promise<PluginRevision> {
   const startedAt = Date.now();
   const { createWorker } = await import("@cloudflare/worker-bundler");
+  const dependencies = options.shared ? PLUGIN_DEPENDENCIES : { ...PLUGIN_DEPENDENCIES, effect: options.effectVersion ?? PRIVATE_EFFECT };
   const result = await createWorker({
-    files: { "src/plugin.js": source, "package.json": PLUGIN_PACKAGE },
+    files: { "src/plugin.js": source, "package.json": JSON.stringify({ type: "module", dependencies }) },
     entryPoint: "src/plugin.js",
     bundle: true,
+    externals: options.shared ? SHARED_PACKAGES : [],
   });
   const main = result.modules[result.mainModule];
   if (main === undefined) throw new Error("Bundler produced no main module");
   const pluginJs = moduleText(main);
-  return { hash: await sha256(pluginJs), pluginJs, sourceBytes: source.length, bundleBytes: pluginJs.length, bundleMs: Date.now() - startedAt };
+  const imports = externalImports(pluginJs);
+  // Vanilla refuses a shared package the host doesn't provide; so does the Brain.
+  const missing = imports.filter((specifier) => isShared(specifier) && SHIMS[specifier] === undefined);
+  if (missing.length > 0) throw new Error(`Not provided by the Brain: ${missing.join(", ")}`);
+  const unresolved = imports.filter((specifier) => !isShared(specifier));
+  if (unresolved.length > 0) throw new Error(`Unbundled imports: ${unresolved.join(", ")}`);
+  return {
+    hash: await sha256(pluginJs),
+    pluginJs,
+    shared: options.shared,
+    runtimeImports: imports,
+    sourceBytes: source.length,
+    bundleBytes: pluginJs.length,
+    bundleMs: Date.now() - startedAt,
+  };
 }
 
 /**
@@ -211,8 +284,8 @@ async function bundlePlugin(source: string): Promise<PluginRevision> {
  * supervisor isolate, which already holds the 22 MB OpenCode module text.
  */
 export class PluginBundler extends DurableObject<SupervisorEnv> {
-  async bundle(source: string): Promise<PluginRevision> {
-    return bundlePlugin(source);
+  async bundle(source: string, options?: BundleOptions): Promise<PluginRevision> {
+    return bundlePlugin(source, options);
   }
 }
 
@@ -243,6 +316,12 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return { seq, script: this.ctx.storage.kv.get<ModelScript>("model.script") ?? { chunks: 40, delayMs: 250 } };
   }
 
+  async pluginEvent(event: Omit<PluginEvent, "at">) {
+    const log = this.ctx.storage.kv.get<PluginEvent[]>("plugin.events") ?? [];
+    log.push({ at: Date.now(), ...event });
+    this.ctx.storage.kv.put("plugin.events", log.slice(-500));
+  }
+
   async modelDone(seq: number, outcome: string, chunksSent: number) {
     const log = this.ctx.storage.kv.get<ModelRequestLog[]>("model.log") ?? [];
     const entry = log.find((candidate) => candidate.seq === seq);
@@ -257,10 +336,48 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       if (request.method === "GET" && route === "/probe") return Response.json(await this.timed(async () => (await this.gatedBrain()).probe()));
       if (request.method === "GET" && route === "/activation") return Response.json(await this.timed(async () => (await this.gatedBrain()).activation()));
       if (request.method === "POST" && route === "/plugin") {
-        const body = (await request.json()) as { source?: unknown; mode?: unknown; bundler?: unknown };
+        const body = (await request.json()) as { source?: unknown; mode?: unknown; bundler?: unknown; shared?: unknown; graceful?: unknown; effectVersion?: unknown };
         if (typeof body.source !== "string") return Response.json({ error: "source must be a string" }, { status: 400 });
         this.bundler = body.bundler === "do" ? "do" : "local";
-        return Response.json(await this.activate(body.source, body.mode === "bluegreen" ? "bluegreen" : "cold"));
+        return Response.json(
+          await this.activate(body.source, body.mode === "bluegreen" ? "bluegreen" : "cold", { shared: body.shared !== false, ...(typeof body.effectVersion === "string" ? { effectVersion: body.effectVersion } : {}) }, body.graceful === true),
+        );
+      }
+      if (request.method === "POST" && route === "/shutdown-abort") {
+        // Same code, graceful: close OpenCode (plugin finalizers run), then abort.
+        const startedAt = Date.now();
+        let resolveSwap!: () => void;
+        this.swapping = new Promise<void>((resolve) => (resolveSwap = resolve));
+        try {
+          const shutdown = await this.brain().shutdown().catch((error: unknown) => ({ error: asError(error) }));
+          const shutdownWallMs = Date.now() - startedAt;
+          this.restart("spike: graceful restart");
+          const abortedAt = Date.now();
+          const activation = await this.brain().activation();
+          const constructedAt = activation.constructedAt as number | undefined;
+          return Response.json({
+            downtimeMs: Date.now() - startedAt,
+            shutdownWallMs,
+            // Wall time from abort to the new facet's constructor, and from there to a settled inventory.
+            abortToConstructMs: constructedAt === undefined ? null : constructedAt - abortedAt,
+            constructToActiveMs: constructedAt === undefined ? null : Date.now() - constructedAt,
+            shutdown,
+            state: activation.agentPlugin?.state,
+          });
+        } finally {
+          this.swapping = undefined;
+          resolveSwap();
+        }
+      }
+      if (request.method === "GET" && route === "/plugin-events") return Response.json(this.ctx.storage.kv.get("plugin.events") ?? []);
+      if (request.method === "POST" && route === "/plugin-events/reset") {
+        this.ctx.storage.kv.put("plugin.events", []);
+        return Response.json([]);
+      }
+      if (request.method === "POST" && route === "/interrupt") {
+        const id = url.searchParams.get("id");
+        if (!id) return Response.json({ error: "id required" }, { status: 400 });
+        return Response.json(await this.timed(async () => (await this.gatedBrain()).interruptTurn(id)));
       }
       if (request.method === "POST" && route === "/abort") {
         // Same code, fresh facet: the closest controllable stand-in for eviction.
@@ -288,7 +405,11 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       }
       if (request.method === "POST" && route === "/model/script") {
         const body = (await request.json()) as Partial<ModelScript>;
-        const script = { chunks: Number(body.chunks ?? 40), delayMs: Number(body.delayMs ?? 250) };
+        const script: ModelScript = {
+          chunks: Number(body.chunks ?? 40),
+          delayMs: Number(body.delayMs ?? 250),
+          ...(typeof body.tool === "string" ? { tool: body.tool, toolArgs: typeof body.toolArgs === "string" ? body.toolArgs : "{}" } : {}),
+        };
         this.ctx.storage.kv.put("model.script", script);
         this.ctx.storage.kv.put("model.log", []);
         return Response.json(script);
@@ -327,10 +448,12 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return `spike-user:brain:${facetHash.slice(0, 16)}:${revision.hash.slice(0, 16)}${nonce}`;
   }
 
-  private worker(id: string, pluginJs: string): WorkerStub {
+  private worker(id: string, revision: PluginRevision): WorkerStub {
+    // One shim per shared specifier the plugin imports, named by that specifier.
+    const shims = Object.fromEntries((revision.runtimeImports ?? []).filter(isShared).map((specifier) => [specifier, { js: SHIMS[specifier]! }]));
     return this.env.LOADER.get(id, () => ({
       mainModule: "brain.js",
-      modules: { "brain.js": FACET_SOURCE, "plugin.js": pluginJs },
+      modules: { "brain.js": FACET_SOURCE, "plugin.js": revision.pluginJs, ...shims },
       compatibilityDate: COMPATIBILITY_DATE,
       // OpenCode's workerd bundle imports Node built-ins (`path`, `fs`, ...).
       compatibilityFlags: ["nodejs_compat"],
@@ -344,7 +467,7 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       const revision = await this.currentRevision();
       const facetHash = await this.getFacetHash();
       const nonce = this.ctx.storage.kv.get<string>("loader.nonce") ?? "";
-      return { class: this.worker(this.loaderId(revision, facetHash, nonce), revision.pluginJs).getDurableObjectClass("Brain") };
+      return { class: this.worker(this.loaderId(revision, facetHash, nonce), revision).getDurableObjectClass("Brain") };
     });
   }
 
@@ -379,14 +502,14 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return revision;
   }
 
-  private async bundle(source: string): Promise<PluginRevision> {
+  private async bundle(source: string, options: BundleOptions = { shared: true }): Promise<PluginRevision> {
     if (this.bundler === "do" && this.env.PLUGIN_BUNDLER) {
       const startedAt = Date.now();
       const stub = this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}`));
-      const revision = (await stub.bundle(source)) as PluginRevision;
+      const revision = (await stub.bundle(source, options)) as PluginRevision;
       return { ...revision, bundleMs: Date.now() - startedAt };
     }
-    return bundlePlugin(source);
+    return bundlePlugin(source, options);
   }
 
   private publicRevision(revision: PluginRevision) {
@@ -412,7 +535,7 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       return { tiny: true, warmMs: Date.now() - startedAt, result };
     }
     const revision = await this.currentRevision();
-    const worker = this.worker(this.loaderId(revision, await this.getFacetHash(), nonce), revision.pluginJs);
+    const worker = this.worker(this.loaderId(revision, await this.getFacetHash(), nonce), revision);
     const first = await worker.getEntrypoint("Warmup").ping();
     const warmMs = Date.now() - startedAt;
     const againAt = Date.now();
@@ -425,11 +548,11 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
    * inventory. The facet's SQLite is never touched; only the code changes. A
    * candidate that fails to boot or whose plugin is not `active` is rolled back.
    */
-  private async activate(source: string, mode: "cold" | "bluegreen") {
+  private async activate(source: string, mode: "cold" | "bluegreen", options: BundleOptions = { shared: true }, graceful = false) {
     const previous = await this.currentRevision();
     let candidate: PluginRevision;
     try {
-      candidate = await this.bundle(source);
+      candidate = await this.bundle(source, options);
     } catch (error) {
       return { activated: false, stage: "bundle", error: asError(error), kept: this.publicRevision(previous) };
     }
@@ -442,29 +565,35 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       if (mode === "bluegreen") {
         // Old facet keeps serving while the candidate isolate compiles.
         const startedAt = Date.now();
-        const result = await this.worker(this.loaderId(candidate, facetHash), candidate.pluginJs).getEntrypoint("Warmup").ping();
+        const result = await this.worker(this.loaderId(candidate, facetHash), candidate).getEntrypoint("Warmup").ping();
         warm = { warmMs: Date.now() - startedAt, result };
       }
+      const cutoverAt = Date.now();
+      // Graceful: close the old revision's OpenCode first so its plugin finalizers run.
+      const shutdown = graceful ? await this.brain().shutdown().catch((error: unknown) => ({ error: asError(error) })) : undefined;
+      const shutdownWallMs = Date.now() - cutoverAt;
       this.ctx.storage.kv.put("revision.current", candidate);
       this.ctx.storage.kv.delete("loader.nonce");
-      const cutoverAt = Date.now();
       this.restart("spike: plugin revision changed");
+      const abortedAt = Date.now();
       const swap = await this.timed(() => this.brain().activation()).catch((error: unknown) => ({
         elapsedMs: -1,
         result: { booted: false, error: asError(error) } as Activation,
       }));
       const downtimeMs = Date.now() - cutoverAt;
+      const constructedAt = (swap.result as { constructedAt?: number }).constructedAt;
+      const phases = { shutdownWallMs, abortToConstructMs: constructedAt === undefined ? null : constructedAt - abortedAt, constructToActiveMs: constructedAt === undefined ? null : Date.now() - constructedAt };
 
       if (swap.result.booted && swap.result.agentPlugin?.state.status === "active") {
         this.ctx.storage.kv.put("revision.previous", previous);
-        return { activated: true, mode, bundleMs: candidate.bundleMs, warm, downtimeMs, revision: this.publicRevision(candidate), swap };
+        return { activated: true, mode, graceful, shutdown, phases, bundleMs: candidate.bundleMs, warm, downtimeMs, revision: this.publicRevision(candidate), swap };
       }
 
       this.ctx.storage.kv.put("revision.current", previous);
       const rollbackAt = Date.now();
       this.restart("spike: rolling back failed plugin revision");
       const restored = await this.timed(() => this.brain().activation());
-      return { activated: false, stage: "activation", mode, warm, failed: swap, rollbackMs: Date.now() - rollbackAt, restored, kept: this.publicRevision(previous) };
+      return { activated: false, stage: "activation", mode, graceful, shutdown, warm, failed: swap, rollbackMs: Date.now() - rollbackAt, restored, kept: this.publicRevision(previous) };
     } finally {
       this.swapping = undefined;
       resolveSwap();
