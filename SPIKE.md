@@ -84,6 +84,29 @@ jq -Rs '{source: ., bundler: "do", graceful: true}' plugins/effect-probe.js | cu
 curl localhost:8791/spike/facet/plugin-events
 ```
 
+## Project plugins
+
+Answers [Project plugins in a one-OpenCode-per-User Facet Brain](.scratch/durable-runners/issues/38-project-plugins-in-facet-brain.md).
+
+- The facet boots OpenCode with the SDK's `instances` option. `key(session)` is the Session's directory (`/projects/<owner>/<repo>`), or `metadata.projectPluginKey` when a Session is pinned to its own checkout's plugin revision. `configure(key)` imports that key's plugin from the Loader set and returns it as the instance's only plugin.
+- The supervisor adds `project-plugins.js` to the Loader set: a manifest from key to a lazy `import()`. `layout: "modules"` ships one content-addressed module per Project (`projects/<slug>.js`), rebuilding only Projects whose source changed. `layout: "combined"` ships one `projects.js` bundle for every Project and rebuilds all of them on any change.
+- The facet wraps every Project plugin. It records `active`/`failed` (with the error) for `GET /projects`, because the Location-scoped `plugin.list` never shows instance plugins. A failed setup is caught, so the Project's Sessions still run, as in vanilla. Without the wrapper, the SDK makes the instance fail and every prompt in that Project errors. A `setup()` still pending after 10 s is marked failed. It runs detached, because a Promise setup is an uninterruptible acquire and a timeout can't interrupt it.
+- `FakeModel` logs the tool names in each model request (`GET /model/log`), which shows which plugins applied to which Session.
+
+```sh
+# Projects (template plugin: tool `project_<slug>_tool`, lodash-es; flags throws|hangs|removeWebfetch)
+curl -X POST localhost:8791/spike/facet/projects -H 'content-type: application/json' \
+  -d '{"replace":true,"layout":"modules","parallel":true,"template":{"dirs":["/projects/acme/alpha"],"rev":"r1","removeWebfetch":true}}'
+curl -X POST localhost:8791/spike/facet/turn -H 'content-type: application/json' -d '{"text":"hi","directory":"/projects/acme/alpha"}'
+curl localhost:8791/spike/facet/model/log            # tools offered per Session
+curl localhost:8791/spike/facet/projects             # manifest, configured instances, plugin status
+curl 'localhost:8791/spike/facet/plugins?directory=/projects/acme/alpha'   # Location-scoped inventory
+sh scripts/project-series.sh     http://localhost:8791 modules "1 4 16" 'x-noop: 1' 1
+sh scripts/project-turn-swap.sh  http://localhost:8791 /projects/acme/beta /projects/acme/alpha
+```
+
+`POST /projects` also takes `set: {dir: source|null}` for explicit sources and `graceful: false`. `POST /turn` takes `directory` and `metadata`.
+
 ## Run locally
 
 Worker Loader is experimental and only runs inside workerd. It does not run in

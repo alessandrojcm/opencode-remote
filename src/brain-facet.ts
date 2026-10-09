@@ -46,7 +46,22 @@ probeGlobal.__opencodeRuntimeModules = runtimeModules;
 // Random values aren't allowed at global scope, so it's created on first use.
 const isolateId = () => (probeGlobal.__brainIsolateId ??= crypto.randomUUID());
 
+type AnyPlugin = EffectPlugin | Parameters<typeof fromPromise>[0];
+type ProjectManifest = Record<string, () => Promise<{ default: AnyPlugin }>>;
+
+/** Per-isolate record of which Project instances were configured, and what their plugins' setup saw. */
+interface ProjectState {
+  manifest: string[];
+  configured: Array<{ key: string; at: number; plugins: number; importMs: number }>;
+  setups: Array<Record<string, unknown>>;
+  status: Array<{ key: string; id: string; status: "active" | "failed"; error?: string; at: number }>;
+}
+const projectState = ((globalThis as { __projectState?: ProjectState }).__projectState ??= { manifest: [], configured: [], setups: [], status: [] });
+
 const PLUGIN_ID = "agent-native-plugin";
+/** `false`: a Project plugin whose setup fails is marked failed and its Project's Sessions still run, as in vanilla. */
+const FATAL_PROJECT_PLUGIN_FAILURES = false;
+const PROJECT_SETUP_DEADLINE_MS = 10_000;
 // The supervisor supplies `globalOutbound`; this host only exists there.
 const FAKE_MODEL_BASE_URL = "https://fake-model.internal/v1";
 
@@ -74,16 +89,71 @@ export class Brain extends DurableObject<Cloudflare.Env> {
     // Reset per facet instance: a reused isolate must not report stale setup.
     probeGlobal.__brainIsolateMarker = crypto.randomUUID();
     probeGlobal.__agentPluginProbe = undefined;
+    projectState.configured = [];
+    projectState.setups = [];
+    projectState.status = [];
     this.ready = this.boot();
   }
 
   private async boot() {
     const startedAt = Date.now();
     const scope = await run(Scope.make());
+    // Project plugins: the supervisor adds `project-plugins.js` to the Loader set,
+    // mapping each Project directory to a lazy import of that Project's plugin.
+    const manifestSpecifier = "./project-plugins.js";
+    const manifest = ((await import(manifestSpecifier).catch(() => ({ default: {} }))) as { default: ProjectManifest }).default;
+    projectState.manifest = Object.keys(manifest);
     const opencode = await run(
       createOpenCode({
       storage: this.ctx.storage,
       models: { fetch: false },
+      // One OpenCode for all Projects: Sessions are grouped into SDK instances
+      // by Project directory, and each instance is born with that Project's plugins.
+      instances: {
+        // A Session pinned to its own checkout's plugin revision names it in metadata;
+        // otherwise every Session in a Project directory shares one instance.
+        key: (session) => {
+          const info = session as { location?: { directory?: string }; metadata?: { projectPluginKey?: unknown } };
+          return typeof info.metadata?.projectPluginKey === "string" ? info.metadata.projectPluginKey : (info.location?.directory ?? "");
+        },
+        configure: (key) =>
+          Effect.promise(async () => {
+            const startedAt = Date.now();
+            const load = manifest[key];
+            if (load === undefined) {
+              projectState.configured.push({ key, at: startedAt, plugins: 0, importMs: 0 });
+              return { plugins: [] };
+            }
+            const plugin = (await load()).default;
+            const importMs = Date.now() - startedAt;
+            projectState.configured.push({ key, at: startedAt, plugins: 1, importMs });
+            const effectPlugin = "effect" in plugin ? plugin : fromPromise(plugin);
+            // Location-scoped `plugin.list` never sees instance plugins, so record
+            // each Project plugin's setup outcome here for the Brain's own status view.
+            return {
+              plugins: [
+                {
+                  ...effectPlugin,
+                  effect: (host: Parameters<EffectPlugin["effect"]>[0]) =>
+                    // A setup() that never returns would hold the instance's activation, and with
+                    // it every call for this Project's Sessions. A Promise setup runs as an
+                    // uninterruptible acquire, so a timeout can't interrupt it: run it detached
+                    // (it keeps the plugin's Scope from context) and stop waiting at the deadline.
+                    Effect.forkDetach(effectPlugin.effect(host)).pipe(
+                      Effect.flatMap((fiber) => Fiber.join(fiber)),
+                      Effect.timeoutOrElse({ duration: PROJECT_SETUP_DEADLINE_MS, orElse: () => Effect.die(new Error(`setup exceeded ${PROJECT_SETUP_DEADLINE_MS} ms`)) }),
+                      Effect.tap(() => Effect.sync(() => projectState.status.push({ key, id: effectPlugin.id, status: "active", at: Date.now() }))),
+                      // SDK instances treat a failed instance plugin as fatal for every Session
+                      // in the Project (FATAL_PROJECT_PLUGIN_FAILURES). Vanilla only marks that plugin failed.
+                      FATAL_PROJECT_PLUGIN_FAILURES
+                        ? Effect.tapCause((cause) => Effect.sync(() => projectState.status.push({ key, id: effectPlugin.id, status: "failed", error: String(cause).slice(0, 300), at: Date.now() })))
+                        : Effect.catchCause((cause) => Effect.sync(() => projectState.status.push({ key, id: effectPlugin.id, status: "failed", error: String(cause).slice(0, 300), at: Date.now() }))),
+                    ),
+                } as EffectPlugin,
+              ],
+            };
+          }),
+      },
       config: {
         model: "fake/slow",
         providers: {
@@ -240,11 +310,34 @@ export class Brain extends DurableObject<Cloudflare.Env> {
   }
 
   /** Starts a model turn on the fake provider and returns without waiting. */
-  async startTurn(text: string) {
+  async startTurn(text: string, directory?: string, metadata?: Record<string, string>) {
     const { opencode } = await this.ready;
-    const session = await run(opencode.session.create({ title: `turn:${text.slice(0, 32)}` } as never));
-    const inbox = await run(opencode.session.prompt({ sessionID: session.id, text } as never));
-    return { sessionID: session.id, inbox: plain(inbox), ...this.identity() };
+    const session = await run(
+      opencode.session.create({ title: `turn:${text.slice(0, 32)}`, ...(directory ? { location: { directory } } : {}), ...(metadata ? { metadata } : {}) } as never),
+    );
+    const startedAt = Date.now();
+    const inbox = await run(opencode.session.prompt({ sessionID: session.id, text } as never)).catch((error: unknown) => ({ error: asError(error) }));
+    return { sessionID: session.id, location: plain((session as { location?: unknown }).location), promptMs: Date.now() - startedAt, inbox: plain(inbox), ...this.identity() };
+  }
+
+  /** Prompts an existing Session again (forces its SDK instance to exist). */
+  async promptAgain(sessionID: string, text: string) {
+    const { opencode } = await this.ready;
+    const startedAt = Date.now();
+    const inbox = await run(opencode.session.prompt({ sessionID, text } as never)).catch((error: unknown) => ({ error: asError(error) }));
+    return { sessionID, promptMs: Date.now() - startedAt, inbox: plain(inbox), ...this.identity() };
+  }
+
+  /** The Location-scoped inventory (not a Session's instance). */
+  async pluginList(directory?: string) {
+    const { opencode } = await this.ready;
+    const listed = await run(opencode.plugin.list((directory ? { location: { directory } } : {}) as never));
+    return plain({ location: listed.location, plugins: listed.data.map((plugin) => ({ id: plugin.id, source: plugin.source, state: plugin.state })) });
+  }
+
+  /** Which Project instances this facet configured, and what their plugins' setup saw. */
+  async projects() {
+    return { manifest: projectState.manifest, configured: projectState.configured, setups: projectState.setups, status: projectState.status, ...this.identity() };
   }
 
   async turnStatus(sessionID: string) {

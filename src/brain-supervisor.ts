@@ -71,6 +71,82 @@ interface WorkerCode {
   globalOutbound: Fetcher | null;
 }
 
+/**
+ * A Project plugin as it would sit in a repo's `.opencode/plugins/`. Every
+ * Project uses the same plugin id on purpose: Projects are separate repos, and
+ * their plugins only meet inside one OpenCode instance per User.
+ */
+export const PROJECT_PLUGIN_TEMPLATE = `
+import { snakeCase } from "lodash-es";
+
+export default {
+  id: "project-plugin",
+  async setup(ctx) {
+    const project = "__DIR__";
+    if (__THROWS__) throw new Error("project plugin setup failed for " + project);
+    if (__HANGS__) await new Promise(() => {});
+    await ctx.tool.transform((editor) => {
+      editor.add({
+        name: "project___SLUG___tool",
+        description: "Project tool for " + project + " (revision __REV__).",
+        input: { type: "object", properties: { phrase: { type: "string" } }, required: ["phrase"], additionalProperties: false },
+        options: { codemode: false },
+        async execute(input) {
+          const output = snakeCase(input.phrase);
+          return { output, content: output };
+        },
+      });
+      if (__REMOVE_WEBFETCH__) editor.remove("webfetch");
+    });
+    globalThis.__projectState?.setups.push({ project, revision: "__REV__", at: Date.now(), facet: String(globalThis.__brainIsolateMarker).slice(0, 8) });
+  },
+};
+`;
+
+const slugOf = (directory: string) => directory.replace(/^\/+/, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase();
+
+function projectSource(directory: string, revision: string, options: { throws?: boolean; hangs?: boolean; removeWebfetch?: boolean } = {}) {
+  return PROJECT_PLUGIN_TEMPLATE.replaceAll("__DIR__", directory)
+    .replaceAll("__SLUG__", slugOf(directory).replace(/-/g, "_"))
+    .replaceAll("__REV__", revision)
+    .replaceAll("__THROWS__", String(options.throws === true))
+    .replaceAll("__HANGS__", String(options.hangs === true))
+    .replaceAll("__REMOVE_WEBFETCH__", String(options.removeWebfetch === true));
+}
+
+type ProjectLayout = "modules" | "combined";
+
+interface ProjectsBody {
+  layout?: ProjectLayout;
+  /** Drop every existing Project plugin first. */
+  replace?: boolean;
+  /** Explicit sources by Project directory; `null` removes that Project's plugin. */
+  set?: Record<string, string | null>;
+  /** Generate sources from `PROJECT_PLUGIN_TEMPLATE`. */
+  template?: { dirs: string[]; rev: string; throws?: boolean; hangs?: boolean; removeWebfetch?: boolean };
+  /** Close OpenCode before the abort (default true). */
+  graceful?: boolean;
+  /** `modules` layout: bundle changed Projects concurrently, one bundler DO each. */
+  parallel?: boolean;
+}
+
+interface ProjectSource {
+  source: string;
+  sourceHash: string;
+}
+
+interface ProjectSet {
+  layout: ProjectLayout;
+  /** Project directory -> plugin source, as read from each Project's repo. */
+  sources: Record<string, ProjectSource>;
+  /** `modules`: one bundle per Project, keyed by directory. */
+  modules?: Record<string, PluginRevision>;
+  /** `combined`: one bundle for every Project's plugin. */
+  combined?: PluginRevision;
+  /** Hash of the whole Project module set, part of the Loader ID. */
+  hash: string;
+}
+
 interface WorkerStub {
   getDurableObjectClass(name: string): DurableObjectClass;
   getEntrypoint(name?: string): Fetcher & { ping(): Promise<{ isolateId?: string; evaluatedAt?: number }> };
@@ -87,7 +163,10 @@ interface FacetBrain extends Fetcher {
   probe(): Promise<Record<string, unknown>>;
   writeState(label: string): Promise<unknown>;
   readState(): Promise<unknown>;
-  startTurn(text: string): Promise<{ sessionID: string } & Record<string, unknown>>;
+  startTurn(text: string, directory?: string, metadata?: Record<string, string>): Promise<{ sessionID: string } & Record<string, unknown>>;
+  promptAgain(sessionID: string, text: string): Promise<Record<string, unknown>>;
+  pluginList(directory?: string): Promise<unknown>;
+  projects(): Promise<Record<string, unknown>>;
   turnStatus(sessionID: string): Promise<unknown>;
   slow(ms: number): Promise<unknown>;
   shutdown(): Promise<Record<string, unknown>>;
@@ -144,6 +223,8 @@ interface ModelRequestLog {
   path: string;
   messages?: number;
   lastUser?: string;
+  /** Tool names OpenCode offered the model: which plugins applied to this Session. */
+  tools?: string[];
   outcome?: string;
   endedAt?: number;
   chunksSent?: number;
@@ -182,12 +263,13 @@ export class FakeModel extends WorkerEntrypoint<SupervisorEnv> {
       await supervisor.pluginEvent((await request.json()) as Omit<PluginEvent, "at">);
       return new Response("ok");
     }
-    const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as { messages?: Array<{ role: string; content: unknown }> }) : {};
+    const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as { messages?: Array<{ role: string; content: unknown }>; tools?: Array<{ function?: { name?: string } }> }) : {};
     const lastUser = body.messages?.filter((message) => message.role === "user").at(-1)?.content;
     const { seq, script } = await supervisor.modelRequest({
       path: url.pathname,
       messages: body.messages?.length,
       lastUser: typeof lastUser === "string" ? lastUser.slice(0, 80) : JSON.stringify(lastUser)?.slice(0, 80),
+      ...(body.tools ? { tools: body.tools.map((tool) => tool.function?.name ?? "?").sort() } : {}),
     });
     if (!url.pathname.endsWith("/chat/completions")) {
       await supervisor.modelDone(seq, "not-found", 0);
@@ -250,12 +332,31 @@ function externalImports(js: string): string[] {
 }
 
 async function bundlePlugin(source: string, options: BundleOptions = { shared: true }): Promise<PluginRevision> {
+  return bundleFiles({ "src/plugin.js": source }, "src/plugin.js", options);
+}
+
+/**
+ * One bundle for every Project's plugin: a synthetic entry imports each
+ * Project's source and exports them by directory, so shared npm dependencies
+ * are bundled once.
+ */
+async function bundleCombined(sources: Record<string, string>): Promise<PluginRevision> {
+  const directories = Object.keys(sources).sort();
+  const files: Record<string, string> = {};
+  directories.forEach((directory, index) => (files[`src/projects/p${index}.js`] = sources[directory]!));
+  files["src/projects.js"] =
+    directories.map((_, index) => `import p${index} from "./projects/p${index}.js";`).join("\n") +
+    `\nexport default {\n${directories.map((directory, index) => `  ${JSON.stringify(directory)}: p${index},`).join("\n")}\n};\n`;
+  return bundleFiles(files, "src/projects.js", { shared: true });
+}
+
+async function bundleFiles(sourceFiles: Record<string, string>, entryPoint: string, options: BundleOptions = { shared: true }): Promise<PluginRevision> {
   const startedAt = Date.now();
   const { createWorker } = await import("@cloudflare/worker-bundler");
   const dependencies = options.shared ? PLUGIN_DEPENDENCIES : { ...PLUGIN_DEPENDENCIES, effect: options.effectVersion ?? PRIVATE_EFFECT };
   const result = await createWorker({
-    files: { "src/plugin.js": source, "package.json": JSON.stringify({ type: "module", dependencies }) },
-    entryPoint: "src/plugin.js",
+    files: { ...sourceFiles, "package.json": JSON.stringify({ type: "module", dependencies }) },
+    entryPoint,
     bundle: true,
     externals: options.shared ? SHARED_PACKAGES : [],
   });
@@ -273,7 +374,7 @@ async function bundlePlugin(source: string, options: BundleOptions = { shared: t
     pluginJs,
     shared: options.shared,
     runtimeImports: imports,
-    sourceBytes: source.length,
+    sourceBytes: Object.values(sourceFiles).reduce((total, file) => total + file.length, 0),
     bundleBytes: pluginJs.length,
     bundleMs: Date.now() - startedAt,
   };
@@ -286,6 +387,10 @@ async function bundlePlugin(source: string, options: BundleOptions = { shared: t
 export class PluginBundler extends DurableObject<SupervisorEnv> {
   async bundle(source: string, options?: BundleOptions): Promise<PluginRevision> {
     return bundlePlugin(source, options);
+  }
+
+  async bundleCombined(sources: Record<string, string>): Promise<PluginRevision> {
+    return bundleCombined(sources);
   }
 }
 
@@ -416,8 +521,33 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       }
       if (request.method === "GET" && route === "/model/log") return Response.json(this.ctx.storage.kv.get("model.log") ?? []);
       if (request.method === "POST" && route === "/turn") {
+        const body = (await request.json()) as { text?: unknown; directory?: unknown; metadata?: Record<string, string> };
+        return Response.json(
+          await this.timed(async () =>
+            (await this.gatedBrain()).startTurn(String(body.text ?? "hello"), typeof body.directory === "string" ? body.directory : undefined, body.metadata),
+          ),
+        );
+      }
+      if (request.method === "POST" && route === "/prompt") {
+        const id = url.searchParams.get("id");
+        if (!id) return Response.json({ error: "id required" }, { status: 400 });
         const body = (await request.json()) as { text?: unknown };
-        return Response.json(await this.timed(async () => (await this.gatedBrain()).startTurn(String(body.text ?? "hello"))));
+        return Response.json(await this.timed(async () => (await this.gatedBrain()).promptAgain(id, String(body.text ?? "again"))));
+      }
+      if (request.method === "POST" && route === "/projects") {
+        const body = (await request.json()) as ProjectsBody & { bundler?: unknown };
+        this.bundler = body.bundler === "local" ? "local" : "do";
+        return Response.json(await this.activateProjects(body));
+      }
+      if (request.method === "GET" && route === "/projects") {
+        const set = this.projectSet();
+        return Response.json({
+          set: set && { layout: set.layout, hash: set.hash, directories: Object.keys(set.sources).sort(), modules: set.modules, combined: set.combined },
+          facet: await (await this.gatedBrain()).projects(),
+        });
+      }
+      if (request.method === "GET" && route === "/plugins") {
+        return Response.json(await (await this.gatedBrain()).pluginList(url.searchParams.get("directory") ?? undefined));
       }
       if (request.method === "GET" && route === "/turn") {
         const id = url.searchParams.get("id");
@@ -444,16 +574,51 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return { elapsedMs: Date.now() - startedAt, result };
   }
 
-  private loaderId(revision: PluginRevision, facetHash: string, nonce = "") {
-    return `spike-user:brain:${facetHash.slice(0, 16)}:${revision.hash.slice(0, 16)}${nonce}`;
+  private loaderId(revision: PluginRevision, facetHash: string, nonce = "", projects = this.projectSet()) {
+    return `spike-user:brain:${facetHash.slice(0, 16)}:${revision.hash.slice(0, 16)}:${projects?.hash.slice(0, 16) ?? "none"}${nonce}`;
   }
 
-  private worker(id: string, revision: PluginRevision): WorkerStub {
-    // One shim per shared specifier the plugin imports, named by that specifier.
-    const shims = Object.fromEntries((revision.runtimeImports ?? []).filter(isShared).map((specifier) => [specifier, { js: SHIMS[specifier]! }]));
+  private projectSet(): ProjectSet | undefined {
+    return this.ctx.storage.kv.get<ProjectSet>("projects.set");
+  }
+
+  /**
+   * Project plugin modules for the Loader set, plus `project-plugins.js`: a
+   * manifest from Project directory to a lazy import of that Project's plugin.
+   */
+  private projectModules(set: ProjectSet | undefined): { modules: Modules; runtimeImports: string[]; bytes: number } {
+    const lazy = (directory: string, specifier: string, pick?: boolean) =>
+      `  ${JSON.stringify(directory)}: () => import(${JSON.stringify(specifier)})${pick ? `.then((m) => ({ default: m.default[${JSON.stringify(directory)}] }))` : ""},`;
+    const modules: Modules = {};
+    const runtimeImports = new Set<string>();
+    const directories = Object.keys(set?.sources ?? {}).sort();
+    if (set?.layout === "modules" && set.modules) {
+      modules["project-plugins.js"] = `export default {\n${directories.map((directory) => lazy(directory, `./projects/${slugOf(directory)}.js`)).join("\n")}\n};\n`;
+      for (const directory of directories) {
+        const revision = set.modules[directory]!;
+        modules[`projects/${slugOf(directory)}.js`] = this.ctx.storage.kv.get<string>(`project.js:${revision.hash}`)!;
+        for (const specifier of revision.runtimeImports ?? []) runtimeImports.add(specifier);
+      }
+    } else if (set?.layout === "combined" && set.combined) {
+      modules["project-plugins.js"] = `export default {\n${directories.map((directory) => lazy(directory, "./projects.js", true)).join("\n")}\n};\n`;
+      modules["projects.js"] = this.ctx.storage.kv.get<string>(`project.js:${set.combined.hash}`)!;
+      for (const specifier of set.combined.runtimeImports ?? []) runtimeImports.add(specifier);
+    } else {
+      modules["project-plugins.js"] = "export default {};\n";
+    }
+    const bytes = Object.entries(modules).reduce((total, [name, module]) => total + (name === "project-plugins.js" ? 0 : moduleText(module).length), 0);
+    return { modules, runtimeImports: [...runtimeImports], bytes };
+  }
+
+  private worker(id: string, revision: PluginRevision, projects = this.projectSet()): WorkerStub {
+    const project = this.projectModules(projects);
+    // One shim per shared specifier the plugins import, named by that specifier.
+    const shims = Object.fromEntries(
+      [...new Set([...(revision.runtimeImports ?? []), ...project.runtimeImports])].filter(isShared).map((specifier) => [specifier, { js: SHIMS[specifier]! }]),
+    );
     return this.env.LOADER.get(id, () => ({
       mainModule: "brain.js",
-      modules: { "brain.js": FACET_SOURCE, "plugin.js": revision.pluginJs, ...shims },
+      modules: { "brain.js": FACET_SOURCE, "plugin.js": revision.pluginJs, ...project.modules, ...shims },
       compatibilityDate: COMPATIBILITY_DATE,
       // OpenCode's workerd bundle imports Node built-ins (`path`, `fs`, ...).
       compatibilityFlags: ["nodejs_compat"],
@@ -502,10 +667,11 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return revision;
   }
 
-  private async bundle(source: string, options: BundleOptions = { shared: true }): Promise<PluginRevision> {
+  private async bundle(source: string, options: BundleOptions = { shared: true }, shard?: string): Promise<PluginRevision> {
     if (this.bundler === "do" && this.env.PLUGIN_BUNDLER) {
       const startedAt = Date.now();
-      const stub = this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}`));
+      // A shard name fans bundling out over several bundler DOs.
+      const stub = this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}${shard ? `:${shard}` : ""}`));
       const revision = (await stub.bundle(source, options)) as PluginRevision;
       return { ...revision, bundleMs: Date.now() - startedAt };
     }
@@ -598,6 +764,127 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       this.swapping = undefined;
       resolveSwap();
     }
+  }
+
+  /**
+   * Replace some or all Project plugins, bundle what changed, and swap the
+   * facet. The swap is graceful (OpenCode closed before the abort). Project
+   * instances are built lazily on a Session's first call, so the activation
+   * check here only covers the default Location; Project plugins are checked
+   * by prompting a Session in that Project.
+   */
+  private async activateProjects(body: ProjectsBody) {
+    const previous = this.projectSet();
+    const layout: ProjectLayout = body.layout ?? previous?.layout ?? "modules";
+    const sources: Record<string, ProjectSource> = body.replace ? {} : { ...(previous?.sources ?? {}) };
+    for (const directory of body.template?.dirs ?? []) {
+      const source = projectSource(directory, body.template!.rev, body.template!);
+      sources[directory] = { source, sourceHash: await sha256(source) };
+    }
+    for (const [directory, source] of Object.entries(body.set ?? {})) {
+      if (source === null) delete sources[directory];
+      else sources[directory] = { source, sourceHash: await sha256(source) };
+    }
+    const directories = Object.keys(sources).sort();
+    const next: ProjectSet = { layout, sources, hash: "" };
+    const bundleStartedAt = Date.now();
+    const bundleTimes: number[] = [];
+    try {
+      if (layout === "modules") {
+        next.modules = {};
+        const changed = directories.filter((directory) => {
+          const prior = previous?.layout === "modules" ? previous.modules?.[directory] : undefined;
+          // Only a Project whose source changed is rebuilt.
+          if (prior && previous?.sources[directory]?.sourceHash === sources[directory]!.sourceHash) {
+            next.modules![directory] = prior;
+            return false;
+          }
+          return true;
+        });
+        const bundleOne = async (directory: string) => {
+          const revision = await this.bundle(sources[directory]!.source, { shared: true }, body.parallel ? directory : undefined);
+          bundleTimes.push(revision.bundleMs);
+          this.ctx.storage.kv.put(`project.js:${revision.hash}`, revision.pluginJs);
+          next.modules![directory] = this.publicRevision(revision) as PluginRevision;
+        };
+        if (body.parallel) await Promise.all(changed.map(bundleOne));
+        else for (const directory of changed) await bundleOne(directory);
+        next.hash = await sha256(JSON.stringify(["modules", directories.map((directory) => [directory, next.modules![directory]!.hash])]));
+      } else if (directories.length > 0) {
+        const unchanged =
+          previous?.layout === "combined" &&
+          previous.combined &&
+          JSON.stringify(Object.keys(previous.sources).sort().map((d) => [d, previous.sources[d]!.sourceHash])) ===
+            JSON.stringify(directories.map((d) => [d, sources[d]!.sourceHash]));
+        if (unchanged) next.combined = previous.combined;
+        else {
+          const revision = await this.bundleProjectsCombined(Object.fromEntries(directories.map((directory) => [directory, sources[directory]!.source])));
+          bundleTimes.push(revision.bundleMs);
+          this.ctx.storage.kv.put(`project.js:${revision.hash}`, revision.pluginJs);
+          next.combined = this.publicRevision(revision) as PluginRevision;
+        }
+        next.hash = await sha256(JSON.stringify(["combined", next.combined!.hash]));
+      } else {
+        next.hash = await sha256("none");
+      }
+    } catch (error) {
+      return { activated: false, stage: "bundle", error: asError(error) };
+    }
+    const bundleMs = Date.now() - bundleStartedAt;
+    const projectModules = this.projectModules(next);
+    const revision = await this.currentRevision();
+    const moduleSetBytes =
+      FACET_SOURCE.length + revision.pluginJs.length + projectModules.bytes +
+      [...new Set([...(revision.runtimeImports ?? []), ...projectModules.runtimeImports])].filter(isShared).reduce((total, specifier) => total + SHIMS[specifier]!.length, 0);
+
+    let resolveSwap!: () => void;
+    this.swapping = new Promise<void>((resolve) => (resolveSwap = resolve));
+    try {
+      const cutoverAt = Date.now();
+      const shutdown = body.graceful !== false ? await this.brain().shutdown().catch((error: unknown) => ({ error: asError(error) })) : undefined;
+      const shutdownWallMs = Date.now() - cutoverAt;
+      this.ctx.storage.kv.put("projects.set", next);
+      this.ctx.storage.kv.delete("loader.nonce");
+      this.restart("spike: Project plugins changed");
+      const abortedAt = Date.now();
+      const swap = await this.timed(() => this.brain().activation()).catch((error: unknown) => ({
+        elapsedMs: -1,
+        result: { booted: false, error: asError(error) } as Activation,
+      }));
+      const downtimeMs = Date.now() - cutoverAt;
+      const constructedAt = (swap.result as { constructedAt?: number }).constructedAt;
+      const summary = {
+        layout,
+        projects: directories.length,
+        bundled: bundleTimes.length,
+        bundleMs,
+        bundleTimes,
+        projectBytes: projectModules.bytes,
+        moduleSetBytes,
+        downtimeMs,
+        phases: { shutdownWallMs, abortToConstructMs: constructedAt === undefined ? null : constructedAt - abortedAt, constructToActiveMs: constructedAt === undefined ? null : Date.now() - constructedAt },
+        loaderId: this.loaderId(revision, await this.getFacetHash(), "", next),
+      };
+      if (swap.result.booted && swap.result.agentPlugin?.state.status === "active") return { activated: true, ...summary };
+      if (previous) this.ctx.storage.kv.put("projects.set", previous);
+      else this.ctx.storage.kv.delete("projects.set");
+      this.restart("spike: rolling back Project plugins");
+      await this.brain().activation();
+      return { activated: false, stage: "activation", failed: swap.result, ...summary };
+    } finally {
+      this.swapping = undefined;
+      resolveSwap();
+    }
+  }
+
+  private async bundleProjectsCombined(sources: Record<string, string>): Promise<PluginRevision> {
+    if (this.bundler === "do" && this.env.PLUGIN_BUNDLER) {
+      const startedAt = Date.now();
+      const stub = this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}`));
+      const revision = (await stub.bundleCombined(sources)) as PluginRevision;
+      return { ...revision, bundleMs: Date.now() - startedAt };
+    }
+    return bundleCombined(sources);
   }
 
   /**
