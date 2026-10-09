@@ -2,17 +2,18 @@
  * THROWAWAY SPIKE — supervisor for the Brain-as-Facet model.
  *
  * The supervisor and the facet are one Durable Object: Cloudflare stores the
- * supervisor's SQLite and the facet's SQLite together. The supervisor only
- * keeps plugin revisions and chooses which code the facet runs; OpenCode and
- * the agent-written plugin run together inside the facet.
+ * supervisor's SQLite and the facet's SQLite together. The supervisor keeps
+ * plugin revisions, chooses which code the facet runs, owns client-facing
+ * streams across swaps, and serves a fake model provider to the facet.
  */
-import { DurableObject } from "cloudflare:workers";
+import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Modules } from "@cloudflare/worker-bundler";
 // Built by `pnpm build:facet` from src/brain-facet.ts.
 import FACET_SOURCE from "./generated/brain-facet.txt";
 
 const COMPATIBILITY_DATE = "2026-10-08";
 const PLUGIN_PACKAGE = JSON.stringify({ type: "module", dependencies: { "lodash-es": "4.17.21" } });
+const SUPERVISOR_NAME = "spike-user";
 
 /**
  * A plain, vanilla OpenCode Promise plugin. Nothing here is bridge-shaped: it
@@ -45,26 +46,10 @@ export default {
     await ctx.session.hook("context", (event) => {
       event.options.temperature = 0.1;
     });
-    const tools = await ctx.tool.list();
-    const tool = tools.find((candidate) => candidate.id === "agent_native_tool");
-    let toolOutput;
-    let toolError;
-    try {
-      toolOutput = await tool.execute(
-        { phrase: "Native plugin in the Brain" },
-        { signal: new AbortController().signal, progress: async () => {} },
-      );
-    } catch (error) {
-      toolError = String(error);
-    }
     globalThis.__agentPluginProbe = {
       revision: "v1",
       setupAt: new Date().toISOString(),
-      tools: tools.map((candidate) => candidate.id),
-      hookRegistered: true,
       isolateMarker: globalThis.__brainIsolateMarker,
-      toolOutput,
-      toolError,
     };
   },
 };
@@ -75,21 +60,28 @@ interface WorkerCode {
   modules: Modules;
   compatibilityDate: string;
   compatibilityFlags?: string[];
-  globalOutbound: null;
+  globalOutbound: Fetcher | null;
+}
+
+interface WorkerStub {
+  getDurableObjectClass(name: string): DurableObjectClass;
+  getEntrypoint(name?: string): Fetcher & { ping(): Promise<{ isolateId?: string; evaluatedAt?: number }> };
 }
 
 interface WorkerLoader {
-  get(id: string, code: () => WorkerCode | Promise<WorkerCode>): {
-    getDurableObjectClass(name: string): DurableObjectClass;
-  };
+  get(id: string, code: () => WorkerCode | Promise<WorkerCode>): WorkerStub;
 }
 
-interface FacetBrain {
-  probe(): Promise<{ booted: boolean; plugin?: unknown; sameIsolate?: boolean; error?: string }>;
+type Activation = Record<string, unknown> & { booted: boolean; agentPlugin?: { state: { status: string; error?: string } } | null };
+
+interface FacetBrain extends Fetcher {
+  activation(): Promise<Activation>;
+  probe(): Promise<Record<string, unknown>>;
   writeState(label: string): Promise<unknown>;
   readState(): Promise<unknown>;
-  scheduleAlarm(): Promise<unknown>;
-  alarmStatus(): Promise<unknown>;
+  startTurn(text: string): Promise<{ sessionID: string } & Record<string, unknown>>;
+  turnStatus(sessionID: string): Promise<unknown>;
+  slow(ms: number): Promise<unknown>;
 }
 
 interface Facets {
@@ -99,6 +91,8 @@ interface Facets {
 
 interface SupervisorEnv {
   LOADER: WorkerLoader;
+  BRAIN_SUPERVISOR: DurableObjectNamespace<BrainSupervisor>;
+  PLUGIN_BUNDLER?: DurableObjectNamespace<PluginBundler>;
 }
 
 interface PluginRevision {
@@ -107,6 +101,22 @@ interface PluginRevision {
   sourceBytes: number;
   bundleBytes: number;
   bundleMs: number;
+}
+
+interface ModelScript {
+  chunks: number;
+  delayMs: number;
+}
+
+interface ModelRequestLog {
+  seq: number;
+  at: number;
+  path: string;
+  messages?: number;
+  lastUser?: string;
+  outcome?: string;
+  endedAt?: number;
+  chunksSent?: number;
 }
 
 const FACET = "brain";
@@ -125,39 +135,181 @@ function moduleText(module: Modules[string]): string {
   return module.js ?? module.cjs ?? module.text ?? "";
 }
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Fake OpenAI-compatible model, wired in as the facet's `globalOutbound`. It
+ * streams `chunks` words, `delayMs` apart, so a turn is reliably in progress
+ * when the supervisor swaps. Every request and how its stream ended is logged
+ * in the supervisor.
+ */
+export class FakeModel extends WorkerEntrypoint<SupervisorEnv> {
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    const supervisor = this.env.BRAIN_SUPERVISOR.get(this.env.BRAIN_SUPERVISOR.idFromName(SUPERVISOR_NAME));
+    const body = request.method === "POST" ? ((await request.json().catch(() => ({}))) as { messages?: Array<{ role: string; content: unknown }> }) : {};
+    const lastUser = body.messages?.filter((message) => message.role === "user").at(-1)?.content;
+    const { seq, script } = await supervisor.modelRequest({
+      path: url.pathname,
+      messages: body.messages?.length,
+      lastUser: typeof lastUser === "string" ? lastUser.slice(0, 80) : JSON.stringify(lastUser)?.slice(0, 80),
+    });
+    if (!url.pathname.endsWith("/chat/completions")) {
+      await supervisor.modelDone(seq, "not-found", 0);
+      return new Response("not found", { status: 404 });
+    }
+    const encoder = new TextEncoder();
+    let sent = 0;
+    let cancelled = false;
+    const chunk = (delta: Record<string, unknown>, finish: string | null, extra: Record<string, unknown> = {}) =>
+      encoder.encode(
+        `data: ${JSON.stringify({ id: `fake-${seq}`, object: "chat.completion.chunk", created: 0, model: "slow", choices: [{ index: 0, delta, finish_reason: finish }], ...extra })}\n\n`,
+      );
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          controller.enqueue(chunk({ role: "assistant", content: "" }, null));
+          for (let index = 0; index < script.chunks; index++) {
+            await sleep(script.delayMs);
+            if (cancelled) return;
+            controller.enqueue(chunk({ content: `word${index} ` }, null));
+            sent++;
+          }
+          controller.enqueue(chunk({}, "stop", { usage: { prompt_tokens: 10, completion_tokens: script.chunks, total_tokens: 10 + script.chunks } }));
+          controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+          controller.close();
+          await supervisor.modelDone(seq, "completed", sent);
+        } catch (error) {
+          await supervisor.modelDone(seq, `errored: ${asError(error)}`, sent);
+        }
+      },
+      async cancel(reason) {
+        cancelled = true;
+        await supervisor.modelDone(seq, `cancelled: ${String(reason)}`, sent);
+      },
+    });
+    return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+  }
+}
+
+async function bundlePlugin(source: string): Promise<PluginRevision> {
+  const startedAt = Date.now();
+  const { createWorker } = await import("@cloudflare/worker-bundler");
+  const result = await createWorker({
+    files: { "src/plugin.js": source, "package.json": PLUGIN_PACKAGE },
+    entryPoint: "src/plugin.js",
+    bundle: true,
+  });
+  const main = result.modules[result.mainModule];
+  if (main === undefined) throw new Error("Bundler produced no main module");
+  const pluginJs = moduleText(main);
+  return { hash: await sha256(pluginJs), pluginJs, sourceBytes: source.length, bundleBytes: pluginJs.length, bundleMs: Date.now() - startedAt };
+}
+
+/**
+ * Bundling in its own Durable Object keeps esbuild-wasm's heap out of the
+ * supervisor isolate, which already holds the 22 MB OpenCode module text.
+ */
+export class PluginBundler extends DurableObject<SupervisorEnv> {
+  async bundle(source: string): Promise<PluginRevision> {
+    return bundlePlugin(source);
+  }
+}
+
 export class BrainSupervisor extends DurableObject<SupervisorEnv> {
   private facetHash?: Promise<string>;
+  /** Activation epoch: bumped on every facet (re)start the supervisor causes. */
+  private epoch = 0;
+  /** Set while a swap is in progress; gated calls wait for it. */
+  private swapping?: Promise<unknown>;
+  private readonly epochWaiters = new Set<() => void>();
+  private bundler: "local" | "do" = "local";
 
   private get facets(): Facets {
     return (this.ctx as unknown as { facets: Facets }).facets;
+  }
+
+  private get exports(): { FakeModel(options?: { props?: unknown }): Fetcher } {
+    return (this.ctx as unknown as { exports: { FakeModel(options?: { props?: unknown }): Fetcher } }).exports;
+  }
+
+  // --- fake model bookkeeping (called from FakeModel over DO RPC) ---
+
+  async modelRequest(entry: Omit<ModelRequestLog, "seq" | "at">): Promise<{ seq: number; script: ModelScript }> {
+    const log = this.ctx.storage.kv.get<ModelRequestLog[]>("model.log") ?? [];
+    const seq = log.length + 1;
+    log.push({ seq, at: Date.now(), ...entry });
+    this.ctx.storage.kv.put("model.log", log);
+    return { seq, script: this.ctx.storage.kv.get<ModelScript>("model.script") ?? { chunks: 40, delayMs: 250 } };
+  }
+
+  async modelDone(seq: number, outcome: string, chunksSent: number) {
+    const log = this.ctx.storage.kv.get<ModelRequestLog[]>("model.log") ?? [];
+    const entry = log.find((candidate) => candidate.seq === seq);
+    if (entry && entry.outcome === undefined) Object.assign(entry, { outcome, endedAt: Date.now(), chunksSent });
+    this.ctx.storage.kv.put("model.log", log);
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const route = url.pathname.replace(/^\/spike\/facet/, "");
     try {
-      if (request.method === "GET" && route === "/probe") return Response.json(await this.timed(() => this.brain().probe()));
+      if (request.method === "GET" && route === "/probe") return Response.json(await this.timed(async () => (await this.gatedBrain()).probe()));
+      if (request.method === "GET" && route === "/activation") return Response.json(await this.timed(async () => (await this.gatedBrain()).activation()));
       if (request.method === "POST" && route === "/plugin") {
-        const body = (await request.json()) as { source?: unknown };
+        const body = (await request.json()) as { source?: unknown; mode?: unknown; bundler?: unknown };
         if (typeof body.source !== "string") return Response.json({ error: "source must be a string" }, { status: 400 });
-        return Response.json(await this.activate(body.source));
+        this.bundler = body.bundler === "do" ? "do" : "local";
+        return Response.json(await this.activate(body.source, body.mode === "bluegreen" ? "bluegreen" : "cold"));
       }
       if (request.method === "POST" && route === "/abort") {
-        // Same code, fresh isolate: the closest controllable stand-in for eviction.
-        this.facets.abort(FACET, new Error("spike: simulated eviction"));
-        return Response.json(await this.timed(() => this.brain().probe()));
+        // Same code, fresh facet: the closest controllable stand-in for eviction.
+        this.restart("spike: simulated eviction");
+        return Response.json(await this.timed(async () => this.brain().activation()));
       }
+      if (request.method === "POST" && route === "/reload") {
+        // New Loader ID for the same code: a revision swap without bundling.
+        this.ctx.storage.kv.put("loader.nonce", `:reload:${crypto.randomUUID().slice(0, 8)}`);
+        const cutoverAt = Date.now();
+        this.restart("spike: reload under a new Loader ID");
+        const result = await this.brain().activation().catch((error: unknown) => ({ error: asError(error) }));
+        return Response.json({ downtimeMs: Date.now() - cutoverAt, state: (result as Activation).agentPlugin?.state, error: (result as { error?: string }).error });
+      }
+      if (request.method === "POST" && route === "/warm") return Response.json(await this.warmFresh(url.searchParams.get("tiny") === "1"));
       if (request.method === "POST" && route === "/state") {
         const body = (await request.json()) as { label?: unknown };
-        return Response.json(await this.brain().writeState(String(body.label ?? "unlabelled")));
+        return Response.json(await (await this.gatedBrain()).writeState(String(body.label ?? "unlabelled")));
       }
-      if (request.method === "GET" && route === "/state") return Response.json(await this.brain().readState());
-      if (request.method === "POST" && route === "/alarm") return Response.json(await this.brain().scheduleAlarm());
-      if (request.method === "GET" && route === "/alarm") return Response.json(await this.brain().alarmStatus());
+      if (request.method === "GET" && route === "/state") return Response.json(await (await this.gatedBrain()).readState());
       if (request.method === "GET" && route === "/revision") {
         const current = this.ctx.storage.kv.get<PluginRevision>("revision.current");
         const previous = this.ctx.storage.kv.get<PluginRevision>("revision.previous");
-        return Response.json({ current: current && this.publicRevision(current), previous: previous && this.publicRevision(previous) });
+        return Response.json({ epoch: this.epoch, current: current && this.publicRevision(current), previous: previous && this.publicRevision(previous) });
+      }
+      if (request.method === "POST" && route === "/model/script") {
+        const body = (await request.json()) as Partial<ModelScript>;
+        const script = { chunks: Number(body.chunks ?? 40), delayMs: Number(body.delayMs ?? 250) };
+        this.ctx.storage.kv.put("model.script", script);
+        this.ctx.storage.kv.put("model.log", []);
+        return Response.json(script);
+      }
+      if (request.method === "GET" && route === "/model/log") return Response.json(this.ctx.storage.kv.get("model.log") ?? []);
+      if (request.method === "POST" && route === "/turn") {
+        const body = (await request.json()) as { text?: unknown };
+        return Response.json(await this.timed(async () => (await this.gatedBrain()).startTurn(String(body.text ?? "hello"))));
+      }
+      if (request.method === "GET" && route === "/turn") {
+        const id = url.searchParams.get("id");
+        if (!id) return Response.json({ error: "id required" }, { status: 400 });
+        return Response.json(await (await this.gatedBrain()).turnStatus(id));
+      }
+      if (request.method === "GET" && route === "/events") {
+        // Direct pass-through: the client's stream *is* the facet's stream.
+        return await this.brain().fetch(new Request("https://facet.internal/events", { signal: request.signal }));
+      }
+      if (request.method === "GET" && route === "/events/held") return this.heldEvents(request);
+      if (request.method === "POST" && route === "/inflight") {
+        return Response.json(await this.inflight(Number(url.searchParams.get("ms") ?? 3000), Number(url.searchParams.get("abortAfter") ?? 500), url.searchParams.get("gate") === "1"));
       }
     } catch (error) {
       return Response.json({ error: asError(error) }, { status: 500 });
@@ -171,20 +323,47 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return { elapsedMs: Date.now() - startedAt, result };
   }
 
+  private loaderId(revision: PluginRevision, facetHash: string, nonce = "") {
+    return `spike-user:brain:${facetHash.slice(0, 16)}:${revision.hash.slice(0, 16)}${nonce}`;
+  }
+
+  private worker(id: string, pluginJs: string): WorkerStub {
+    return this.env.LOADER.get(id, () => ({
+      mainModule: "brain.js",
+      modules: { "brain.js": FACET_SOURCE, "plugin.js": pluginJs },
+      compatibilityDate: COMPATIBILITY_DATE,
+      // OpenCode's workerd bundle imports Node built-ins (`path`, `fs`, ...).
+      compatibilityFlags: ["nodejs_compat"],
+      // All facet egress goes to the fake model; nothing reaches the Internet.
+      globalOutbound: this.exports.FakeModel({ props: {} }),
+    }));
+  }
+
   private brain(): FacetBrain {
     return this.facets.get(FACET, async () => {
       const revision = await this.currentRevision();
       const facetHash = await this.getFacetHash();
-      const worker = this.env.LOADER.get(`spike-user:brain:${facetHash.slice(0, 16)}:${revision.hash.slice(0, 16)}`, () => ({
-        mainModule: "brain.js",
-        modules: { "brain.js": FACET_SOURCE, "plugin.js": revision.pluginJs },
-        compatibilityDate: COMPATIBILITY_DATE,
-        // OpenCode's workerd bundle imports Node built-ins (`path`, `fs`, ...).
-        compatibilityFlags: ["nodejs_compat"],
-        globalOutbound: null,
-      }));
-      return { class: worker.getDurableObjectClass("Brain") };
+      const nonce = this.ctx.storage.kv.get<string>("loader.nonce") ?? "";
+      return { class: this.worker(this.loaderId(revision, facetHash, nonce), revision.pluginJs).getDurableObjectClass("Brain") };
     });
+  }
+
+  /** Calls made through here wait out an in-progress swap instead of hitting a dying facet. */
+  private async gatedBrain(): Promise<FacetBrain> {
+    while (this.swapping) await this.swapping.catch(() => undefined);
+    return this.brain();
+  }
+
+  private restart(reason: string) {
+    this.facets.abort(FACET, new Error(reason));
+    this.epoch++;
+    for (const wake of this.epochWaiters) wake();
+    this.epochWaiters.clear();
+  }
+
+  private nextEpoch(after: number): Promise<void> {
+    if (this.epoch !== after) return Promise.resolve();
+    return new Promise((resolve) => this.epochWaiters.add(resolve));
   }
 
   private getFacetHash(): Promise<string> {
@@ -201,23 +380,13 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
   }
 
   private async bundle(source: string): Promise<PluginRevision> {
-    const startedAt = Date.now();
-    const { createWorker } = await import("@cloudflare/worker-bundler");
-    const result = await createWorker({
-      files: { "src/plugin.js": source, "package.json": PLUGIN_PACKAGE },
-      entryPoint: "src/plugin.js",
-      bundle: true,
-    });
-    const main = result.modules[result.mainModule];
-    if (main === undefined) throw new Error("Bundler produced no main module");
-    const pluginJs = moduleText(main);
-    return {
-      hash: await sha256(pluginJs),
-      pluginJs,
-      sourceBytes: source.length,
-      bundleBytes: pluginJs.length,
-      bundleMs: Date.now() - startedAt,
-    };
+    if (this.bundler === "do" && this.env.PLUGIN_BUNDLER) {
+      const startedAt = Date.now();
+      const stub = this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}`));
+      const revision = (await stub.bundle(source)) as PluginRevision;
+      return { ...revision, bundleMs: Date.now() - startedAt };
+    }
+    return bundlePlugin(source);
   }
 
   private publicRevision(revision: PluginRevision) {
@@ -226,11 +395,37 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
   }
 
   /**
-   * Bundle, swap, and health-check. The facet's SQLite is never touched; only
-   * the code that runs against it changes. A candidate that fails to boot or
-   * whose plugin never finishes setup is rolled back to the previous revision.
+   * Isolate-creation and compile cost without a swap: load the current code
+   * (or a tiny module) under a never-seen ID and call its Warmup entrypoint.
    */
-  private async activate(source: string) {
+  private async warmFresh(tiny: boolean) {
+    const nonce = `:warm:${crypto.randomUUID().slice(0, 8)}`;
+    const startedAt = Date.now();
+    if (tiny) {
+      const worker = this.env.LOADER.get(`spike-user:tiny${nonce}`, () => ({
+        mainModule: "tiny.js",
+        modules: { "tiny.js": `import { WorkerEntrypoint } from "cloudflare:workers"; export class Warmup extends WorkerEntrypoint { ping() { return { tiny: true }; } }` },
+        compatibilityDate: COMPATIBILITY_DATE,
+        globalOutbound: null,
+      }));
+      const result = await worker.getEntrypoint("Warmup").ping();
+      return { tiny: true, warmMs: Date.now() - startedAt, result };
+    }
+    const revision = await this.currentRevision();
+    const worker = this.worker(this.loaderId(revision, await this.getFacetHash(), nonce), revision.pluginJs);
+    const first = await worker.getEntrypoint("Warmup").ping();
+    const warmMs = Date.now() - startedAt;
+    const againAt = Date.now();
+    const second = await worker.getEntrypoint("Warmup").ping();
+    return { tiny: false, warmMs, secondPingMs: Date.now() - againAt, first, second };
+  }
+
+  /**
+   * Bundle, (optionally warm), swap, and health-check on OpenCode's own plugin
+   * inventory. The facet's SQLite is never touched; only the code changes. A
+   * candidate that fails to boot or whose plugin is not `active` is rolled back.
+   */
+  private async activate(source: string, mode: "cold" | "bluegreen") {
     const previous = await this.currentRevision();
     let candidate: PluginRevision;
     try {
@@ -239,21 +434,117 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
       return { activated: false, stage: "bundle", error: asError(error), kept: this.publicRevision(previous) };
     }
 
-    this.ctx.storage.kv.put("revision.current", candidate);
-    this.facets.abort(FACET, new Error("spike: plugin revision changed"));
-    const swap = await this.timed(() => this.brain().probe()).catch((error: unknown) => ({
-      elapsedMs: -1,
-      result: { booted: false, error: asError(error) } as Awaited<ReturnType<FacetBrain["probe"]>>,
-    }));
+    let resolveSwap!: () => void;
+    this.swapping = new Promise<void>((resolve) => (resolveSwap = resolve));
+    try {
+      const facetHash = await this.getFacetHash();
+      let warm: { warmMs: number; result: unknown } | undefined;
+      if (mode === "bluegreen") {
+        // Old facet keeps serving while the candidate isolate compiles.
+        const startedAt = Date.now();
+        const result = await this.worker(this.loaderId(candidate, facetHash), candidate.pluginJs).getEntrypoint("Warmup").ping();
+        warm = { warmMs: Date.now() - startedAt, result };
+      }
+      this.ctx.storage.kv.put("revision.current", candidate);
+      this.ctx.storage.kv.delete("loader.nonce");
+      const cutoverAt = Date.now();
+      this.restart("spike: plugin revision changed");
+      const swap = await this.timed(() => this.brain().activation()).catch((error: unknown) => ({
+        elapsedMs: -1,
+        result: { booted: false, error: asError(error) } as Activation,
+      }));
+      const downtimeMs = Date.now() - cutoverAt;
 
-    if (swap.result.booted && swap.result.plugin) {
-      this.ctx.storage.kv.put("revision.previous", previous);
-      return { activated: true, revision: this.publicRevision(candidate), swap };
+      if (swap.result.booted && swap.result.agentPlugin?.state.status === "active") {
+        this.ctx.storage.kv.put("revision.previous", previous);
+        return { activated: true, mode, bundleMs: candidate.bundleMs, warm, downtimeMs, revision: this.publicRevision(candidate), swap };
+      }
+
+      this.ctx.storage.kv.put("revision.current", previous);
+      const rollbackAt = Date.now();
+      this.restart("spike: rolling back failed plugin revision");
+      const restored = await this.timed(() => this.brain().activation());
+      return { activated: false, stage: "activation", mode, warm, failed: swap, rollbackMs: Date.now() - rollbackAt, restored, kept: this.publicRevision(previous) };
+    } finally {
+      this.swapping = undefined;
+      resolveSwap();
     }
+  }
 
-    this.ctx.storage.kv.put("revision.current", previous);
-    this.facets.abort(FACET, new Error("spike: rolling back failed plugin revision"));
-    const restored = await this.timed(() => this.brain().probe());
-    return { activated: false, stage: "health-check", failed: swap, restored, kept: this.publicRevision(previous) };
+  /**
+   * The supervisor owns the client-facing SSE stream. It re-subscribes to the
+   * facet after every restart and tells the client which epoch it is on, so a
+   * swap is a marked gap rather than a dropped connection.
+   */
+  private heldEvents(request: Request): Response {
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = writable.getWriter();
+    const encoder = new TextEncoder();
+    const send = (event: string, data: unknown) => writer.write(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+    const pump = async () => {
+      let clientGone = false;
+      request.signal.addEventListener("abort", () => (clientGone = true));
+      while (!clientGone) {
+        const epoch = this.epoch;
+        const startedAt = Date.now();
+        try {
+          while (this.swapping) await this.swapping.catch(() => undefined);
+          const upstream = await this.brain().fetch(new Request("https://facet.internal/events"));
+          await send("supervisor", { type: "subscribed", epoch, subscribeMs: Date.now() - startedAt });
+          const reader = upstream.body!.getReader();
+          // Stop reading this facet's stream as soon as the supervisor restarts it.
+          const swapped = this.nextEpoch(epoch).then(() => "swapped" as const);
+          for (;;) {
+            const next = await Promise.race([reader.read(), swapped]);
+            if (next === "swapped") {
+              await reader.cancel().catch(() => undefined);
+              await send("supervisor", { type: "epoch-ended", epoch, reason: "swap" });
+              break;
+            }
+            if (next.done) {
+              await send("supervisor", { type: "epoch-ended", epoch, reason: "upstream-ended" });
+              break;
+            }
+            await writer.write(next.value);
+          }
+        } catch (error) {
+          if (clientGone) break;
+          await send("supervisor", { type: "epoch-ended", epoch, reason: asError(error) }).catch(() => (clientGone = true));
+          await sleep(200);
+        }
+      }
+      await writer.close().catch(() => undefined);
+    };
+    this.ctx.waitUntil(pump().catch(() => undefined));
+    return new Response(readable, { headers: { "content-type": "text/event-stream", "cache-control": "no-store" } });
+  }
+
+  /**
+   * What an RPC in flight sees when the facet restarts, and whether a call
+   * issued during the swap succeeds with the activation gate on or off.
+   */
+  private async inflight(ms: number, abortAfter: number, gate: boolean) {
+    const startedAt = Date.now();
+    const settle = (promise: Promise<unknown>) =>
+      promise.then(
+        (value) => ({ ok: true, atMs: Date.now() - startedAt, value }),
+        (error: unknown) => ({ ok: false, atMs: Date.now() - startedAt, error: asError(error) }),
+      );
+    await this.brain().activation();
+    const inFlight = settle(this.brain().slow(ms));
+    await sleep(abortAfter);
+    let resolveSwap!: () => void;
+    if (gate) this.swapping = new Promise<void>((resolve) => (resolveSwap = resolve));
+    const stale = this.brain();
+    this.restart("spike: abort during in-flight RPC");
+    // A stub obtained before the restart, and a call made while restarting.
+    const staleStub = settle(stale.slow(10));
+    const duringSwap = settle(gate ? this.gatedBrain().then((brain) => brain.slow(10)) : this.brain().slow(10));
+    if (gate) {
+      await this.brain().activation();
+      this.swapping = undefined;
+      resolveSwap();
+    }
+    return { abortAfter, gate, inFlight: await inFlight, staleStub: await staleStub, duringSwap: await duringSwap };
   }
 }

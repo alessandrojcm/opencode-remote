@@ -46,7 +46,29 @@ curl -X POST http://localhost:8787/spike/facet/abort         # same code, fresh 
 curl http://localhost:8787/spike/facet/revision
 ```
 
-A revision is activated only if the plugin bundles, the facet boots, and the plugin's `setup()` completes within 10 s. Otherwise the supervisor restores the previous revision.
+A revision is activated only if the plugin bundles, the facet boots, and OpenCode's own plugin inventory reports the plugin `active` (see below). Otherwise the supervisor restores the previous revision.
+
+## Hot-swap hardening
+
+Answers [Facet Brain hot-swap hardening](.scratch/durable-runners/issues/34-facet-brain-hot-swap-hardening.md). It uses a lean entry with no Container: `src/swap-worker.ts` + `wrangler.swap.jsonc`.
+
+- The facet's `globalOutbound` is the supervisor's `FakeModel` entrypoint, an OpenAI-compatible stream configured as provider `fake/slow` (`@opencode/ai/providers/openai-compatible`). Nothing in the facet reaches the Internet.
+- `/activation` waits on OpenCode's `plugin.updated` event and then reads `plugin.list()`. It doesn't poll a global; a 30 s cap only catches a `setup()` that never returns.
+- `POST /plugin {source, mode: cold|bluegreen, bundler: local|do}`. `bundler: "do"` bundles in the separate `PluginBundler` DO.
+- `/warm[?tiny=1]` compiles the current code under a fresh Loader ID without starting a facet. `/reload` swaps to a fresh Loader ID without bundling.
+- `/events` passes the facet's SSE straight through. `/events/held` is supervisor-owned and re-subscribes after each restart, with `epoch-ended`/`subscribed` markers.
+- `/inflight` aborts the facet under a running RPC.
+
+```sh
+mise exec -- pnpm swap:dev --port 8791
+sh scripts/swap-latency.sh http://localhost:8791          # warm/abort/cold/bluegreen series
+sh scripts/swap-series.sh  http://localhost:8791 'x: 1' do cold 8
+sh scripts/turn-swap.sh    http://localhost:8791 plugin   # none|plugin|abort
+sh scripts/sse-swap.sh     http://localhost:8791 events/held
+curl -X POST 'http://localhost:8791/spike/facet/inflight?ms=3000&abortAfter=500&gate=1'
+```
+
+Deploy with `pnpm swap:deploy --secrets-file <json with SPIKE_TOKEN>`, pass `-H "authorization: Bearer …"` (the scripts take it as an argument), then `wrangler delete -c wrangler.swap.jsonc`. Workers clocks only advance on I/O, so the facet's internal timings read near zero when deployed. Use the supervisor's wall times around RPCs.
 
 ## Run locally
 

@@ -1,0 +1,21 @@
+// THROWAWAY SPIKE: lean config for Facet Brain hot-swap hardening (no Container).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "opencode-facet-swap-spike",
+  "account_id": "a07a8aaa70c92c93aba98ced034eeb35",
+  "main": "src/swap-worker.ts",
+  "compatibility_date": "2026-10-08",
+  "compatibility_flags": ["nodejs_compat"],
+  "durable_objects": {
+    "bindings": [
+      { "name": "BRAIN_SUPERVISOR", "class_name": "BrainSupervisor" },
+      { "name": "PLUGIN_BUNDLER", "class_name": "PluginBundler" }
+    ]
+  },
+  "worker_loaders": [{ "binding": "LOADER" }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["BrainSupervisor"] },
+    { "tag": "v2", "new_sqlite_classes": ["PluginBundler"] }
+  ],
+  "observability": { "enabled": true }
+}

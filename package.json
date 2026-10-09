@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "pnpm build:facet && wrangler dev",
     "build": "pnpm build:facet && wrangler deploy --dry-run",
+    "swap:dev": "pnpm build:facet && wrangler dev -c wrangler.swap.jsonc",
+    "swap:build": "pnpm build:facet && wrangler deploy --dry-run -c wrangler.swap.jsonc",
+    "swap:deploy": "pnpm build:facet && wrangler deploy -c wrangler.swap.jsonc",
     "typecheck": "pnpm build:facet && tsc --noEmit && tsc --noEmit -p tsconfig.scripts.json",
     "probe:namespace": "tsx scripts/probe-namespace.ts",
     "probe:namespace:browser": "tsx scripts/probe-namespace.ts --browser-auth",
