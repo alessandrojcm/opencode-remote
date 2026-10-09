@@ -14,7 +14,7 @@
     "probe:namespace": "tsx scripts/probe-namespace.ts",
     "probe:namespace:browser": "tsx scripts/probe-namespace.ts --browser-auth",
     "diagnose:namespace": "tsx scripts/diagnose-namespace-gateway.ts",
-    "build:facet": "node scripts/gen-runtime-modules.mjs && wrangler deploy --dry-run -c wrangler.facet.jsonc --outdir .wrangler/facet-bundle && node -e \"require('fs').copyFileSync('.wrangler/facet-bundle/brain-facet.js','src/generated/brain-facet.txt')\""
+    "build:facet": "node scripts/gen-runtime-modules.mjs && wrangler deploy --dry-run -c wrangler.facet.jsonc --outdir .wrangler/facet-bundle && node scripts/facet-form.mjs"
   },
   "dependencies": {
     "@cloudflare/worker-bundler": "^0.2.6",

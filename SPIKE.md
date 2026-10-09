@@ -107,6 +107,24 @@ sh scripts/project-turn-swap.sh  http://localhost:8791 /projects/acme/beta /proj
 
 `POST /projects` also takes `set: {dir: source|null}` for explicit sources and `graceful: false`. `POST /turn` takes `directory` and `metadata`.
 
+## Memory headroom
+
+Answers [Facet Brain memory headroom](.scratch/durable-runners/issues/40-facet-brain-memory-headroom.md).
+
+- `pnpm build:facet` now ends in `scripts/facet-form.mjs`. `FACET_FORM=raw` (default) keeps Wrangler's output, whose 212 non-Latin-1 characters make V8 store the whole text as a two-byte string (2× its size). `ascii` re-emits it with esbuild's `charset: "ascii"` and escapes the regex literals esbuild skips. `min` also minifies, keeping names. `FACET_SOURCE=embedded` (default) imports the text into the supervisor's module graph; `asset` serves it from Static Assets (`ASSETS`, `run_worker_first`) and fetches it only on a Loader miss. Assets cap a file at 25 MiB, so vanilla's raw set only works embedded. The facet hash is computed at build time.
+- `POST /ballast?target=facet|supervisor|bundler&mb=&holdMs=&kind=heap|buffer` retains more JS heap (or ArrayBuffers) in that isolate. `POST /ballast/release`, `GET /memory` (isolate ids: equal ids share an isolate). `POST /load {sessions, directories}` creates Sessions with one short turn each inside the facet.
+- `scripts/memory-probe.py <base> --token T <memory|headroom|series|load|reset-turn>` drives them. `headroom` steps ballast until the isolate is replaced and prints the last amount held. `series` swaps plugins and counts memory resets. `reset-turn` forces a reset while a turn runs and both SSE routes are open.
+
+```sh
+FACET_FORM=min FACET_SOURCE=asset mise exec -- pnpm swap:deploy --secrets-file <json>
+python3 scripts/memory-probe.py "$B" --token "$T" headroom --target facet --step 2 --repeat 2 --quiet
+python3 scripts/memory-probe.py "$B" --token "$T" series --bundler local --runs 15 --probe-every 5 --quiet
+python3 scripts/memory-probe.py "$B" --token "$T" load --sessions 8 --dirs 8
+python3 scripts/memory-probe.py "$B" --token "$T" reset-turn --target facet --step 160 --kind buffer --chunks 80
+```
+
+workers.dev rejects urllib's default User-Agent (error 1010), so the script sends a curl one.
+
 ## Run locally
 
 Worker Loader is experimental and only runs inside workerd. It does not run in

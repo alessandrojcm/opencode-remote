@@ -8,10 +8,51 @@
  */
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { Modules } from "@cloudflare/worker-bundler";
-// Built by `pnpm build:facet` from src/brain-facet.ts.
-import FACET_SOURCE from "./generated/brain-facet.txt";
+// Built by `pnpm build:facet` from src/brain-facet.ts. `FACET_TEXT` is null when
+// FACET_SOURCE=asset: the text then lives in Static Assets, not in this isolate.
+import { FACET_META, FACET_TEXT } from "./generated/facet-source";
 // Built by `scripts/gen-runtime-modules.mjs`: one re-export shim per shared specifier.
 import RUNTIME_SHIMS from "./generated/runtime-shims.json";
+
+/**
+ * Memory headroom probes. One id per isolate (module evaluation): Durable
+ * Objects that report the same id share an isolate and its memory limit.
+ * Ballast is plain JS heap (1 MiB of doubles per array), retained on globalThis.
+ */
+const isolateGlobal = globalThis as typeof globalThis & { __isolateId?: string; __isolateBornAt?: number; __ballast?: number[][]; __facetFetches?: Array<{ at: number; ms: number }> };
+const isolateId = () => {
+  isolateGlobal.__isolateBornAt ??= Date.now();
+  return (isolateGlobal.__isolateId ??= crypto.randomUUID());
+};
+const ballastStore = () => (isolateGlobal.__ballast ??= []);
+const facetFetches = () => (isolateGlobal.__facetFetches ??= []);
+
+export async function addBallast(mb: number, holdMs: number, kind: "heap" | "buffer" = "heap") {
+  const store = ballastStore();
+  for (let index = 0; index < mb; index++) {
+    if (kind === "buffer") {
+      // Off-heap (ArrayBuffer backing store), touched so the pages are committed.
+      store.push(new Uint8Array(1 << 20).fill(1) as unknown as number[]);
+      continue;
+    }
+    const chunk = new Array<number>(131_072);
+    for (let slot = 0; slot < chunk.length; slot++) chunk[slot] = slot + 0.5;
+    store.push(chunk);
+  }
+  // Let a periodic limit check run while the ballast is held.
+  await new Promise((resolve) => setTimeout(resolve, holdMs));
+  return { heldMb: store.length, isolateId: isolateId(), isolateBornAt: isolateGlobal.__isolateBornAt };
+}
+
+export function releaseBallast() {
+  const heldMb = ballastStore().length;
+  isolateGlobal.__ballast = [];
+  return { releasedMb: heldMb, isolateId: isolateId() };
+}
+
+export function isolateReport() {
+  return { isolateId: isolateId(), isolateBornAt: isolateGlobal.__isolateBornAt, heldMb: ballastStore().length };
+}
 
 const COMPATIBILITY_DATE = "2026-10-08";
 const PLUGIN_DEPENDENCIES = { "lodash-es": "4.17.21" };
@@ -171,6 +212,10 @@ interface FacetBrain extends Fetcher {
   slow(ms: number): Promise<unknown>;
   shutdown(): Promise<Record<string, unknown>>;
   interruptTurn(sessionID: string): Promise<unknown>;
+  ballast(mb: number, holdMs: number, kind?: "heap" | "buffer"): Promise<Record<string, unknown>>;
+  releaseBallast(): Promise<Record<string, unknown>>;
+  memory(): Promise<Record<string, unknown>>;
+  bulkTurns(count: number, directories: string[], waitMs: number): Promise<Record<string, unknown>>;
 }
 
 interface Facets {
@@ -182,6 +227,8 @@ interface SupervisorEnv {
   LOADER: WorkerLoader;
   BRAIN_SUPERVISOR: DurableObjectNamespace<BrainSupervisor>;
   PLUGIN_BUNDLER?: DurableObjectNamespace<PluginBundler>;
+  /** Static Assets; holds `brain-facet.js` when FACET_SOURCE=asset. */
+  ASSETS?: Fetcher;
 }
 
 interface BundleOptions {
@@ -392,6 +439,18 @@ export class PluginBundler extends DurableObject<SupervisorEnv> {
   async bundleCombined(sources: Record<string, string>): Promise<PluginRevision> {
     return bundleCombined(sources);
   }
+
+  async ballast(mb: number, holdMs: number, kind?: "heap" | "buffer") {
+    return addBallast(mb, holdMs, kind);
+  }
+
+  async releaseBallast() {
+    return releaseBallast();
+  }
+
+  async memory() {
+    return isolateReport();
+  }
 }
 
 export class BrainSupervisor extends DurableObject<SupervisorEnv> {
@@ -444,9 +503,10 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
         const body = (await request.json()) as { source?: unknown; mode?: unknown; bundler?: unknown; shared?: unknown; graceful?: unknown; effectVersion?: unknown };
         if (typeof body.source !== "string") return Response.json({ error: "source must be a string" }, { status: 400 });
         this.bundler = body.bundler === "do" ? "do" : "local";
-        return Response.json(
-          await this.activate(body.source, body.mode === "bluegreen" ? "bluegreen" : "cold", { shared: body.shared !== false, ...(typeof body.effectVersion === "string" ? { effectVersion: body.effectVersion } : {}) }, body.graceful === true),
-        );
+        return Response.json({
+          ...(await this.activate(body.source, body.mode === "bluegreen" ? "bluegreen" : "cold", { shared: body.shared !== false, ...(typeof body.effectVersion === "string" ? { effectVersion: body.effectVersion } : {}) }, body.graceful === true)),
+          supervisorIsolate: isolateId(),
+        });
       }
       if (request.method === "POST" && route === "/shutdown-abort") {
         // Same code, graceful: close OpenCode (plugin finalizers run), then abort.
@@ -475,6 +535,32 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
         }
       }
       if (request.method === "GET" && route === "/plugin-events") return Response.json(this.ctx.storage.kv.get("plugin.events") ?? []);
+      if (request.method === "GET" && route === "/memory") return Response.json(await this.memory((url.searchParams.get("targets") ?? "supervisor,bundler,facet").split(",")));
+      if (request.method === "POST" && route === "/ballast") {
+        const target = url.searchParams.get("target") ?? "facet";
+        const mb = Number(url.searchParams.get("mb") ?? 4);
+        const holdMs = Number(url.searchParams.get("holdMs") ?? 200);
+        const kind = url.searchParams.get("kind") === "buffer" ? "buffer" : "heap";
+        const startedAt = Date.now();
+        try {
+          const result =
+            target === "supervisor" ? await addBallast(mb, holdMs, kind) : target === "bundler" ? await this.bundlerStub().ballast(mb, holdMs, kind) : await this.brain().ballast(mb, holdMs, kind);
+          return Response.json({ target, ok: true, ms: Date.now() - startedAt, ...result, supervisorIsolate: isolateId() });
+        } catch (error) {
+          return Response.json({ target, ok: false, ms: Date.now() - startedAt, error: asError(error), supervisorIsolate: isolateId() }, { status: 500 });
+        }
+      }
+      if (request.method === "POST" && route === "/ballast/release") {
+        const target = url.searchParams.get("target") ?? "facet";
+        const result = target === "supervisor" ? releaseBallast() : target === "bundler" ? await this.bundlerStub().releaseBallast() : await this.brain().releaseBallast();
+        return Response.json({ target, ...result, supervisorIsolate: isolateId() });
+      }
+      if (request.method === "POST" && route === "/load") {
+        // Many Sessions with one short turn each, created inside the facet.
+        const body = (await request.json()) as { sessions?: unknown; directories?: unknown; waitMs?: unknown };
+        const directories = Array.isArray(body.directories) ? body.directories.map(String) : [];
+        return Response.json(await this.timed(async () => (await this.gatedBrain()).bulkTurns(Number(body.sessions ?? 10), directories, Number(body.waitMs ?? 60_000))));
+      }
       if (request.method === "POST" && route === "/plugin-events/reset") {
         this.ctx.storage.kv.put("plugin.events", []);
         return Response.json([]);
@@ -616,15 +702,17 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     const shims = Object.fromEntries(
       [...new Set([...(revision.runtimeImports ?? []), ...project.runtimeImports])].filter(isShared).map((specifier) => [specifier, { js: SHIMS[specifier]! }]),
     );
-    return this.env.LOADER.get(id, () => ({
+    const code = (brainJs: string): WorkerCode => ({
       mainModule: "brain.js",
-      modules: { "brain.js": FACET_SOURCE, "plugin.js": revision.pluginJs, ...project.modules, ...shims },
+      modules: { "brain.js": brainJs, "plugin.js": revision.pluginJs, ...project.modules, ...shims },
       compatibilityDate: COMPATIBILITY_DATE,
       // OpenCode's workerd bundle imports Node built-ins (`path`, `fs`, ...).
       compatibilityFlags: ["nodejs_compat"],
       // All facet egress goes to the fake model; nothing reaches the Internet.
       globalOutbound: this.exports.FakeModel({ props: {} }),
-    }));
+    });
+    // Embedded text: answer synchronously, as before. Asset: fetch on a Loader miss only.
+    return this.env.LOADER.get(id, FACET_TEXT !== null ? () => code(FACET_TEXT!) : async () => code(await this.facetText()));
   }
 
   private brain(): FacetBrain {
@@ -654,9 +742,26 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     return new Promise((resolve) => this.epochWaiters.add(resolve));
   }
 
+  /** Hashed at build time: hashing 22 MB at runtime is itself a 22-45 MB allocation. */
   private getFacetHash(): Promise<string> {
-    this.facetHash ??= sha256(FACET_SOURCE);
+    this.facetHash ??= Promise.resolve(FACET_META.hash);
     return this.facetHash;
+  }
+
+  /**
+   * The facet's module text. Embedded, it sits in this isolate for its whole
+   * life. As an asset, it is fetched only when Worker Loader has no cached
+   * isolate for the ID and calls back for code, and is garbage afterwards.
+   */
+  private async facetText(): Promise<string> {
+    if (FACET_TEXT !== null) return FACET_TEXT;
+    if (!this.env.ASSETS) throw new Error("FACET_SOURCE=asset needs the ASSETS binding");
+    const startedAt = Date.now();
+    const response = await this.env.ASSETS.fetch("https://assets.internal/brain-facet.js");
+    if (!response.ok) throw new Error(`facet asset: HTTP ${response.status}`);
+    const text = await response.text();
+    facetFetches().push({ at: startedAt, ms: Date.now() - startedAt });
+    return text;
   }
 
   private async currentRevision(): Promise<PluginRevision> {
@@ -670,12 +775,33 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
   private async bundle(source: string, options: BundleOptions = { shared: true }, shard?: string): Promise<PluginRevision> {
     if (this.bundler === "do" && this.env.PLUGIN_BUNDLER) {
       const startedAt = Date.now();
-      // A shard name fans bundling out over several bundler DOs.
-      const stub = this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}${shard ? `:${shard}` : ""}`));
-      const revision = (await stub.bundle(source, options)) as PluginRevision;
+      const revision = (await this.bundlerStub(shard).bundle(source, options)) as PluginRevision;
       return { ...revision, bundleMs: Date.now() - startedAt };
     }
     return bundlePlugin(source, options);
+  }
+
+  /** A shard name fans bundling out over several bundler DOs. */
+  private bundlerStub(shard?: string) {
+    if (!this.env.PLUGIN_BUNDLER) throw new Error("no PLUGIN_BUNDLER binding");
+    return this.env.PLUGIN_BUNDLER.get(this.env.PLUGIN_BUNDLER.idFromName(`bundler:${this.ctx.id.toString()}${shard ? `:${shard}` : ""}`));
+  }
+
+  private async memory(targets: string[]) {
+    const settle = async (call: () => Promise<Record<string, unknown>>) => {
+      const startedAt = Date.now();
+      try {
+        return { ...(await call()), ms: Date.now() - startedAt };
+      } catch (error) {
+        return { error: asError(error), ms: Date.now() - startedAt };
+      }
+    };
+    const fetches = facetFetches();
+    return {
+      supervisor: { ...isolateReport(), epoch: this.epoch, facetMeta: FACET_META, facetFetchCount: fetches.length, facetFetches: fetches.slice(-5) },
+      ...(targets.includes("bundler") ? { bundler: await settle(async () => ({ ...(await this.bundlerStub().memory()) })) } : {}),
+      ...(targets.includes("facet") ? { facet: await settle(() => this.brain().memory()) } : {}),
+    };
   }
 
   private publicRevision(revision: PluginRevision) {
@@ -834,7 +960,7 @@ export class BrainSupervisor extends DurableObject<SupervisorEnv> {
     const projectModules = this.projectModules(next);
     const revision = await this.currentRevision();
     const moduleSetBytes =
-      FACET_SOURCE.length + revision.pluginJs.length + projectModules.bytes +
+      FACET_META.bytes + revision.pluginJs.length + projectModules.bytes +
       [...new Set([...(revision.runtimeImports ?? []), ...projectModules.runtimeImports])].filter(isShared).reduce((total, specifier) => total + SHIMS[specifier]!.length, 0);
 
     let resolveSwap!: () => void;

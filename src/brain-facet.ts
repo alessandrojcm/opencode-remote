@@ -45,6 +45,8 @@ probeGlobal.__opencodeRuntimeModules = runtimeModules;
 // One id per isolate (module evaluation), as opposed to the per-facet marker.
 // Random values aren't allowed at global scope, so it's created on first use.
 const isolateId = () => (probeGlobal.__brainIsolateId ??= crypto.randomUUID());
+/** Memory headroom ballast, retained for the isolate's life. */
+const ballastGlobal = globalThis as typeof globalThis & { __facetBallast?: number[][] };
 
 type AnyPlugin = EffectPlugin | Parameters<typeof fromPromise>[0];
 type ProjectManifest = Record<string, () => Promise<{ default: AnyPlugin }>>;
@@ -355,6 +357,76 @@ export class Brain extends DurableObject<Cloudflare.Env> {
     const startedAt = Date.now();
     await new Promise((resolve) => setTimeout(resolve, ms));
     return { sleptMs: Date.now() - startedAt, ...this.identity() };
+  }
+
+  /** Memory headroom probe: retain `mb` more MiB of JS heap (doubles) in this isolate. */
+  async ballast(mb: number, holdMs: number, kind: "heap" | "buffer" = "heap") {
+    const store = (ballastGlobal.__facetBallast ??= []);
+    for (let index = 0; index < mb; index++) {
+      if (kind === "buffer") {
+        store.push(new Uint8Array(1 << 20).fill(1) as unknown as number[]);
+        continue;
+      }
+      const chunk = new Array<number>(131_072);
+      for (let slot = 0; slot < chunk.length; slot++) chunk[slot] = slot + 0.5;
+      store.push(chunk);
+    }
+    await new Promise((resolve) => setTimeout(resolve, holdMs));
+    return { heldMb: store.length, ...this.identity() };
+  }
+
+  async releaseBallast() {
+    const releasedMb = ballastGlobal.__facetBallast?.length ?? 0;
+    ballastGlobal.__facetBallast = [];
+    return { releasedMb, ...this.identity() };
+  }
+
+  async memory() {
+    let booted: boolean | string = false;
+    try {
+      await this.ready;
+      booted = true;
+    } catch (error) {
+      booted = asError(error);
+    }
+    return { booted, heldMb: ballastGlobal.__facetBallast?.length ?? 0, ...this.identity() };
+  }
+
+  /**
+   * Load for headroom: `count` Sessions with one short turn each (spread over
+   * `directories`, so each directory gets its own SDK instance), then wait for
+   * every turn to finish.
+   */
+  async bulkTurns(count: number, directories: string[], waitMs: number) {
+    const { opencode } = await this.ready;
+    const startedAt = Date.now();
+    let created = 0;
+    const errors: string[] = [];
+    for (let start = 0; start < count; start += 10) {
+      await Promise.all(
+        Array.from({ length: Math.min(10, count - start) }, async (_, offset) => {
+          const index = start + offset;
+          const directory = directories.length > 0 ? directories[index % directories.length] : undefined;
+          try {
+            const session = await run(opencode.session.create({ title: `load:${index}`, ...(directory ? { location: { directory } } : {}) } as never));
+            await run(opencode.session.prompt({ sessionID: session.id, text: `load ${index}` } as never));
+            created++;
+          } catch (error) {
+            errors.push(asError(error));
+          }
+        }),
+      );
+    }
+    const createdMs = Date.now() - startedAt;
+    const deadline = Date.now() + waitMs;
+    let stillActive = 0;
+    for (;;) {
+      stillActive = Object.keys((await run(opencode.session.active())) as Record<string, unknown>).length;
+      if (stillActive === 0 || Date.now() > deadline) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    const totalSessions = (await run(opencode.session.list())).data.length;
+    return { created, errorCount: errors.length, errors: errors.slice(0, 3), createdMs, settledMs: Date.now() - startedAt, stillActive, totalSessions, ...this.identity() };
   }
 
   /** `GET /events`: OpenCode's live event stream as SSE, as the PWA would read it. */

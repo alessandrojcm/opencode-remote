@@ -13,6 +13,9 @@
     ]
   },
   "worker_loaders": [{ "binding": "LOADER" }],
+  // FACET_SOURCE=asset serves the facet bundle from here instead of the supervisor's
+  // module graph. `run_worker_first` keeps it off the public URL space.
+  "assets": { "directory": ".wrangler/facet-assets", "binding": "ASSETS", "run_worker_first": true },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["BrainSupervisor"] },
     { "tag": "v2", "new_sqlite_classes": ["PluginBundler"] }
