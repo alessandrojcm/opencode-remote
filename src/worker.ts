@@ -12,7 +12,7 @@ import type { CreateWorkerOptions, Modules } from "@cloudflare/worker-bundler";
 import type { create as createOpenCode } from "@opencode/sdk/workerd";
 import type { Plugin as PromisePlugin } from "@opencode/plugin";
 
-export { BrainSupervisor } from "./brain-supervisor";
+export { BrainSupervisor, FakeModel } from "./brain-supervisor";
 
 const COMPATIBILITY_DATE = "2026-10-08";
 const PLUGIN_PACKAGE = JSON.stringify({
