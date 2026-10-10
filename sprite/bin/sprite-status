@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Poll the Sprite's status through the Sprites API (control plane; does not
+# wake the Sprite). Prints one line per change: local time, status, and the
+# API's last_running_at / last_warming_at.
+#
+# Some API responses carry status "cold" with null timestamps; they look like a
+# replica without live state, so they are skipped.
+#
+#   sprite-status [sprite] [interval-seconds] [duration-seconds]
+set -uo pipefail
+
+sprite=${1:-opencode}
+interval=${2:-5}
+duration=${3:-600}
+start=$(date +%s)
+last=""
+while (( $(date +%s) - start < duration )); do
+  line=$(~/.local/bin/sprite api "/v1/sprites/$sprite" -- -s 2>/dev/null |
+    python3 -c 'import json,sys
+for line in sys.stdin:
+    line=line.strip()
+    if line.startswith("{"):
+        d=json.loads(line)
+        if d.get("last_running_at") is None and d.get("last_warming_at") is None: break
+        print(d["status"], "running_at", d.get("last_running_at"), "warming_at", d.get("last_warming_at")); break' 2>/dev/null)
+  if [[ -n "$line" && "$line" != "$last" ]]; then
+    printf '%s +%ss %s\n' "$(date +%H:%M:%S)" "$(( $(date +%s) - start ))" "$line"
+    last=$line
+  fi
+  sleep "$interval"
+done
