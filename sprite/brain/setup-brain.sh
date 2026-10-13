@@ -45,6 +45,6 @@ cat ~/.ssh/id_ed25519.pub
 if [ -n "$PROJECT" ]; then
   mkdir -p "$PROJECT"
   mountpoint -q "$PROJECT" || sshfs "$SANDBOX:$PROJECT" "$PROJECT" \
-    -o reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,idmap=user
+    -o reconnect,ServerAliveInterval=15,ServerAliveCountMax=3,idmap=user,ControlMaster=no
   mount | grep " $PROJECT "
 fi
