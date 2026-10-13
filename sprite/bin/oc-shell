@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Run one command through the Brain's OpenCode server (POST /api/shell), wait
+# for it, and print its status, exit code and output. Goes through the same
+# Shell.create path as the agent's shell tool, so plugin shell hooks apply.
+#
+#   oc-shell <directory> <command> [timeout-ms]
+#   OC_SHELL_ASYNC=1 oc-shell ...   # print the shell ID and return at once
+set -euo pipefail
+directory=$1
+command=$2
+timeout=${3:-0}
+password=$(python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/.config/opencode/service.json")))["password"])')
+base=http://127.0.0.1:8080
+h=(-fsS -u "opencode:$password" -H "x-opencode-directory: $directory")
+
+id=$(python3 -c 'import json,sys;print(json.dumps({"command":sys.argv[1],"timeout":int(sys.argv[2])} if int(sys.argv[2]) else {"command":sys.argv[1]}))' "$command" "$timeout" |
+  curl "${h[@]}" -H 'content-type: application/json' -d @- "$base/api/shell" |
+  python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["id"])')
+if [ -n "${OC_SHELL_ASYNC:-}" ]; then echo "$id"; exit 0; fi
+
+while :; do
+  info=$(curl "${h[@]}" "$base/api/shell/$id")
+  status=$(printf %s "$info" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["status"])')
+  [ "$status" = running ] || break
+  sleep 0.2
+done
+printf %s "$info" | python3 -c 'import json,sys;d=json.load(sys.stdin)["data"];print("status=%s exit=%s shell=%s ms=%s"%(d["status"],d.get("exit"),d["shell"],d["time"].get("completed",0)-d["time"]["started"]))'
+curl "${h[@]}" "$base/api/shell/$id/output" | python3 -c 'import json,sys;print(json.load(sys.stdin)["data"]["output"],end="")'

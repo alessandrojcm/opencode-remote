@@ -1,0 +1,26 @@
+#!/bin/bash
+# sandbox-shell: the "shell" the sandbox-shell.ts plugin swaps in on the Brain.
+# OpenCode runs it as `sandbox-shell -c <command>`, so the command it records
+# and shows stays the original. Routing arrives in the environment:
+#   SANDBOX_REFUSE  if set, print it and exit 126 without running anything
+#   SANDBOX_NAME    Sandbox Sprite (an ssh Host alias from setup-brain.sh)
+#   SANDBOX_CWD     working directory on the Sandbox
+#   SANDBOX_ENV     space-separated names of variables to forward
+# The remote end is /usr/local/bin/sandbox-run on the Sandbox. ssh's stdin is
+# a pipe that never writes, so the remote watcher sees EOF only when this
+# process group is killed (OpenCode's timeout or interrupt).
+[ "${1:-}" = -c ] || { echo "sandbox-shell: expected -c <command>" >&2; exit 2; }
+if [ -n "${SANDBOX_REFUSE:-}" ]; then
+  echo "$SANDBOX_REFUSE" >&2
+  exit 126
+fi
+b64() { printf %s "$1" | base64 -w0; }
+envb=$(for k in ${SANDBOX_ENV:-}; do printf '%s=%s\0' "$k" "${!k-}"; done | base64 -w0)
+# Open the never-writing pipe here, not as `ssh < <(...)`: that form forks the
+# holder from ssh's child, so $! misses it and it leaks after every command.
+exec 3< <(exec sleep infinity)
+holder=$!
+ssh -T -o BatchMode=yes "$SANDBOX_NAME" sandbox-run "$(b64 "$SANDBOX_CWD")" "$(b64 "$2")" "$envb" <&3 3<&-
+rc=$?
+kill $holder 2>/dev/null
+exit $rc
