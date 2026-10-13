@@ -1,0 +1,18 @@
+#!/bin/bash
+# sandbox-login: the Brain's configured OpenCode shell (config "shell") for ticket 09.
+# - `sandbox-login -c <command>` (the shell tool, for commands the sandbox-shell
+#   plugin left on the Brain, e.g. Config repos): plain bash -c.
+# - no arguments (an OpenCode terminal, Pty): if the working directory is inside
+#   a Sandbox's SSHFS mount, open an interactive login shell on that Sandbox at
+#   the same path; otherwise a login bash on the Brain.
+if [ "${1:-}" = -c ]; then exec /bin/bash "$@"; fi
+cwd=$(pwd)
+best=""; sandbox=""; remote=""
+while read -r source target type _; do
+  [ "$type" = fuse.sshfs ] || continue
+  case "$cwd/" in "$target"/*) ;; *) continue ;; esac
+  if [ ${#target} -gt ${#best} ]; then best=$target; sandbox=${source%%:*}; remote=${source#*:}; fi
+done < /proc/self/mounts
+if [ -z "$sandbox" ]; then exec /bin/bash -l "$@"; fi
+dir="$remote${cwd#"$best"}"
+exec ssh -tt -o BatchMode=yes "$sandbox" "cd $(printf %q "$dir") && exec bash -l"

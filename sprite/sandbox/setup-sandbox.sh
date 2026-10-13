@@ -54,6 +54,9 @@ kill $watcher 2>/dev/null
 exit $rc
 SH
 sudo chmod 755 /usr/local/bin/sandbox-run
+# Login shells over ssh (sandbox-run, the Brain's terminal) get the same PATH
+# as sprite exec: /etc/profile resets PATH and drops /.sprite/bin.
+echo 'case ":$PATH:" in *:/.sprite/bin:*) ;; *) PATH="/.sprite/bin:$PATH" ;; esac' | sudo tee /etc/profile.d/zz-sprite-path.sh >/dev/null
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && touch ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
 sprite-env services list | grep -q '"sshd"' || sprite-env services create sshd --cmd /usr/local/bin/sandbox-sshd --duration 3s
 sprite-env services get sshd

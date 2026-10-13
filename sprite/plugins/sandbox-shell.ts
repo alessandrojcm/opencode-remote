@@ -18,6 +18,15 @@
 const HOME = Bun.env.HOME ?? "/home/sprite"
 const WRAPPER = `${HOME}/.local/bin/sandbox-shell`
 const BRAIN_ROOTS = [`${HOME}/.agents`, `${HOME}/.config/opencode`]
+// Spike only: extra Brain roots, one per line (e.g. a local control checkout).
+const EXTRA_ROOTS = `${HOME}/.config/sprite-spike/brain-roots`
+
+async function brainRoots() {
+  const file = Bun.file(EXTRA_ROOTS)
+  if (!(await file.exists())) return BRAIN_ROOTS
+  const extra = (await file.text()).split("\n").map((line) => line.trim()).filter((line) => line.startsWith("/"))
+  return [...BRAIN_ROOTS, ...extra]
+}
 const SKIP = new Set(["PATH", "HOME", "PWD", "OLDPWD", "SHLVL", "_", "USER", "LOGNAME", "SHELL"])
 
 interface Mount {
@@ -60,7 +69,7 @@ export default {
       try {
         if (event.shell === WRAPPER) return // another instance already routed it
         const cwd: string = event.cwd
-        if (BRAIN_ROOTS.some((root) => within(cwd, root))) {
+        if ((await brainRoots()).some((root) => within(cwd, root))) {
           log("brain", { cwd })
           return
         }
