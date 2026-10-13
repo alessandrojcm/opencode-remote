@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Ticket 09 step 6: log the Brain's and a Sandbox's status every few seconds
+# from the laptop (control-plane reads; they don't wake either Sprite). One
+# line per change per Sprite. Skips the API's replica-like "cold, null
+# timestamps" answers.
+#   watch-pair [brain] [sandbox] [interval-s] [duration-s] [logfile]
+# Run from .worktrees/sandbox-hybrid (fnox SPRITE_SPIKE_TOKEN for the Sandbox).
+set -uo pipefail
+brain=${1:-opencode}; sandbox=${2:-sbx-hono}; interval=${3:-5}; duration=${4:-1800}; log=${5:-/dev/stdout}
+token=$(fnox get SPRITE_SPIKE_TOKEN)
+status() {
+  python3 -c 'import json,sys
+for line in sys.stdin:
+    line=line.strip()
+    if line.startswith("{"):
+        d=json.loads(line)
+        if d.get("last_running_at") is None and d.get("last_warming_at") is None: break
+        print(d["status"], "running_at", d.get("last_running_at"), "warming_at", d.get("last_warming_at")); break' 2>/dev/null
+}
+start=$(date +%s); last_b=""; last_s=""
+while (( $(date +%s) - start < duration )); do
+  b=$(sprite api "/v1/sprites/$brain" -- -s 2>/dev/null | status)
+  s=$(SPRITE_TOKEN=$token sprite api "/v1/sprites/$sandbox" -- -s 2>/dev/null | status)
+  now=$(date -u +%H:%M:%S)
+  [[ -n "$b" && "$b" != "$last_b" ]] && { echo "$now brain   $b" >> "$log"; last_b=$b; }
+  [[ -n "$s" && "$s" != "$last_s" ]] && { echo "$now sandbox $s" >> "$log"; last_s=$s; }
+  sleep "$interval"
+done
