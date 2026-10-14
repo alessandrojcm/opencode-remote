@@ -118,6 +118,33 @@ const ops: Record<string, (...args: Args) => Promise<unknown>> = {
 
 const reply = (line: object) => process.stdout.write(JSON.stringify(line) + "\n")
 
+// Watches push `{ event: id, path, type }` lines until `unwatch`. Same targets
+// and event shape as OpenCode's Watcher.Native (Parcel's create/update/delete).
+const watches = new Map<string, fs.FSWatcher>()
+ops.watch = async (
+  id: string,
+  target: string,
+  options: { type: "file" | "entries" | "directory"; names?: string[]; ignore?: string[] },
+) => {
+  const directory = options.type === "file" ? path.dirname(target) : target
+  const wanted = options.type === "file" ? new Set([path.basename(target)]) : options.type === "entries" ? new Set(options.names) : undefined
+  const ignored = (options.ignore ?? []).map((entry) => path.resolve(target, entry))
+  const watcher = fs.watch(directory, { recursive: options.type === "directory" }, (event, file) => {
+    if (!file) return
+    if (wanted && !wanted.has(file)) return
+    const full = path.join(directory, file)
+    if (ignored.some((entry) => full === entry || full.startsWith(entry + "/"))) return
+    reply({ event: id, path: full, type: event === "change" ? "update" : fs.existsSync(full) ? "create" : "delete" })
+  })
+  watcher.on("error", (error) => reply({ event: id, error: String(error) }))
+  watches.get(id)?.close()
+  watches.set(id, watcher)
+}
+ops.unwatch = async (id: string) => {
+  watches.get(id)?.close()
+  watches.delete(id)
+}
+
 let inflight = 0
 let ended = false
 const settle = () => {

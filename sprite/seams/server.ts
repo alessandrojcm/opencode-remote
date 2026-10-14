@@ -8,16 +8,21 @@
  *   FSUtil.node             -> FileSystem calls by path, through one fs agent per Sandbox
  *   Environment.node        -> tool file operations by path, through exec-default scripts
  *   Pty.node (decorated)    -> a terminal on a routed cwd runs `ssh -tt` to the Sandbox
+ *   ConfigPluginSource.node (decorated) -> `.opencode/` is rsynced to the same path on the Brain
+ *                              before each plugin activation, because the plugin loader reads raw disk
+ *   Watcher.nativeNode      -> watches on routed paths run inside the Sandbox's fs agent
  *
  * Env: SPIKE_PORT (8092), SPIKE_PASSWORD, SPIKE_SANDBOX (sbx-hono-2),
  *      SPIKE_PROJECT (/projects/honojs/hono), XDG_* (must be spike dirs).
  * GET /spike/stats -> remote calls by seam since the last reset (DELETE resets);
  * GET /spike/recent?n= -> the last remote calls.
  */
+import util from "node:util"
 import { Context, Effect, FileSystem, Layer, ManagedRuntime } from "effect"
 import { HttpEffect, HttpRouter } from "effect/http"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node"
+import { ensurePluginRuntime } from "@opencode/plugin/runtime"
 import { createRoutes } from "@opencode/server/routes"
 import { SessionRestart } from "@opencode/core/session/execution/restart"
 import { Environment } from "@opencode/core/environment/index"
@@ -27,13 +32,23 @@ import { Global } from "@opencode/util/global"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { makeAgentClient } from "./agent-client"
 import { routedEnvironmentNode } from "./environment"
+import { makePluginMirror } from "./plugin-mirror"
+import { routedPluginSourceReplacement } from "./plugins"
 import { routedPtyReplacement } from "./pty"
+import { routedWatcherLayer } from "./watcher"
+import { Watcher } from "@opencode/core/filesystem/watcher"
 import { makeRemoteFileSystem, type RemoteFileSystem } from "./remote-fs"
 import { routedFSUtilLayer } from "./routed-fs"
 import { makeRouter } from "./route"
 import { makeRoutedSpawner, makeSandboxSpawner } from "./spawner"
 import { makeStats } from "./stats"
 
+// The CLI does this at startup (packages/cli/src/index.ts). Without it, any plugin that
+// imports the host's `effect` or `@opencode/plugin` fails to load in an embedded server.
+ensurePluginRuntime()
+
+// Show nested causes (e.g. "failed to load plugin") instead of [Object ...].
+if (Bun.env.SPIKE_LOG_DEPTH) util.inspect.defaultOptions.depth = Number(Bun.env.SPIKE_LOG_DEPTH)
 const PORT = Number(Bun.env.SPIKE_PORT ?? 8092)
 const SANDBOX = Bun.env.SPIKE_SANDBOX ?? "sbx-hono-2"
 const PROJECT = Bun.env.SPIKE_PROJECT ?? "/projects/honojs/hono"
@@ -69,8 +84,8 @@ const fileSpawner = memo((sandbox) => makeSandboxSpawner(local, sandbox, { stats
 
 const bundle = await Bun.file(new URL("./dist/fs-agent.js", import.meta.url)).bytes()
 const agentPath = `/tmp/oc-fs-agent-${Bun.hash(bundle).toString(16)}.js`
-const remoteFs = memo((sandbox): RemoteFileSystem => {
-  const client = makeAgentClient({
+const agent = memo((sandbox) =>
+  makeAgentClient({
     name: sandbox,
     argv: async () => {
       const started = performance.now()
@@ -79,9 +94,10 @@ const remoteFs = memo((sandbox): RemoteFileSystem => {
       console.log(`[spike] fs agent on ${sandbox} ready in ${Math.round(performance.now() - started)} ms`)
       return [...SSH, sandbox, `export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"; exec node ${agentPath}`]
     },
-  })
-  return makeRemoteFileSystem(client, stats, "fsutil")
-})
+  }),
+)
+const remoteFs = memo((sandbox): RemoteFileSystem => makeRemoteFileSystem(agent(sandbox), stats, "fsutil"))
+const mirror = makePluginMirror({ router, stats })
 
 const routedSpawner = makeRoutedSpawner(local, router, processSpawner)
 
@@ -90,8 +106,8 @@ const routes = createRoutes(
     password,
     app: { name: "spike-seams", version: "2.0.29" },
     database: { path: `${dataHome}/opencode/opencode.db` },
-    // Both are native and index the Brain's disk; see the ticket.
-    fs: { filewatcher: false, fff: false },
+    // fff is a native indexer of the Brain's disk. The watcher stays on: routed watches run on the Sandbox (watcher.ts).
+    fs: { fff: false },
   },
   () => [`http://127.0.0.1:${PORT}`],
   [
@@ -100,6 +116,9 @@ const routes = createRoutes(
     Environment.node.replace(routedEnvironmentNode({ router, fileSpawner })),
     // Not one of the three seams: a terminal on a routed cwd becomes `ssh -tt` (see pty.ts).
     routedPtyReplacement(router),
+    // Project plugins: mirror `.opencode/` to the Brain before each activation (plugins.ts), and watch on the Sandbox.
+    routedPluginSourceReplacement({ router, mirror }),
+    Watcher.nativeNode.replace(routedWatcherLayer({ router, agent, stats })),
   ],
 ).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices))
 

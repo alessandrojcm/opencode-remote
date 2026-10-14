@@ -64,6 +64,40 @@ describe("fs agent", () => {
     expect(new Set(results)).toEqual(new Set([path.join(root, "src")]))
   })
 
+  test("watches a file, then a directory recursively, and keeps watching across an agent restart", async () => {
+    const events: Array<{ path?: string; type?: string }> = []
+    const file = path.join(root, "src/a.ts")
+    const stop = await client.watch(file, { type: "file" }, (event) => events.push(event))
+    fs.writeFileSync(file, "export const a = 2\n")
+    await Bun.sleep(300)
+    expect(events.some((event) => event.path === file)).toBe(true)
+
+    const tree: Array<{ path?: string; type?: string }> = []
+    const stopTree = await client.watch(root, { type: "directory", ignore: ["ignored"] }, (event) => tree.push(event))
+    fs.mkdirSync(path.join(root, "ignored"), { recursive: true })
+    fs.writeFileSync(path.join(root, "ignored/x"), "x")
+    fs.writeFileSync(path.join(root, "src/new.ts"), "x")
+    await Bun.sleep(300)
+    expect(tree.some((event) => event.path === path.join(root, "src/new.ts"))).toBe(true)
+    expect(tree.some((event) => event.path?.startsWith(path.join(root, "ignored")))).toBe(false)
+    await stopTree()
+
+    const { pid } = (await client.call("ping")) as { pid: number }
+    process.kill(pid, "SIGKILL")
+    await Bun.sleep(100)
+    await client.call("ping")
+    await Bun.sleep(100)
+    events.length = 0
+    fs.writeFileSync(file, "export const a = 3\n")
+    await Bun.sleep(300)
+    expect(events.some((event) => event.path === file)).toBe(true)
+    await stop()
+    events.length = 0
+    fs.writeFileSync(file, "export const a = 4\n")
+    await Bun.sleep(300)
+    expect(events).toEqual([])
+  })
+
   test("restarts after the process dies", async () => {
     const before = (await client.call("ping")) as { pid: number }
     process.kill(before.pid, "SIGKILL")

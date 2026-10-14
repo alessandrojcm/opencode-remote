@@ -14,8 +14,10 @@ path, and the snapshot store, goes to the Sandbox. See
 | `routed-fs.ts` | Replaces `FSUtil.node`: `FSUtil.layer` on a routed `FileSystem`, plus routed `readDirectoryEntries`, `scan`, `globUp` (the three that bypass it) |
 | `environment.ts` | Replaces `Environment.node`: tool file operations routed per path; Sandbox paths use OpenCode's exec-default scripts |
 | `pty.ts` | Decorates `Pty.node`: a terminal on a routed cwd runs `ssh -tt <sandbox>` inside the same bun-pty |
+| `plugin-mirror.ts`, `plugins.ts` | Decorates `ConfigPluginSource.node`: before each plugin activation, `rsync -a --checksum --delete` the routed config dirs (`.opencode/`, with `node_modules`) and configured plugin dirs to the same path on the Brain, because the plugin loader reads raw disk |
+| `watcher.ts` | Replaces `Watcher.nativeNode`: watches on routed paths run as `fs.watch` in the fs agent, so plugins, config and `AGENTS.md` hot-reload from the Sandbox |
 | `stats.ts` | Remote-call counters by seam (`GET`/`DELETE /spike/stats`, `GET /spike/recent`) |
-| `server.ts`, `run.sh` | `createRoutes(options, urls, [replacements])` on `Bun.serve`, port 8092, XDG dirs in `~/spike-seams-xdg` |
+| `server.ts`, `run.sh` | `createRoutes(options, urls, [replacements])` on `Bun.serve`, port 8092, XDG dirs in `~/spike-seams-xdg`. Calls `ensurePluginRuntime()` as the CLI does; without it no plugin that imports `effect` or `@opencode/plugin` loads |
 | `oc.py`, `oc.sh` | Ticket 20's client plus `shell`, `stats`, `recent`, `delete` with a body |
 
 ```sh
