@@ -5,3 +5,4 @@ type = "keychain"
 service = "fnox"
 
 [secrets]
+SPRITE_SPIKE_TOKEN= { provider = "keychain", value = "SPRITE_SPIKE_TOKEN" }
