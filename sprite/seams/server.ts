@@ -17,7 +17,6 @@
  * GET /spike/stats -> remote calls by seam since the last reset (DELETE resets);
  * GET /spike/recent?n= -> the last remote calls.
  */
-import util from "node:util"
 import { Context, Effect, FileSystem, Layer, ManagedRuntime } from "effect"
 import { HttpEffect, HttpRouter } from "effect/http"
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
@@ -47,8 +46,6 @@ import { makeStats } from "./stats"
 // imports the host's `effect` or `@opencode/plugin` fails to load in an embedded server.
 ensurePluginRuntime()
 
-// Show nested causes (e.g. "failed to load plugin") instead of [Object ...].
-if (Bun.env.SPIKE_LOG_DEPTH) util.inspect.defaultOptions.depth = Number(Bun.env.SPIKE_LOG_DEPTH)
 const PORT = Number(Bun.env.SPIKE_PORT ?? 8092)
 const SANDBOX = Bun.env.SPIKE_SANDBOX ?? "sbx-hono-2"
 const PROJECT = Bun.env.SPIKE_PROJECT ?? "/projects/honojs/hono"
