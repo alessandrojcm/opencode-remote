@@ -5,6 +5,5 @@ type = "keychain"
 service = "fnox"
 
 [secrets]
-NSC_TOKEN= { provider = "keychain", value = "NSC_TOKEN" }
 OPENCODE_SPRITE_PASSWORD= { provider = "keychain", value = "OPENCODE_SPRITE_PASSWORD", description = "OpenCode server password on the opencode Sprite (ticket 02 POC)" }
 SPRITE_SPIKE_TOKEN= { provider = "keychain", value = "SPRITE_SPIKE_TOKEN", description = "Restricted Sprites token (prefix sbx-) for the Brain in ticket 09 (sprite proxy to the Sandbox); revoke after the spike" }
