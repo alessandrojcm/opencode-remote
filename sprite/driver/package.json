@@ -1,0 +1,14 @@
+{
+  "name": "sprites-workspace-driver-spike",
+  "private": true,
+  "type": "module",
+  "description": "THROWAWAY SPIKE (ticket 19): thin OpenCode server on the Brain with a Sprites Workspace driver",
+  "dependencies": {
+    "@opencode/core": "2.0.29",
+    "@opencode/server": "2.0.29",
+    "@opencode/util": "2.0.29",
+    "@opencode/schema": "2.0.29",
+    "@effect/platform-node": "4.0.1",
+    "effect": "4.0.1"
+  }
+}
