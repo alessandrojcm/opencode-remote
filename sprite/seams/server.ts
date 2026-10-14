@@ -1,0 +1,134 @@
+/**
+ * THROWAWAY SPIKE (ticket 22): an embedded OpenCode server whose host seams
+ * route by path. Every Location stays local (no workspaceID); underneath, three
+ * LayerNode overrides send anything under the Project's path, and the snapshot
+ * store, to the Sandbox:
+ *
+ *   CrossSpawnSpawner.node  -> processes by cwd (and git's -C/--git-dir/--work-tree)
+ *   FSUtil.node             -> FileSystem calls by path, through one fs agent per Sandbox
+ *   Environment.node        -> tool file operations by path, through exec-default scripts
+ *   Pty.node (decorated)    -> a terminal on a routed cwd runs `ssh -tt` to the Sandbox
+ *
+ * Env: SPIKE_PORT (8092), SPIKE_PASSWORD, SPIKE_SANDBOX (sbx-hono-2),
+ *      SPIKE_PROJECT (/projects/honojs/hono), XDG_* (must be spike dirs).
+ * GET /spike/stats -> remote calls by seam since the last reset (DELETE resets);
+ * GET /spike/recent?n= -> the last remote calls.
+ */
+import { Context, Effect, FileSystem, Layer, ManagedRuntime } from "effect"
+import { HttpEffect, HttpRouter } from "effect/http"
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner"
+import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node"
+import { createRoutes } from "@opencode/server/routes"
+import { SessionRestart } from "@opencode/core/session/execution/restart"
+import { Environment } from "@opencode/core/environment/index"
+import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
+import { FSUtil } from "@opencode/util/fs-util"
+import { Global } from "@opencode/util/global"
+import { LayerNode } from "@opencode/util/effect/layer-node"
+import { makeAgentClient } from "./agent-client"
+import { routedEnvironmentNode } from "./environment"
+import { routedPtyReplacement } from "./pty"
+import { makeRemoteFileSystem, type RemoteFileSystem } from "./remote-fs"
+import { routedFSUtilLayer } from "./routed-fs"
+import { makeRouter } from "./route"
+import { makeRoutedSpawner, makeSandboxSpawner } from "./spawner"
+import { makeStats } from "./stats"
+
+const PORT = Number(Bun.env.SPIKE_PORT ?? 8092)
+const SANDBOX = Bun.env.SPIKE_SANDBOX ?? "sbx-hono-2"
+const PROJECT = Bun.env.SPIKE_PROJECT ?? "/projects/honojs/hono"
+const password = Bun.env.SPIKE_PASSWORD
+if (!password) throw new Error("SPIKE_PASSWORD is required")
+const dataHome = Bun.env.XDG_DATA_HOME
+if (!dataHome?.includes("spike")) throw new Error("set XDG_DATA_HOME to a spike directory first")
+
+const SSH = ["ssh", "-T", "-o", "BatchMode=yes"]
+const stats = makeStats()
+// The snapshot store is a git dir with the Working copy as --work-tree, so it lives where git runs.
+const router = makeRouter([
+  { prefix: PROJECT, sandbox: SANDBOX },
+  { prefix: `${Global.Path.data}/snapshot`, sandbox: SANDBOX },
+])
+console.log("[spike] routes", JSON.stringify(router.routes))
+
+// The Brain's own spawner and filesystem, exactly as stock OpenCode builds them.
+const local = await Effect.runPromise(Effect.provide(ChildProcessSpawner, LayerNode.compile(CrossSpawnSpawner.node)))
+const localFs = await Effect.runPromise(Effect.provide(FileSystem.FileSystem, NodeFileSystem.layer))
+
+const memo = <A>(make: (sandbox: string) => A) => {
+  const cache = new Map<string, A>()
+  return (sandbox: string) => {
+    let value = cache.get(sandbox)
+    if (value === undefined) cache.set(sandbox, (value = make(sandbox)))
+    return value
+  }
+}
+
+const processSpawner = memo((sandbox) => makeSandboxSpawner(local, sandbox, { stats, seam: "process" }))
+const fileSpawner = memo((sandbox) => makeSandboxSpawner(local, sandbox, { stats, seam: "environment" }))
+
+const bundle = await Bun.file(new URL("./dist/fs-agent.js", import.meta.url)).bytes()
+const agentPath = `/tmp/oc-fs-agent-${Bun.hash(bundle).toString(16)}.js`
+const remoteFs = memo((sandbox): RemoteFileSystem => {
+  const client = makeAgentClient({
+    name: sandbox,
+    argv: async () => {
+      const started = performance.now()
+      const upload = Bun.spawn([...SSH, sandbox, `test -f ${agentPath} || cat > ${agentPath}`], { stdin: bundle })
+      if ((await upload.exited) !== 0) throw new Error(`could not upload the fs agent to ${sandbox}`)
+      console.log(`[spike] fs agent on ${sandbox} ready in ${Math.round(performance.now() - started)} ms`)
+      return [...SSH, sandbox, `export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"; exec node ${agentPath}`]
+    },
+  })
+  return makeRemoteFileSystem(client, stats, "fsutil")
+})
+
+const routedSpawner = makeRoutedSpawner(local, router, processSpawner)
+
+const routes = createRoutes(
+  {
+    password,
+    app: { name: "spike-seams", version: "2.0.29" },
+    database: { path: `${dataHome}/opencode/opencode.db` },
+    // Both are native and index the Brain's disk; see the ticket.
+    fs: { filewatcher: false, fff: false },
+  },
+  () => [`http://127.0.0.1:${PORT}`],
+  [
+    CrossSpawnSpawner.node.replace(Layer.succeed(ChildProcessSpawner, routedSpawner)),
+    FSUtil.node.replace(routedFSUtilLayer({ local: localFs, router, remote: remoteFs, stats })),
+    Environment.node.replace(routedEnvironmentNode({ router, fileSpawner })),
+    // Not one of the three seams: a terminal on a routed cwd becomes `ssh -tt` (see pty.ts).
+    routedPtyReplacement(router),
+  ],
+).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices))
+
+const bootStarted = performance.now()
+const runtime = ManagedRuntime.make(routes)
+const context = (await runtime.runPromise(runtime.contextEffect as never)) as Context.Context<any>
+console.log(`[spike] booted in ${Math.round(performance.now() - bootStarted)} ms`, JSON.stringify(stats.snapshot()))
+runtime.runFork(Context.get(context, SessionRestart.Service).resumeSuspendedSessions)
+
+const handler = HttpEffect.toWebHandlerWith(context as never)(Context.get(context, HttpRouter.HttpRouter).asHttpEffect() as never)
+const authorized = (request: Request) => request.headers.get("authorization") === `Basic ${btoa(`opencode:${password}`)}`
+
+Bun.serve({
+  hostname: "127.0.0.1",
+  port: PORT,
+  idleTimeout: 0,
+  async fetch(request) {
+    const url = new URL(request.url)
+    if (url.pathname.startsWith("/spike/")) {
+      if (!authorized(request)) return new Response("unauthorized", { status: 401 })
+      if (url.pathname === "/spike/stats") {
+        const snapshot = stats.snapshot()
+        if (request.method === "DELETE") stats.reset()
+        return Response.json(snapshot)
+      }
+      if (url.pathname === "/spike/recent") return Response.json(stats.recent.slice(-Number(url.searchParams.get("n") ?? 50)))
+      return new Response("not found", { status: 404 })
+    }
+    return handler(request)
+  },
+})
+console.log(`[spike] listening on http://127.0.0.1:${PORT}; ${PROJECT} -> ${SANDBOX}`)

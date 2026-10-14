@@ -1,0 +1,25 @@
+{
+  "name": "path-routed-seams-spike",
+  "private": true,
+  "type": "module",
+  "description": "THROWAWAY SPIKE (ticket 22): embedded OpenCode server whose host seams route /projects paths to a Sandbox Sprite",
+  "scripts": {
+    "build:agent": "bun build fs-agent.ts --target=node --outfile dist/fs-agent.js",
+    "test": "bun run build:agent && bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@opencode/core": "2.0.29",
+    "@opencode/server": "2.0.29",
+    "@opencode/util": "2.0.29",
+    "@opencode/schema": "2.0.29",
+    "@effect/platform-node": "4.0.1",
+    "effect": "4.0.1",
+    "glob": "13.0.5"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.11",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}
