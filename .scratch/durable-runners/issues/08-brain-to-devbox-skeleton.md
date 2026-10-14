@@ -11,7 +11,7 @@ Does the riskiest path work end to end? Spike: OpenCode V2 booted in a DO via `@
 
 ## Answer
 
-**Verdict: the two ends work, but the Brain-to-Devbox path does not yet work end to end.** The throwaway spike is on `spike/brain-to-devbox` at `src/worker.ts` and `scripts/probe-namespace.ts`.
+**Verdict: the two ends work, but the Brain-to-Devbox path does not yet work end to end.** The throwaway spike was `src/worker.ts` and `scripts/probe-namespace.ts` at commit `0483093`; the `spike/brain-to-devbox` branch and the code were removed with the rest of the Namespace work.
 
 - A local Wrangler Durable Object booted `@opencode/sdk/workerd` successfully. `GET /health` through the Worker reached the Brain and returned `{"brain":"ready"}` from the initialized OpenCode workerd profile.
 - With the local browser `devbox login` credential, the maintained Namespace Node SDK created a `builtin:default` Devbox, then ran the command/write/read round trip and deleted the Devbox: create/boot **394 ms**, bash **6,161 ms**, edit **97 ms**, read **96 ms**, delete **100 ms**. No probe Devboxes were retained.

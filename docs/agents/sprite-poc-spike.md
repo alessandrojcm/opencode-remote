@@ -1,17 +1,17 @@
 # Sprite POC spike (`spike/sprite-poc`)
 
-Commands and gotchas for the [Fly-only proof of concept](../../.scratch/remote-opencode/issues/02-fly-only-poc.md). The spike code lives in `.worktrees/sprite-poc/sprite/`.
+Commands and gotchas for the [Fly-only proof of concept](../../.scratch/remote-opencode/issues/02-fly-only-poc.md). The Sprite spikes stack: `spike/sprite-poc` ⊂ `spike/sandbox-hybrid` ⊂ `spike/sprites-workspace-driver` ⊂ `spike/path-routed-seams`, so all their code lives in `.worktrees/path-routed-seams/sprite/` (the only Sprite worktree kept). `spike/shared-session-store` (ticket 20) is a separate branch with its own worktree.
 
 - The Sprites CLI (`sprite`) is separate from `flyctl` and lives at `~/.local/bin/sprite`. A `flyctl` login is not enough: it needs a browser-based `sprite login`. The org slug is `alessandro-cuppari`, not `personal`.
 - `sprite org auth` creates a randomly named Sprite and attaches a console. Destroy the extra Sprite afterwards.
 - The POC Sprite is `opencode` at `https://opencode-xmsi.sprites.app`. Pass `-s opencode` to every command rather than running `sprite use`, which writes a `.sprite` file.
-- The OpenCode server password is fnox `OPENCODE_SPRITE_PASSWORD`, stored in the keychain. It is declared in the worktree's `fnox.toml`, so run `fnox get` from `.worktrees/sprite-poc`.
+- The OpenCode server password is fnox `OPENCODE_SPRITE_PASSWORD`, stored in the keychain. It is declared in the worktree's `fnox.toml`, so run `fnox get` from `.worktrees/path-routed-seams`.
 - Never run `opencode service set password <pw>` on the Sprite. The CLI logs its argv to `~/.local/share/opencode/log/opencode.log`. Edit `~/.config/opencode/service.json` (mode 600) instead.
 - Run OpenCode as the Sprite Service `opencode serve --service`. Plain `opencode serve` does not resume interrupted turns after a restart.
 - Deploy the Task plugin with `sprite exec -s opencode --file sprite/plugins/sprite-task.ts:/home/sprite/.config/opencode/plugins/sprite-task.ts -- true`. The plugin writes its trace to `/.sprite/logs/services/opencode.log` with the prefix `[sprite-task]`. Creating `~/.config/opencode/sprite-task.off` keeps the trace but stops the plugin holding the Task.
 - `sprite/bin/oc-prompt <dir> <text> [model]` starts a turn and returns immediately, so no client connection stays open. `sprite/bin/sprite-status` polls the control plane, which does not wake the Sprite. Any `sprite exec` counts as activity and keeps the Sprite awake while it runs.
 - Docker works on the Sprite: install `docker.io` with apt. There is no systemd, so start `dockerd` by hand or register it as a Sprite Service.
-- The Mounted Sandbox prototype (`.scratch/remote-opencode/issues/09-mounted-sandbox-prototype.md`) lives on `spike/sandbox-hybrid` in `.worktrees/sandbox-hybrid`. It uses the Sandbox Sprite `sbx-hono` (label `sandbox`), whose `sshd` listens on 127.0.0.1:2222, with `opencode` as the brain. The brain's `sprite` CLI uses fnox `SPRITE_SPIKE_TOKEN` from that worktree.
+- The Mounted Sandbox prototype (`.scratch/remote-opencode/issues/09-mounted-sandbox-prototype.md`) lives on `spike/sandbox-hybrid`; its code is also in `.worktrees/path-routed-seams`. It uses the Sandbox Sprite `sbx-hono` (label `sandbox`), whose `sshd` listens on 127.0.0.1:2222, with `opencode` as the brain. The brain's `sprite` CLI uses fnox `SPRITE_SPIKE_TOKEN` from that worktree.
 - On a Sprite, `sudo npm i -g` fails because `node` lives in `/.sprite/bin`, which isn't on sudo's PATH. Install global npm tools with `npm i -g --prefix ~/.local` instead.
 - Create Sprites with `sprite create --skip-console --label <label> <name>`. Without `--skip-console`, the CLI attaches an interactive console and the command never returns.
 - OpenCode's terminal (Pty) spawns on the brain through `bun-pty` and never passes through the shell hook, so it doesn't run in the Sandbox. For a shell in the Sandbox, use `sprite exec -s <sandbox>`.
