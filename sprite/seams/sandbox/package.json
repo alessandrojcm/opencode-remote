@@ -1,0 +1,13 @@
+{
+  "name": "@remote-opencode/sandbox",
+  "version": "0.0.0-spike",
+  "description": "THROWAWAY SPIKE (ticket 23): explicit file and process access for OpenCode plugins. This package is the local implementation (remote: false); the remote-opencode server provides a routed one under the same name.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": ["index.js", "index.d.ts", "core.js", "core.d.ts"]
+}

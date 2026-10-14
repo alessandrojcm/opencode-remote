@@ -14,6 +14,7 @@ import { ConfigPluginSource } from "@opencode/core/config/plugin/source"
 import { Config } from "@opencode/core/config"
 import { Location } from "@opencode/core/location"
 import type { Entry } from "@opencode/schema/config"
+import type { PluginGuard } from "./plugin-guard"
 import type { PluginMirror } from "./plugin-mirror"
 import type { Router } from "./route"
 
@@ -47,7 +48,7 @@ export function pluginRoots(entries: readonly Entry[], locationDirectory: string
   return [...roots].filter((root) => ![...roots].some((other) => other !== root && root.startsWith(other + "/")))
 }
 
-export function routedPluginSourceReplacement(options: { router: Router; mirror: PluginMirror }) {
+export function routedPluginSourceReplacement(options: { router: Router; mirror: PluginMirror; guard?: PluginGuard }) {
   return ConfigPluginSource.node.replace(
     ConfigPluginSource.node.mapLayer(
       (layer) =>
@@ -68,9 +69,21 @@ export function routedPluginSourceReplacement(options: { router: Router; mirror:
                 { concurrency: "unbounded" },
               )
             })
+            // Ticket 23: after the mirror, so a Project plugin is scanned as it will load.
+            const guard = (operations: readonly ConfigPluginSource.Operation[]) =>
+              Effect.sync(() => {
+                for (const operation of operations) {
+                  if (operation.type !== "add" || !path.isAbsolute(operation.target)) continue
+                  try {
+                    options.guard?.check(operation.target)
+                  } catch (cause) {
+                    console.warn(`[spike] plugin guard failed for ${operation.target}`, cause)
+                  }
+                }
+              })
             return ConfigPluginSource.Service.of({
               ...source,
-              operations: () => mirror().pipe(Effect.andThen(source.operations())),
+              operations: () => mirror().pipe(Effect.andThen(source.operations()), Effect.tap(guard)),
             })
           }),
         ).pipe(Layer.provide(layer)) as never,

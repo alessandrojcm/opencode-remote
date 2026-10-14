@@ -12,10 +12,15 @@
  *                              before each plugin activation, because the plugin loader reads raw disk
  *   Watcher.nativeNode      -> watches on routed paths run inside the Sandbox's fs agent
  *
+ * Ticket 23: plugins get `@remote-opencode/sandbox` (sandbox-api.ts), a routed
+ * file and process API, and a guardrail warns about plugins that use node:fs,
+ * child_process or Bun's spawn/file APIs directly (plugin-guard.ts).
+ *
  * Env: SPIKE_PORT (8092), SPIKE_PASSWORD, SPIKE_SANDBOX (sbx-hono-2),
  *      SPIKE_PROJECT (/projects/honojs/hono), XDG_* (must be spike dirs).
  * GET /spike/stats -> remote calls by seam since the last reset (DELETE resets);
  * GET /spike/recent?n= -> the last remote calls.
+ * GET /spike/plugin-warnings -> plugins the guardrail flagged, with what for.
  */
 import { Context, Effect, FileSystem, Layer, ManagedRuntime } from "effect"
 import { HttpEffect, HttpRouter } from "effect/http"
@@ -31,6 +36,7 @@ import { Global } from "@opencode/util/global"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { makeAgentClient } from "./agent-client"
 import { routedEnvironmentNode } from "./environment"
+import { makePluginGuard } from "./plugin-guard"
 import { makePluginMirror } from "./plugin-mirror"
 import { routedPluginSourceReplacement } from "./plugins"
 import { routedPtyReplacement } from "./pty"
@@ -39,6 +45,7 @@ import { Watcher } from "@opencode/core/filesystem/watcher"
 import { makeRemoteFileSystem, type RemoteFileSystem } from "./remote-fs"
 import { routedFSUtilLayer } from "./routed-fs"
 import { makeRouter } from "./route"
+import { makeSandboxBackend, makeSandboxModule, provideSandboxModule } from "./sandbox-api"
 import { makeRoutedSpawner, makeSandboxSpawner } from "./spawner"
 import { makeStats } from "./stats"
 
@@ -98,6 +105,12 @@ const mirror = makePluginMirror({ router, stats })
 
 const routedSpawner = makeRoutedSpawner(local, router, processSpawner)
 
+// Ticket 23: `import { sandbox } from "@remote-opencode/sandbox"` in any plugin this process loads.
+const pluginSpawner = memo((sandbox) => makeSandboxSpawner(local, sandbox, { stats, seam: "plugin" }))
+const sandboxBackend = memo((sandbox) => makeSandboxBackend({ sandbox, agent: agent(sandbox), spawner: pluginSpawner(sandbox), stats }))
+provideSandboxModule(makeSandboxModule({ router, backend: sandboxBackend }))
+const guard = makePluginGuard()
+
 const routes = createRoutes(
   {
     password,
@@ -114,7 +127,7 @@ const routes = createRoutes(
     // Not one of the three seams: a terminal on a routed cwd becomes `ssh -tt` (see pty.ts).
     routedPtyReplacement(router),
     // Project plugins: mirror `.opencode/` to the Brain before each activation (plugins.ts), and watch on the Sandbox.
-    routedPluginSourceReplacement({ router, mirror }),
+    routedPluginSourceReplacement({ router, mirror, guard }),
     Watcher.nativeNode.replace(routedWatcherLayer({ router, agent, stats })),
   ],
 ).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices))
@@ -141,6 +154,7 @@ Bun.serve({
         if (request.method === "DELETE") stats.reset()
         return Response.json(snapshot)
       }
+      if (url.pathname === "/spike/plugin-warnings") return Response.json(guard.snapshot())
       if (url.pathname === "/spike/recent") return Response.json(stats.recent.slice(-Number(url.searchParams.get("n") ?? 50)))
       return new Response("not found", { status: 404 })
     }

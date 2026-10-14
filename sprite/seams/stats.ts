@@ -3,7 +3,7 @@
  * cost is visible (`GET /spike/stats`, `DELETE` to reset). Same idea as ticket
  * 20's libSQL counters.
  */
-export type Seam = "process" | "fsutil" | "environment" | "mirror" | "watch" | "leak"
+export type Seam = "process" | "fsutil" | "environment" | "mirror" | "watch" | "plugin" | "leak"
 
 interface Bucket {
   calls: number
@@ -16,7 +16,7 @@ interface Bucket {
 const empty = (): Bucket => ({ calls: 0, ms: 0, slowest: 0, errors: 0, byKey: {} })
 
 export function makeStats() {
-  let buckets: Record<Seam, Bucket> = { process: empty(), fsutil: empty(), environment: empty(), mirror: empty(), watch: empty(), leak: empty() }
+  let buckets: Record<Seam, Bucket> = { process: empty(), fsutil: empty(), environment: empty(), mirror: empty(), watch: empty(), plugin: empty(), leak: empty() }
   const recent: Array<{ at: number; seam: Seam; key: string; detail?: string; ms: number; error?: string }> = []
 
   const record = (seam: Seam, key: string, ms: number, options: { detail?: string; error?: string } = {}) => {
@@ -50,7 +50,7 @@ export function makeStats() {
     )
 
   const reset = () => {
-    buckets = { process: empty(), fsutil: empty(), environment: empty(), mirror: empty(), watch: empty(), leak: empty() }
+    buckets = { process: empty(), fsutil: empty(), environment: empty(), mirror: empty(), watch: empty(), plugin: empty(), leak: empty() }
     recent.length = 0
   }
 
