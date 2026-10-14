@@ -1,0 +1,16 @@
+{
+  "name": "shared-session-store-spike",
+  "private": true,
+  "type": "module",
+  "description": "THROWAWAY SPIKE (ticket 20): thin OpenCode servers over one shared libSQL database",
+  "dependencies": {
+    "@opencode/core": "2.0.29",
+    "@opencode/server": "2.0.29",
+    "@opencode/util": "2.0.29",
+    "@opencode/schema": "2.0.29",
+    "@effect/platform-node": "4.0.1",
+    "@effect/sql-libsql": "4.0.1",
+    "@libsql/client": "0.18.0",
+    "effect": "4.0.1"
+  }
+}
