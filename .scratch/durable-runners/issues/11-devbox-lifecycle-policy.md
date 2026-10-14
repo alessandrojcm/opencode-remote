@@ -30,3 +30,5 @@ Decided in a grilling session (2026-10-07). A Devbox is **stopped** when idle an
 10. **Namespace settings:** non-ephemeral Devboxes (ephemeral ones delete their storage on stop). Namespace's own idle and busy timeouts are set to about 30 min past stop-after, as a backstop only. The Brain owns the lifecycle through DO alarms and explicit stop and delete, using the Workspace driver's `suspendForIdle` and `destroy`. A Devbox that's still running, or stopped and unaccounted for, past these windows is logged as a bug.
 
 Deferred to fog: a *Keep alive* override and smarter lifecycle (pre-warming etc.).
+- From [Provisioning agent](28-provisioning-agent.md): provisioning Sessions are exempt from Devbox-at-creation. Their only Devbox is the Brain-run Smoke check, which is deleted in `finally` and doesn't follow the idle stop/destroy timers.
+- From [SSH Workspace driver walking skeleton](41-ssh-workspace-driver-skeleton.md): Namespace refused a second Devbox for the User (`per-user devbox limit reached (1)`), so the limit can cap concurrent Sessions with a Devbox. See [Namespace Devbox limits per User](44-namespace-devbox-limits.md).

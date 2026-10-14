@@ -1,15 +1,15 @@
-# OpenCode Durable Runners
+# OpenCode remote agent
 
-Experiment: OpenCode V2 in a Cloudflare Durable Object (the Brain) driving throwaway Namespace Devboxes. No product code yet; the effort is being charted as a wayfinder map.
+Experiment: OpenCode V2 (unforked) embedded in our own server on a Fly.io **brain** Sprite, with each Project's working copy on its own **Sandbox** Sprite. The server replaces a few internal OpenCode layer nodes so that processes, files, snapshots, git and terminals under a Project's path go to its Sandbox ([ADR 0004](docs/adr/0004-embedded-opencode-with-path-routed-seams.md); the code is on `spike/path-routed-seams`). The POC reaches the brain directly through its private URL; the destination adds a Cloudflare control plane (PWA, sign-in, proxy, Web Push, Projects, Sandbox lifecycle). Sprites is used through documented interfaces only. No product code yet; the effort is being charted as a wayfinder map. The earlier effort, OpenCode inside a Cloudflare Durable Object driving Namespace Devboxes, is finished research.
 
 ## Agent skills
 
 - Issue tracker is local markdown under `.scratch/`. See [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
-- Domain glossary is `CONTEXT.md` at the repo root (single context); ADRs go in `docs/adr/` when needed.
-- The active wayfinder map is `.scratch/durable-runners/map.md`; tickets are `.scratch/durable-runners/issues/NN-<slug>.md`.
-- Research tickets run in parallel in git worktrees at `.worktrees/<slug>` (gitignored) on `research/<slug>` branches, writing `.scratch/durable-runners/research/<slug>.md`. Merge or cherry-pick the findings file to `main` when resolving the ticket.
+- Domain glossary is `CONTEXT.md` at the repo root (single context, the Sprite design). Its terms (Brain, Sandbox, Working copy, Control plane, Config repo, Brain plugin, Brain backup, Brain move, Reset, WIP branch) are capitalised in prose. The Durable Object glossary, where Brain meant a Durable Object, is archived at `.scratch/durable-runners/CONTEXT.md`. ADRs are in `docs/adr/`: 0004 (embedded OpenCode with path-routed seams) is accepted; 0002 is accepted except its "documented interfaces only" clause, which 0004 supersedes; 0003 (the mounted Sandbox) and 0001 are superseded.
+- The active wayfinder map is `.scratch/remote-opencode/map.md`; tickets are `.scratch/remote-opencode/issues/NN-<slug>.md` and findings are `.scratch/remote-opencode/research/<slug>.md`. `.scratch/durable-runners/` is the superseded Durable Object effort, kept as the research record.
+- Research tickets run in parallel in git worktrees at `.worktrees/<slug>` (gitignored) on `research/<slug>` branches, writing `.scratch/<effort>/research/<slug>.md`. Merge or cherry-pick the findings file to `main` when resolving the ticket.
 - Spike code from `prototype`/`task` tickets goes on `spike/<name>` branches, never `main`.
-- OpenCode V2 source is the `opencode` project reference (branch `v2`); the Durable Object entrypoint is `@opencode/sdk/workerd` (`packages/sdk/src/workerd.ts`, `packages/server/src/workerd.ts`).
-- The Brain-to-Devbox throwaway spike uses `mise exec -- pnpm typecheck` and `mise exec -- pnpm build` (`wrangler deploy --dry-run`) for verification. Its local DO health smoke test is `GET /health` through `wrangler dev --local`.
-- Run the scoped Namespace Devbox probe as `mise exec -- fnox exec -- pnpm probe:namespace`; it reads `NSC_TOKEN` only through fnox and deletes its labelled Devbox in `finally`. `mise exec -- pnpm probe:namespace:browser` instead uses local `devbox login` browser credentials.
-- Namespace SDK v1.4.0 command execution uses Node HTTP/2 over the Devbox gateway, which is not functional in Cloudflare workerd. Do not treat the Node probe as an end-to-end Brain integration; follow the transport decision ticket before attempting one.
+- OpenCode V2 source is the `opencode` project reference (branch `v2`). Upstream's `v2` branch stopped at `46172108` (2026-10-10); current work lands on the default branch `dev`, so check upstream status there (`gh api "repos/anomalyco/opencode/contents/<path>?ref=dev"`). Running it on a remote host is documented in `services/www/src/docs/content/cli/web.mdx` (`opencode serve`, `opencode pair`, `opencode service set cors`).
+- Sprite facts (private URL auth, the Tasks API on `/.sprite/api.sock`, pricing) are in `.scratch/remote-opencode/research/agent-host-options.md`. The Fly docs index is `https://docs.fly.io/llms.txt`; every page there also has a `.md` form.
+- Commands and gotchas for the Durable Object spike branches (`spike/brain-to-devbox`, `spike/self-written-plugin`, `spike/ssh-over-gateway`, `spike/ssh-workspace-driver`) are in [docs/agents/durable-runners-spikes.md](docs/agents/durable-runners-spikes.md).
+- Commands and gotchas for the Sprite POC (`spike/sprite-poc`: the `sprite` CLI, the POC Sprite, the Task plugin) are in [docs/agents/sprite-poc-spike.md](docs/agents/sprite-poc-spike.md).

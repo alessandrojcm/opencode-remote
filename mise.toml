@@ -1,4 +1,5 @@
 [tools]
+flyctl = "latest"
 fnox = "latest"
 node = "latest"
 pnpm = "latest"

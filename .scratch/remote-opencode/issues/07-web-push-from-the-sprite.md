@@ -1,0 +1,19 @@
+# Web Push from the Sprite
+
+Type: prototype
+Status: open
+Blocked by: 05, 06
+Map: [../map.md](../map.md)
+
+## Question
+
+In shape B of the [map](../map.md), an OpenCode plugin on the Sprite, alongside the Task plugin from [Fly-only proof of concept](02-fly-only-poc.md), reports to the Worker when a turn finishes or a permission or question is waiting. The Worker holds the VAPID keys and the push subscriptions (in KV), sends Web Push, and suppresses it while the Session is on screen, using the presence heartbeat from [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md). Prove:
+
+- delivery to an installed iOS PWA and to a desktop browser;
+- the report reaches the Worker before the Sprite pauses, because the Task is held until delivery is confirmed;
+- the plugin authenticates to the Worker without a long-lived credential sitting where the agent can easily misuse it;
+- what the User sees after tapping a notification while the Sprite is asleep (wake, then the Session).
+
+## Comments
+
+- Re-scoped 2026-10-12 by [Brain and per-Project Sandboxes](08-brain-and-project-sandboxes.md): "the Sprite" here means the Brain, where OpenCode and its plugins run. Nothing else changes.

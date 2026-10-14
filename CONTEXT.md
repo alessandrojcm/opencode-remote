@@ -1,49 +1,91 @@
-# OpenCode Durable Runners
+# OpenCode remote agent
 
-An experiment in running OpenCode V2 sessions durably on Cloudflare, detached from any user device, with tools executing on throwaway Namespace machines.
+An experiment in running vanilla OpenCode V2 as a cloud agent for one User: a long-lived Brain holding every Session, a disposable Sandbox per Project, and a thin Control plane in front.
 
 ## Language
+
+### People
 
 **User**:
 A person with their own isolated set of Projects, credentials, and Sessions.
 _Avoid_: Account, tenant, customer
 
-**Project**:
-A code repository plus the settings a User keeps for working on it, including its Project setup.
-_Avoid_: Workspace, repo (when meaning the settings too)
-
-**Session**:
-One OpenCode conversation with an agent, living in the Brain, scoped to a Project.
-_Avoid_: Run, thread, chat, login session
-
 **Sign-in**:
 One browser or device signed in as a User. Signing out or expiring ends the Sign-in, never a Session.
 _Avoid_: Login session, session (when meaning authentication)
 
+### Machines
+
+**Sprite**:
+Fly.io's persistent Linux microVM, the kind of machine the Brain and every Sandbox run on. Say Brain or Sandbox when the role matters.
+_Avoid_: Machine (Fly Machines are a different product), VM, container, Devbox
+
 **Brain**:
-The OpenCode server and agent loop running inside a Cloudflare Durable Object; each User has exactly one, holding all their Projects' Sessions and their global Customizations, and it outlives any Devbox.
-_Avoid_: Server, backend, runner
+The User's one long-lived Sprite and the OpenCode server running on it, which holds every Session and global Customization. Each User has exactly one.
+_Avoid_: Server, backend, host, "the Sprite"
 
-**Devbox**:
-A throwaway Namespace machine where one Session's tools execute. A Session has at most one Devbox at a time but may go through several over its life: an idle Devbox is stopped, then destroyed, and a fresh one is built when the Session resumes. The Session's work carries over between them in version control, not on the machine.
-_Avoid_: Sandbox, instance, environment, dev box
+**Sandbox**:
+A Project's disposable Sprite, holding its Working copies and toolchain. All of the Project's Sessions share it. It lives until the User removes the Project, and a Reset replaces it.
+_Avoid_: Devbox, environment, container, workspace
 
-**Checkpoint**:
-A work-in-progress commit of everything on the Devbox, pushed to the Project's remote on whatever branch is checked out, made before a Devbox is shut down for good. A Devbox is never thrown away until its last Checkpoint has reached the remote.
-_Avoid_: Snapshot (OpenCode's undo history), save, backup
+**Working copy**:
+A checkout of a Project's repository on its Sandbox, at the same path the Brain's OpenCode sees it, reached through routed host seams (ADR 0004), not a mount: the main checkout, or a worktree of it that keeps one Session's edits apart. The Brain keeps no copy of its own.
+_Avoid_: Worktree (when meaning any checkout), clone, mount, project directory
 
-**Blueprint**:
-A reusable, named Devbox definition (base image, toolchains, machine size, the secrets it needs) in a User's catalogue, shared by any of their Projects. Never changed once created; a change makes a new Blueprint.
-_Avoid_: Template, environment, image, Namespace Blueprint (it is one, so don't distinguish)
+**Control plane**:
+The Cloudflare Worker and the PWA it serves, through which the User reaches the Brain and manages Projects and Sandboxes. Fly's own management API is the Sprites API, not the Control plane.
+_Avoid_: Gateway, Worker (when meaning both), backend, dashboard
 
-**Project setup**:
-What one Project adds on top of a Blueprint: which Blueprint it uses, and the startup steps run after the code is checked out (kept in the Project's repository).
-_Avoid_: Bootstrap, init script, Blueprint (when meaning the per-Project part)
+### Work
 
-**Secret**:
-A named value a User stores once (e.g. `DATABASE_URL`) and makes available to their OpenCode config, their plugins, and the Devboxes whose Blueprint asks for it by name. Anything the agent can run can read it. Separate from the model provider credentials the Brain uses itself.
-_Avoid_: Env var (when meaning the stored value), credential (when meaning a provider login), token
+**Project**:
+A GitHub repository the User works on, plus its settings and its Sandbox.
+_Avoid_: Workspace, repo (when meaning the settings too)
+
+**Session**:
+One OpenCode conversation with an agent, scoped to a Project. Its record lives on the Brain; its Shell commands run on the Project's Sandbox.
+_Avoid_: Run, thread, chat, login session
 
 **Customization**:
-A skill, plugin, agent, command, instruction, or config a User (or the agent acting for them) adds to OpenCode, at one of two levels, as in vanilla OpenCode. A **global Customization** belongs to the User, applies to all their Projects, and persists in the Brain independently of any Devbox. A **Project Customization** lives in the Project's repository and persists through version control.
+A skill, plugin, agent, command, instruction, or config a User (or the agent acting for them) adds to OpenCode, at one of two levels, as in vanilla OpenCode. A **global Customization** belongs to the User, applies to all their Projects, lives in their Config repos, and is loaded by the Brain independently of any Sandbox. A **Project Customization** lives in the Project's repository and persists through version control.
 _Avoid_: Extension, add-on, self-modification (as a noun)
+
+**Config repo**:
+One of the User's own GitHub repositories that the Brain keeps a clone of as their global Customizations: a skills repo, an OpenCode config repo, or both. The User attaches one through the Control plane; the agent edits it but never attaches or swaps one. Not a Project: it has no Sandbox.
+_Avoid_: Dotfiles, settings repo, Project (when meaning these)
+
+**Brain plugin**:
+A plugin that ships with this product and makes the Brain work, such as running Shell commands on the Sandbox, owning the Sandbox lifecycle, or keeping the Brain awake during a turn. Not a Customization: the User doesn't add, edit or version it, and it doesn't live in a Config repo.
+_Avoid_: Built-in plugin (OpenCode's own), global plugin (when meaning these)
+
+**Secret**:
+A named value a User stores once (e.g. `DATABASE_URL`) and makes available to their OpenCode config, their plugins, and the Sandboxes whose Blueprint asks for it by name. It lives encrypted in the User's OpenCode Config repo and is managed through the Control plane; anything the agent can run can read it. Separate from the model provider credentials the Brain uses itself.
+_Avoid_: Env var (when meaning the stored value), credential (when meaning a provider login), token
+
+### Keeping the Brain
+
+**Brain backup**:
+The continuously updated copy of the Brain's own state (its Sessions, logins and Project records), kept off the Brain so a new Brain can be restored from it. Customizations and Secrets aren't in it; they come back from the Config repos.
+_Avoid_: Checkpoint (a Sprite's, which dies with it), snapshot, WIP branch
+
+**Brain move**:
+Replacing the Brain with a new Sprite, built from scratch and restored from the Brain backup, while the old one still runs. When the old Brain is already gone, the same replacement is a **Brain rebuild**. The User destroys the old Brain once the new one works.
+_Avoid_: Reset (a Sandbox's), migration, restore (a checkpoint's)
+
+### Building and resetting Sandboxes
+
+**Blueprint**:
+A reusable, named definition of a Sandbox's toolchain (what gets installed and which Secrets it needs), shared by any of the User's Projects. It lives in the User's OpenCode config repo.
+_Avoid_: Template, environment, image
+
+**Project setup**:
+What one Project adds on top of its Blueprint: which Blueprint it uses, and the steps run after the code is checked out. It belongs to the Project's record on the Brain, not to any repository.
+_Avoid_: Bootstrap, init script, Blueprint (when meaning the per-Project part)
+
+**Reset**:
+Replacing a Project's Sandbox with a freshly built one while keeping its work: each Working copy's WIP branch is pushed first and checked out again on the new Sandbox. The User or the agent (with the User's approval) asks for one; nothing resets on its own.
+_Avoid_: Restore (a Sprite checkpoint's), revert (OpenCode's per-step undo), rebuild, recreate
+
+**WIP branch**:
+A branch on the Project's remote holding everything in a Working copy that isn't on the remote yet, pushed before its Sandbox is reset or destroyed. A Sandbox is never destroyed until that push lands, unless the User explicitly discards the work.
+_Avoid_: Checkpoint (a Sprite's), Snapshot (OpenCode's undo history), Session branch, stash, backup

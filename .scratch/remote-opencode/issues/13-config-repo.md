@@ -1,0 +1,65 @@
+# Config repo for Customizations and Blueprints
+
+Type: grilling
+Status: resolved
+Blocked by: none
+Map: [../map.md](../map.md)
+
+## Question
+
+Graduated from [Brain and per-Project Sandboxes](08-brain-and-project-sandboxes.md), Q7. In the User's diagram, plugins and skills repositories on GitHub feed the Brain, and the Control plane owns Blueprints. Cloudflare stores nothing of record, so Blueprints live on GitHub too. Settle:
+
+1. **Layout:** one config repo holding global plugins, skills, agents and Blueprints, or separate repositories? Is `~/.config/opencode` on the Brain a checkout of it, or a copy that a bootstrap or sync step writes?
+2. **Self-modification:** when the agent writes or changes a global plugin or skill, does it push straight to the repo's `main`, or to a branch that the User merges? What does the Brain load in the meantime?
+3. **Where its Git commands run:** the shell-hook plugin sends every Shell command to the Sandbox, but the config directory lives on the Brain. Commands outside a mounted Project either run on the Brain (an exemption in the plugin) or go some other way. [Mounted Sandbox prototype](09-mounted-sandbox-prototype.md) records what the plugin does now. Which GitHub credential the Brain uses for this belongs to [Credentials and rebuild](04-credentials-and-rebuild.md).
+4. **Blueprints:** they live in this repo or next to it, and the Control plane reads them from GitHub. Their format is still fog on the map.
+
+Prior art: durable-runners 14 (Customization storage and loading) and 18 (Customization activation contract). Reuse what still fits and cite it. The answer also settles how Customizations come back in [Credentials and rebuild](04-credentials-and-rebuild.md)'s "if the Brain is destroyed" item.
+
+## Comments
+
+- 2026-10-12, from [Sandbox scope and lifecycle](11-sandbox-scope-and-lifecycle.md): a global plugin on the Brain owns the Sandbox lifecycle and runs the Blueprint when it creates or resets a Sandbox. The Brain, not the Control plane, therefore reads Blueprints, and item 4's "the Control plane reads them from GitHub" no longer holds. The Control plane still needs to know when a Sandbox was built from an older Blueprint, so it can offer a Reset.
+- Facts gathered 2026-10-12 (OpenCode V2 docs and source at `46172108`; the User's laptop; the POC Brain `opencode`):
+  - **The User already has two config repos on GitHub.** The laptop's `~/.config/opencode` is a checkout of `alessandrojcm/opencode-config`, and `~/.agents` is a checkout of `alessandrojcm/agents-config` (about 35 skills, including the wayfinder, grilling and research skills). The User's diagram ("plugins and skills repositories") matches them.
+    - `opencode-config` gitignores the machine-local parts: `opencode.json`, `tui.json`, `service*`, `cli.json`, `agent/` and the nested work repo `toast-marketplace/`. Its tracked plugins are laptop-specific (`herdr-*` and `nono-sandbox` no-op without herdr or nono) or tool helpers (`astgrep`, `search-tool-guard`, `session-retro`). The laptop is a work machine, and its `opencode.json` uses only the work `toast` provider.
+  - **The POC Brain** has a hand-made `~/.config/opencode` that isn't a Git checkout (`opencode.jsonc`, `service.json`, the Task plugin), and no `~/.agents`. `git` and `gh` are installed, and `gh` isn't logged in.
+  - **Discovery and reload:** global config, plugins and skills come from `~/.config/opencode` (`config.mdx`, `plugins.mdx`). `~/.agents/skills` and `~/.claude/skills` are documented global skill sources (`skills.mdx`). "Changes under watched config directories reload automatically" (`plugins.mdx` › Reload). The watcher covers the global config directory and ignores `.git` and `node_modules` (`packages/core/src/config/watch.ts`), so a `git pull` or checkout in it reloads like an edit. `OPENCODE_CONFIG_DIR` moves the directory (`packages/util/src/global.ts:79`) but is undocumented.
+  - **Git-hosted plugins:** `plugins` entries and `opencode plugin add` accept npm-compatible Git specs, including private repos through existing Git credentials and a subdirectory selector (`github:acme/plugins#main::path:packages/opencode-plugin`). Unpinned ones are checked for updates at startup but only change on `opencode plugin update`; full commit hashes stay pinned (`plugins.mdx` › Manage, Reload).
+  - **Skill catalogs:** `skills` also accepts HTTP catalogs (an `index.json` with a version per skill), as a read-only source (`skills.mdx` › Catalogs).
+  - **A failing plugin:** a plugin that fails to load is logged and marked `failed`, and the rest still load (`packages/core/src/plugin/supervisor.ts:63-82`). There is no setup deadline, and a hook that throws fails the tool call it wraps (the User's own `opencode-config` AGENTS.md notes the latter).
+  - **Prior art:** most of durable-runners 14 and 18 is about bundling plugins for a Durable Object and doesn't carry over. What still fits: two levels of Customization (global on the Brain, Project in the repo), live reload without a redeploy (the User rejected a rebuild-and-redeploy pipeline), a read-only Customization list in the PWA with load status and errors (OpenCode's `plugin.list` shows `active` or `failed`), and rollback to a last known-good revision.
+- Round 1 answer (User, 2026-10-12), replacing the recommendations on layout and checkout: **the User adds two GitHub repositories of their own.** One holds their skills and is cloned into `~/.agents`. The other holds their OpenCode config and is cloned into `~/.config/opencode`. Both are checkouts, not copies. Whether the Control plane UI or the agent adds them is open. Consequence: these are the User's repos (for this User, possibly the existing `agents-config` and `opencode-config`), so the Brain's own plugins (shell hook, Sandbox lifecycle, Task) can't rely on living in them.
+- Round 2 answers (User, 2026-10-12: "agreed", accepting every recommendation):
+  - **Q1, who adds the repos:** the Control plane. A settings screen has two optional fields, a skills repo and an OpenCode config repo, and asks the Brain over RPC to clone them; in shape A a script does it. The agent edits the clones but never attaches or swaps a repo.
+  - **Q2, the Brain's own plugins:** they ship with the product, and the Brain's setup installs them outside the User's repos, so any User's config works unchanged. How they load without touching the User's repo, through documented interfaces, is still to be checked.
+  - **Q3, self-modification:** a change is live on the Brain as soon as it's written, because the folders are clones. The agent then commits and pushes straight to `main`. Other machines get it only when they pull, and Git history is the undo. A PR wouldn't protect the Brain, which already runs the change.
+  - **Q4, where Git commands run:** the shell-hook plugin runs a command on the Brain when its working directory is inside `~/.agents` or `~/.config/opencode`, and refuses any other command outside a mounted Project. From those folders the agent can run anything on the Brain, which the exposure accepted in [Credentials and rebuild](04-credentials-and-rebuild.md) already covers.
+  - **Q5, Blueprints:** a `blueprints/` folder in the User's OpenCode config repo, read from the Brain's clone. The Control plane asks the Brain over RPC which Blueprints exist and which Sandboxes are out of date, and never reads GitHub for them.
+- Round 3 answers (User, 2026-10-12: "agreed w/ rest"; Q3 was questioned and re-asked):
+  - **Q1, pulling changes made elsewhere:** a Brain plugin pulls each Config repo when the Brain starts and when the Control plane asks ("Sync config"), rebasing any unpushed Brain commits. It never discards local changes; on a conflict it stops, the Control plane says so, and the User or the agent resolves it in a Session. No timer, because a pull reloads plugins and could swap one mid-turn.
+  - **Q2, recovery:** the Control plane's "Roll back config" runs on the Brain through the Sprites API, not through OpenCode. It saves uncommitted edits to a branch, moves each clone back to the last commit at which every plugin loaded cleanly (a Brain plugin records it), and restarts OpenCode. In shape A the same script runs from a laptop with `sprite exec`.
+  - **Q4, glossary:** **Config repo** and **Brain plugin** added to `CONTEXT.md`.
+  - **Q3, Project setup (re-asked):** the User asked why it would be committed, since it runs as part of the Sandbox's setup script. It does; the only question was where its text is kept between runs, since every Reset builds a fresh Sprite. Answer ("sure"): on the Brain's disk, in the Project's record owned by the lifecycle Brain plugin. The User enters it when creating the Project in the Control plane and edits it there; nothing is committed. Whether the Brain's disk is backed up is [Credentials and rebuild](04-credentials-and-rebuild.md)'s call, and covers these records too.
+
+## Answer
+
+Resolved 2026-10-12 in three rounds of grilling. The User replaced the round 1 layout options with their own design and accepted the rest; details are in the Comments above.
+
+1. **Layout:** the User brings their own **Config repos** (new in `CONTEXT.md`): a skills repo cloned into `~/.agents` and an OpenCode config repo cloned into `~/.config/opencode`, both optional. For this User they can be the existing `alessandrojcm/agents-config` and `alessandrojcm/opencode-config`. Both are Git checkouts, not copies, so an edit is live as soon as it's written (OpenCode's watcher ignores `.git`, so a pull reloads like an edit). The Control plane's settings screen attaches them by asking the Brain over RPC to clone; in shape A a script does it. The agent edits them but never attaches or swaps one.
+2. **Brain plugins** (new in `CONTEXT.md`): the shell hook, the Sandbox lifecycle and the Task plugin ship with the product and are installed outside the User's Config repos, so any User's config works unchanged. How they load that way through documented interfaces is [Loading Brain plugins outside the Config repos](15-brain-plugins-outside-config-repos.md).
+3. **Self-modification:** the change runs on the Brain immediately (vanilla behaviour). The agent then commits and pushes straight to `main`. Other machines get it only when they pull, and Git history is the undo. A PR wouldn't protect the Brain, which already runs the change.
+4. **Where its Git commands run:** the shell-hook Brain plugin runs a command on the Brain when its working directory is inside `~/.agents` or `~/.config/opencode`, and refuses any other command outside a mounted Project. From those folders the agent can run anything on the Brain, which the exposure accepted in [Credentials and rebuild](04-credentials-and-rebuild.md) already covers. The Brain needs a GitHub credential to clone, pull and push the Config repos.
+5. **Changes made elsewhere:** a Brain plugin pulls each Config repo when the Brain starts and when the Control plane asks ("Sync config"), rebasing unpushed Brain commits. It never discards local changes and stops on a conflict, which the Control plane reports and a Session resolves. No timer, since a pull can swap a plugin mid-turn.
+6. **Recovery:** the Control plane's "Roll back config" runs on the Brain through the Sprites API, bypassing OpenCode. It saves uncommitted edits to a branch, moves each clone back to the last commit at which every plugin loaded cleanly (a Brain plugin records it), and restarts OpenCode. In shape A the same script runs from a laptop with `sprite exec`.
+7. **Blueprints:** a `blueprints/` folder in the User's OpenCode config repo, read by the lifecycle Brain plugin from the Brain's clone. The Control plane asks the Brain over RPC which Blueprints exist and which Sandboxes are out of date; it never reads GitHub for them. Format and versioning stay in the map's Blueprint fog.
+8. **Project setup:** kept on the Brain's disk in the Project's record, owned by the lifecycle Brain plugin, entered and edited in the Control plane, never committed. It runs after the Blueprint in the same setup run, on every build and Reset.
+9. **If the Brain is destroyed:** Customizations come back by cloning the Config repos again. Project records, Project setups included, live on the Brain's disk and are lost with it unless [Credentials and rebuild](04-credentials-and-rebuild.md) chooses a backup.
+
+No ADR: each choice is cheap to reverse.
+
+Handed on:
+
+- [Credentials and rebuild](04-credentials-and-rebuild.md): the Brain's GitHub credential for the Config repos, the Control plane exec on the Brain for "Roll back config", and what a rebuild restores.
+- [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md): the Config repo settings, "Sync config", "Roll back config", conflict state, and Project setup in Project creation.
+- [Mounted Sandbox prototype](09-mounted-sandbox-prototype.md): the shell hook's rule for commands outside a mounted Project.
+- [Loading Brain plugins outside the Config repos](15-brain-plugins-outside-config-repos.md): new research ticket.
