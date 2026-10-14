@@ -96,6 +96,6 @@ That is **shape B**. **Shape A**, the proof of concept, is the Brain and one San
 ## Out of scope
 
 - Running OpenCode inside a Durable Object (researched in `.scratch/durable-runners/`).
-- Namespace Devboxes as the host: their maximum duration (4–24 h) stops a busy agent ([research/namespace-persistent-devbox.md](research/namespace-persistent-devbox.md)).
+- Namespace Devboxes as the host: their maximum duration (4–24 h) stops a busy agent. Namespace is deprecated; Sprites are the only host going forward.
 - Cloudflare Containers as the host: the disk is wiped every time it sleeps ([research/agent-host-options.md](research/agent-host-options.md)).
 - E2B, Daytona and a plain VM: considered in [Chart the native-OpenCode slice](issues/01-chart-native-opencode.md).

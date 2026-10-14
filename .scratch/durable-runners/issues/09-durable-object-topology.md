@@ -22,7 +22,7 @@ Which Durable Objects exist and what does each own? One Brain per User, per Proj
 - Grilling round 3 (user):
   - Q6: a Project's OpenCode directory is `/projects/<owner>/<repo>`, one Project per GitHub repo per User. In workerd, OpenCode derives the Project ID from this path, and the Devbox checkout uses the same path.
   - Q7: the edge Worker authenticates, then routes with `idFromName(<stable user id>)`. There's no registry DO. Where the id comes from is decided in [Auth and User isolation](10-auth-and-user-isolation.md).
-  - Q8: the Brain owns Devbox lifecycle state through the Namespace Workspace driver and multiplexes idle checks on one DO alarm. Whether to put a separate DO per Devbox for the transport is left to [Brain-to-Devbox transport](23-brain-to-devbox-transport.md).
+  - Q8: the Brain owns Devbox lifecycle state through the Namespace Workspace driver and multiplexes idle checks on one DO alarm. Whether to put a separate DO per Devbox for the transport is left to Brain-to-Devbox transport.
 - Grilling round 4 (user), Q5: the Brain is just OpenCode. It stores only what OpenCode stores, with no product tables for now. A Project is OpenCode's Project at `/projects/<owner>/<repo>`, and a Session's Devbox is OpenCode's Workspace binding. Any Project setting OpenCode doesn't already model, such as the Blueprint reference, has to be expressed through OpenCode config (global or Project) or Workspace driver options. [Blueprint definition and authorship](12-blueprint-definition.md) has to fit that.
 - Grilling round 5 (user):
   - Q9: Worker Loader IDs are always `<userId>:<hash of code + config>`, so a loaded Dynamic Worker and the bindings in its env are never shared across Users.
@@ -35,7 +35,7 @@ Which Durable Objects exist and what does each own? One Brain per User, per Proj
 
 - **Routing:** the edge Worker authenticates the User and routes with `idFromName(<stable user id>)`. There's no registry DO.
 - **Storage:** the Brain stores only what OpenCode stores, with no product tables. A Project is OpenCode's Project at `/projects/<owner>/<repo>` (in workerd, OpenCode derives the Project ID from this path, and the Devbox checks out at the same path). A Session's Devbox is the Namespace Workspace driver's binding. Any other Project setting, such as the Blueprint reference, must be expressed through OpenCode config or Workspace driver options.
-- **Devbox lifecycle:** the Brain owns it, with idle checks multiplexed on one DO alarm. Whether the transport gets a separate DO per Devbox is left to [Brain-to-Devbox transport](23-brain-to-devbox-transport.md).
+- **Devbox lifecycle:** the Brain owns it, with idle checks multiplexed on one DO alarm. Whether the transport gets a separate DO per Devbox is left to Brain-to-Devbox transport.
 - **Concurrency:** Sessions are not capped. The walking skeleton stress-tests until something breaks. Memory (128 MB per isolate) and single-thread CPU are the likely first limits, not the 6-connection cap, which only counts connections waiting for headers. Splitting into one Brain per Session is the fallback.
 - **Customizations:** two levels, as in vanilla. Global ones live in the Brain; Project ones live in the repo. They're chained through the config source from [Config discovery for Brain and Project Customizations](27-config-discovery-for-customizations.md).
 - **Plugins:** Worker Loader IDs are prefixed with the User. The plugin spike now tests the Brain itself as a Dynamic Worker first, with the bridge as fallback and Sandbox to explore.

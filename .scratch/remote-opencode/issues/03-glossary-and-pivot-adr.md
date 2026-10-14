@@ -56,5 +56,5 @@ Resolved 2026-10-12.
 - **ADRs:**
   - [0002 OpenCode runs unchanged on a Brain Sprite, and Cloudflare only fronts it](../../../docs/adr/0002-opencode-unchanged-on-brain-sprite.md) is accepted.
   - [0003 Each Project's Working copy lives on a Sandbox Sprite mounted over SSHFS](../../../docs/adr/0003-working-copy-on-mounted-sandbox.md) is `proposed`. [Mounted Sandbox prototype](09-mounted-sandbox-prototype.md) accepts it on a go or supersedes it on a no-go; a comment there says so.
-  - [0001](../../../docs/adr/0001-ssh-only-devbox-transport.md) is superseded by 0002. It stays in place, with a note pointing to the archived glossary.
+  - 0001 (SSH as the only Brain-to-Devbox transport) was superseded by 0002 and later deleted with the rest of the Namespace work.
 - **Prose:** glossary terms are capitalised in the map and in the open tickets. Resolved tickets keep their wording.
