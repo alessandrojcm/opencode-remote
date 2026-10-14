@@ -46,7 +46,8 @@ export function makeRoutedFileSystem(sides: Sides): FileSystem.FileSystem {
     access: (file, options) => side(file).access(file, options),
     copy: (from, to, options) => {
       const route = pair("copy", from, to)
-      return route.same ? route.same.copy(from, to, options) : crossCopy(route.from, route.to, from, to)
+      // A recursive copy (with overwrite/timestamp options) across the boundary isn't worth emulating here.
+      return route.same ? route.same.copy(from, to, options) : Effect.fail(crossed("copy", from, to))
     },
     copyFile: (from, to) => {
       const route = pair("copyFile", from, to)
