@@ -3,7 +3,7 @@
 Type: research
 Status: resolved
 Blocked by: none
-Research: branch `research/dynamic-worker-revision-cost` (commit `0a5f6c3`), findings at `.scratch/durable-runners/research/dynamic-worker-revision-cost.md` on that branch
+Research: branch `research/dynamic-worker-revision-cost` (commit `0a5f6c3`), findings at [research/dynamic-worker-revision-cost.md](../research/dynamic-worker-revision-cost.md)
 Map: [../map.md](../map.md)
 
 ## Question
