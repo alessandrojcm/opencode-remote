@@ -1,7 +1,7 @@
 # Explicit Sandbox API for Project plugins
 
 Type: prototype
-Status: open
+Status: resolved
 Blocked by: none
 Map: [../map.md](../map.md)
 Prototype: continue on branch `spike/path-routed-seams` (worktree `.worktrees/path-routed-seams`, code in `sprite/seams/`)
@@ -60,4 +60,62 @@ The User (2026-10-14) rejected patching those runtime APIs as a hack. They chose
 - The free model `opencode/mimo-v2.6-flash-free` makes a turn take 30–40 s. Judge seam cost from `/spike/stats`, not from wall time.
 - OpenCode 2.0.29 source for reading: clone tag `v2.0.29` sparsely (`packages/core/src`, `util/src`, `server/src`, `plugin/src`, `schema/src`, `cli/src`). The `opencode` project reference is at 2.0.26.
 
+## Answer
+
+**Yes.** A small explicit module is enough for Project plugins that we or the agent write. Don't specify the plugin host on the Sandbox now. It becomes worth specifying only if the User needs a third-party plugin that does I/O on its Project, unchanged.
+
+- **The module** is `@remote-opencode/sandbox`. `sandbox(ctx.location.directory)` returns `{ remote, host, directory, read, readText, write, list, stat, exec, run }`.
+  - `exec(argv | string, { cwd, env, stdin, signal })` returns web streams for stdout and stderr, `exited` (the exit code, or 128 + n when killed by a signal) and `kill`. `run` is `exec` with the output collected as text.
+  - Relative paths and the default cwd resolve against the directory. Errors carry node's errno `code`, and a missing command or cwd exits with 127, the same on both implementations.
+- **Routed implementation:** each path, and each exec's cwd, goes through the server's one Router:
+  - files go to the Sandbox's fs agent;
+  - processes go to ticket 19's ssh spawner;
+  - an unrouted path, even from a Sandbox handle, uses the local backend.
+- **Delivery** works as the ticket proposed, plus one internal:
+  - `Bun.plugin` + `build.module` provides the module, and a virtual module wins over an installed copy of the package.
+  - `prepareSource` *would* track it as a missing package. The server adds the name to the object `ensurePluginRuntime()` returns, which makes `provides()` true. That's one more internal to re-check on each upgrade.
+- **Portability:** the package's own copy is plain `node:fs` and `child_process` (`remote: false`). The same probe code runs under plain node and Bun.
+- **Guardrail:** before each activation, the server scans every absolute plugin target's local module graph for `node:fs`, `fs/promises`, `child_process`, `Bun.$`, `Bun.spawn`, `Bun.file`, `Bun.write`, and the same names imported from `"bun"`. It logs one warning per plugin and lists it at `GET /spike/plugin-warnings`. It warns rather than blocks, because Brain paths are legitimate. Global (Brain) plugins are scanned too, because they also see Project Locations.
+- **MCP:** a Project's stdio MCP server already runs on the Sandbox. It spawns through `Environment.spawner` with cwd set to the Location directory (`mcp/client.js`), so the routed spawner sends it there. Nothing new is needed. One thing to watch: a stdio MCP server in the *Brain's* global config also gets the Location directory as its cwd, so it runs on the Sandbox too.
+
 ## Comments
+- Session 1 (2026-10-14): **all four steps done.** Commits `a33aa4c`, `5ec486e` and `040f17f` on `spike/path-routed-seams` (`sprite/seams/`: `sandbox/`, `sandbox-api.ts`, `plugin-guard.ts`, `probes-23/`; see its README). OpenCode 2.0.29; Brain `opencode` (Bun 1.4.2); Sandbox `sbx-hono-2` at `552ea024`.
+  - **Step 1, unit tests:** 70 pass, both locally (Bun 1.3.11) and on the Brain.
+    - `sandbox-api.test.ts` runs one suite against both implementations, at the same seams as before: a local fs agent and a fake `ssh` on `PATH`. It covers read/write/list/stat, errno codes, argv and `sh -c`, cwd and env, stdin (string, stream, none), exit code 127, stdout streaming before exit, and abort. It also covers routing (a Brain path from a Sandbox handle stays local) and the package running under plain node.
+    - `sandbox-delivery.test.ts`: the virtual module wins over an installed copy, and `prepareSource` watches only the plugin file.
+    - `plugin-guard.test.ts`.
+  - **Step 2, on the Brain.** `sandbox-probe` loaded with `remote=true host=sbx-hono-2`. The model called its tool:
+
+    | Call | Result | Time |
+    |---|---|---|
+    | `readText("package.json")` | `hono` | 5–18 ms |
+    | `run(["git","rev-parse","HEAD"])` | `552ea024…` | 25–37 ms |
+    | `run(["node","-v"])` | `v24.18.0` (the Sandbox's) | 1.14–1.25 s: `/.sprite/bin/node` is a bash shim that takes 1.1 s on its own on the Sandbox |
+    | `run("hostname; pwd")` | `sbx-hono-2`, `/projects/honojs/hono` | 25–31 ms |
+    | `write("sandbox-probe.txt")`, `write(".opencode/sandbox-probe.out")` | on the Sandbox; the Brain had only the `.opencode/` mirror | 4–10 ms |
+    | `list(".opencode")` | includes `sandbox-probe.out` | 3–4 ms |
+
+    - **The write survives a mirror sync.** I touched `project-probe.ts` on the Sandbox, the plugin reloaded and the mirror ran. `sandbox-probe.out` then appeared in the Brain's mirror, copied *from* the Sandbox, and was still on the Sandbox.
+    - `/spike/stats` for the tool: 7 calls on the `plugin` seam, and no Brain fallbacks.
+    - It also works after the ssh master drops: after `ssh -O exit`, the next call reconnected and returned the same report.
+  - **The direct probe** (`direct-probe.ts`, which uses `node:fs/promises`, `Bun.spawn` and `Bun.$`):
+    - **What the guardrail logged:** `plugin …/direct-probe.ts uses direct file or process APIs, which run on the Brain, not on the Project's Sandbox (import "node:fs/promises" …; Bun.spawn …; Bun.$ …). Use sandbox(ctx.location.directory) from "@remote-opencode/sandbox" …`. `sandbox-probe` wasn't flagged.
+    - **What its tool returned:** `read` ENOENT; `git` exit 128, because the cwd exists on the Brain (the `.opencode/` mirror's parent) but isn't a repository; `hostname` `opencode`.
+  - **Step 3, MCP.** `where-mcp.mjs`, configured in the Project's `opencode.jsonc`, connected. Through codemode, its `where` tool reported `hostname: sbx-hono-2, cwd: /projects/honojs/hono`.
+    - **When the connection drops** (`ssh -O exit` on the Brain):
+      - the server on the Sandbox sees stdin EOF and exits cleanly within 0.3 s, so no orphan is left;
+      - OpenCode marks it `failed: "Connection closed: MCP server process exited with code 255"`;
+      - it **does not reconnect on its own**: 30 s later it was still `failed`, and the model reported the tool as gone.
+    - `POST /api/experimental/mcp/where/connect` brought it back in 1.2 s, including a new ssh master. A product server should reconnect failed stdio MCP servers whose cwd is routed when the Sandbox comes back, for example after a Sandbox wake or a Reset.
+  - **Step 4, verdict:** see the Answer. Gaps that remain:
+    - The guardrail's warnings reach only the server log and `/spike/plugin-warnings`. `/api/plugin` is OpenCode's route, and the agent never sees them. Since the agent writes plugins for itself, the product should also put the rule in the Brain's instructions or a skill, or show the warning to the agent.
+    - It's a static scan. A `require` built at runtime, `eval`, or a dependency inside `node_modules` that does I/O on the Project isn't flagged.
+    - Reads of the plugin's own `.opencode/` files with `node:fs` work, against the mirror, but are flagged anyway. Writes there are lost at the next sync.
+    - The module has no `remove`, `mkdir`, `rename` or `watch`. Add them when a plugin needs them; the fs agent already has every one.
+    - `Host.resolve` from `@opencode/plugin/host` threw under Bun 1.3.11 for a directory without a `tui` entry, because Bun's resolve error has no `code`, so the guard resolves entrypoints itself. Whether this breaks OpenCode's own directory plugins is unverified.
+    - Bun's `Readable.toWeb` returns an already-"used" stream when the child never started (ENOENT). The local backend therefore wraps node streams by hand.
+  - **Unblocking:** the Brain's restricted token `SPRITE_SPIKE_TOKEN` had stopped authenticating. The User minted a new one, which is now in fnox and on the Brain at `~/.config/sprite-spike/token`. The local `sprite` login had also expired, so I ran every `sprite` command with that token. **The new token lists and execs `opencode` too, so it doesn't look restricted to the `sbx-` prefix.**
+  - **Cleanup:**
+    - The server is stopped, the herdr pane is closed, the Brain's ssh master is closed, and `/projects/honojs/hono` is removed from the Brain.
+    - On `sbx-hono-2`, I removed `~/spike-seams-xdg`, `/tmp/oc-fs-agent-*`, `/tmp/oc-spawn`, `/tmp/where-mcp.log` and both probe outputs. It's clean at `552ea024`.
+    - The new fixtures stay on the Sandbox, excluded from git via `info/exclude`: `.opencode/plugins/sandbox-probe.ts`, `.opencode/plugins/direct-probe.ts`, `.opencode/mcp/where-mcp.mjs`, and `opencode.jsonc`. The `opencode.jsonc` starts the `where` MCP server in every later Session on this Project.
