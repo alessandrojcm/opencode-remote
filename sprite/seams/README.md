@@ -1,4 +1,4 @@
-# Path-routed host seams (ticket 22) — THROWAWAY SPIKE
+# Path-routed host seams (tickets 22 and 23) — THROWAWAY SPIKE
 
 An embedded OpenCode 2.0.29 server on the Brain whose host seams route by path.
 Every Location stays local (no `workspaceID`); anything under the Project's
@@ -16,6 +16,10 @@ path, and the snapshot store, goes to the Sandbox. See
 | `pty.ts` | Decorates `Pty.node`: a terminal on a routed cwd runs `ssh -tt <sandbox>` inside the same bun-pty |
 | `plugin-mirror.ts`, `plugins.ts` | Decorates `ConfigPluginSource.node`: before each plugin activation, `rsync -a --checksum --delete` the routed config dirs (`.opencode/`, with `node_modules`) and configured plugin dirs to the same path on the Brain, because the plugin loader reads raw disk |
 | `watcher.ts` | Replaces `Watcher.nativeNode`: watches on routed paths run as `fs.watch` in the fs agent, so plugins, config and `AGENTS.md` hot-reload from the Sandbox |
+| `sandbox/` | Ticket 23: the portable `@remote-opencode/sandbox` package. `sandbox(dir)` returns `{ remote, host, directory, read, readText, write, list, stat, exec, run }`; this copy is plain `node:fs` and `child_process` (`remote: false`), so a plugin written against it runs under stock OpenCode |
+| `sandbox-api.ts` | Ticket 23: the routed implementation of the same module (files through the fs agent, processes through the Sandbox spawner, unrouted paths through `sandbox/core.js`'s local backend), delivered to plugins as a Bun virtual module and marked in `ensurePluginRuntime()`'s table so `prepareSource` skips it |
+| `plugin-guard.ts` | Ticket 23: before each activation, scans every absolute plugin target's local module graph for `node:fs`, `child_process`, `Bun.$`/`spawn`/`file`/`write`, logs a warning and lists it at `GET /spike/plugin-warnings` |
+| `probes-23/` | Ticket 23's fixtures for `sbx-hono-2`: `sandbox-probe.ts` and `direct-probe.ts` go in `.opencode/plugins/`, `where-mcp.mjs` in `.opencode/mcp/`, `opencode.jsonc` at the Project root |
 | `stats.ts` | Remote-call counters by seam (`GET`/`DELETE /spike/stats`, `GET /spike/recent`) |
 | `server.ts`, `run.sh` | `createRoutes(options, urls, [replacements])` on `Bun.serve`, port 8092, XDG dirs in `~/spike-seams-xdg`. Calls `ensurePluginRuntime()` as the CLI does; without it no plugin that imports `effect` or `@opencode/plugin` loads |
 | `oc.py`, `oc.sh` | Ticket 20's client plus `shell`, `stats`, `recent`, `delete` with a body |
