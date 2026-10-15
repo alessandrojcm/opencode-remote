@@ -6,16 +6,16 @@ Label: wayfinder:map
 
 A daily-driver cloud agent for one User.
 
-- **Brain:** vanilla OpenCode runs unchanged as `opencode serve --service` on a long-lived Fly.io Sprite, which holds every Session and global Customization.
-- **Sandboxes:** each Project gets its own disposable Sandbox Sprite holding the Working copy and toolchain. The Brain mounts it over SSHFS at the same path, and a Brain plugin runs every Shell command inside it.
-- **Control plane:** a thin Cloudflare Worker with a phone-first Svelte PWA. It signs the User in, proxies to the Brain, sends Web Push, creates and clones Projects from GitHub, and asks the Brain to create, reset or destroy Sandboxes (a Brain plugin owns the Sandbox lifecycle; see [Sandbox scope and lifecycle](issues/11-sandbox-scope-and-lifecycle.md)). It also manages Secrets through the Brain, relays remote MCP login callbacks, and moves or rebuilds the Brain from its Brain backup ([Credentials and rebuild](issues/04-credentials-and-rebuild.md)).
+- **Brain:** a long-lived Fly.io Sprite that holds every Session and global Customization. It runs our own server, which embeds OpenCode V2 unforked, pinned to one release, and registered as a Sprite Service. The server routes OpenCode's processes, files, snapshots, git and terminals under each Project's path to that Project's Sandbox ([ADR 0004](../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md)). It also registers the Brain plugins itself, which hot-reload on a product release ([Where Brain plugins and Brain-wide settings load from](issues/16-brain-plugin-placement.md)).
+- **Sandboxes:** each Project gets its own disposable Sandbox Sprite holding its Working copies and toolchain, at the same path as on the Brain. Nothing is mounted. The Brain reaches it through an ssh master and an fs agent, and it keeps only a mirror of the Project's `.opencode/` so Project plugins can load. Project plugins reach the Sandbox through `@remote-opencode/sandbox` ([Explicit Sandbox API for Project plugins](issues/23-explicit-sandbox-api-for-plugins.md)).
+- **Control plane:** a thin Cloudflare Worker with a phone-first Svelte PWA. It signs the User in, proxies to the Brain, sends Web Push, creates and clones Projects from GitHub, and asks the Brain to create, reset or destroy Sandboxes, all through Brain plugin RPC at `/srv/brain`. The Sandbox lifecycle is the `brain.lifecycle` plugin ([Sandbox scope and lifecycle](issues/11-sandbox-scope-and-lifecycle.md)). The Control plane also manages Secrets through the Brain, relays remote MCP login callbacks, and moves or rebuilds the Brain from its Brain backup ([Credentials and rebuild](issues/04-credentials-and-rebuild.md)).
 
-Sprites sleep when idle and wake on request. Sessions keep running when the phone goes away. Customizations, including plugins the agent writes for itself, work as they do in vanilla OpenCode, from the User's own Config repos.
+Sprites sleep when idle and wake on request. Sessions keep running when the phone goes away. Customizations, including plugins the agent writes for itself, work as they do in vanilla OpenCode, from the User's own Config repos. The product's own repository is an ordinary Project, so the agent can change the Brain through a release.
 
-That is **shape B**. **Shape A**, the proof of concept, is the Brain and one Sandbox on Fly alone, reached through the Brain's private URL with OpenCode's stock web app and no Cloudflare:
+That is **shape B**. **Shape A**, the proof of concept, is the Brain and one Sandbox on Fly alone, reached through the Brain's private URL with no Cloudflare:
 
-- the Brain: [Fly-only proof of concept](issues/02-fly-only-poc.md);
-- the Sandbox: [Mounted Sandbox prototype](issues/09-mounted-sandbox-prototype.md).
+- the Brain on a Sprite: [Fly-only proof of concept](issues/02-fly-only-poc.md), measured with stock `opencode serve` and its web app;
+- the embedded server and its routed Sandbox: [Path-routed host seams](issues/22-path-routed-host-seams.md), which replaced the [Mounted Sandbox prototype](issues/09-mounted-sandbox-prototype.md) (a no-go). Our server doesn't serve the stock web app, which ships only inside the CLI binary. ADR 0004 makes delivering a web app the server's job, and ticket 22 lists untested ways to do it.
 
 ## Notes
 
