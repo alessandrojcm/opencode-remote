@@ -1,7 +1,7 @@
 # Previews and background jobs on a Sandbox
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 09
 Map: [../map.md](../map.md)
 

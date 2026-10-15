@@ -1,7 +1,7 @@
 # Probe GitHub Connectors for gh and large clones
 
 Type: task
-Status: open
+Status: parked
 Blocked by: none
 Map: [../map.md](../map.md)
 
@@ -39,3 +39,5 @@ What the results decide:
 - **If item 2 fails for both kinds of clone,** reopen how a large repository's first clone reaches a Sandbox. Two candidates: clone from outside the gateway with a short-lived credential, or copy a clone onto the Sandbox.
 
 ## Comments
+
+- 2026-10-15, **parked by the User as scope creep.** Nothing was run, and no PAT or Connector was created. Large clones are left until they cause a real problem.
