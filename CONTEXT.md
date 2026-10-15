@@ -55,7 +55,7 @@ One of the User's own GitHub repositories that the Brain keeps a clone of as the
 _Avoid_: Dotfiles, settings repo, Project (when meaning these)
 
 **Brain plugin**:
-A plugin that ships with this product and makes the Brain work, such as running Shell commands on the Sandbox, owning the Sandbox lifecycle, or keeping the Brain awake during a turn. Not a Customization: the User doesn't add, edit or version it, and it doesn't live in a Config repo.
+A plugin that ships with this product, inside the Brain's server, and makes the Brain work, such as owning the Sandbox lifecycle or keeping the Brain awake during a turn. Not a Customization: it is never edited on the Brain and doesn't live in a Config repo. It changes only through a product release, even when the User or the agent wrote the change. Product features that don't touch Sessions, tools or permissions belong to the server itself, not to a Brain plugin.
 _Avoid_: Built-in plugin (OpenCode's own), global plugin (when meaning these)
 
 **Secret**:

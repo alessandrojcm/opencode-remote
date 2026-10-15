@@ -1,7 +1,7 @@
 # Where Brain plugins and Brain-wide settings load from
 
 Type: grilling
-Status: open
+Status: resolved
 Blocked by: none
 Map: [../map.md](../map.md)
 
@@ -45,3 +45,23 @@ A short probe on the seams server (`spike/path-routed-seams`) should come before
     - backup coordination, if the backup falls back to a daily copy.
   - **Litestream** runs as a second Sprite Service beside `opencode serve`, not as a plugin.
   - **The bootstrap script** installs all of these on every new Brain, so placement A or B has to survive a fresh build as well as "Roll back config".
+
+## Answer
+
+Resolved 2026-10-15 by grilling with the User. **Option C: our server registers the Brain plugins itself** through `SdkPlugins.register`. Nothing goes in a Config repo or a root `/opencode.json`. Options A and B are dropped.
+
+1. **What's a Brain plugin and what's server code.** Anything that reacts to Sessions, tools or permissions is a Brain plugin: the Sandbox lifecycle, the Task hold, the MCP OAuth relay, Secrets RPC, and backup coordination if it's needed. These stay on the documented plugin API, so only the registration call is internal. The server's own code covers only what doesn't touch OpenCode: PWA assets, health checks, and the restart and update path.
+2. **Brain-wide settings.** A setting is enforced only if changing it would put files or processes on the Brain or break a Reset. Everything else is a product default at the lowest precedence, and the User's config can override it. **No setting qualifies today**, so nothing is enforced. When the first one turns up, enforcement means wrapping the config node.
+3. **`worktree.directory` isn't a setting.** The seams route OpenCode's data-dir `worktree/<id>/` per Project, alongside `snapshot/<projectID>/` (ADR 0004's last consequence). The stock layout stays, and the User can still set `worktree.directory`.
+4. **Guarding.** A Brain plugin is guarded if losing it breaks the app, Control plane features included: `brain.task`, `brain.lifecycle` (its RPC), `brain.oauth`, `brain.secrets`, and backup coordination if it exists. The seams server's existing `ConfigPluginSource` wrapper drops any `remove` operation (`-*`, `-<id>`, `-prefix.*`) that would match a guarded `brain.` ID. The agent-facing Reset tool is split out as `brain.reset-tool` and can be switched off. The escape hatch for debugging is a server flag, not config.
+5. **The Control plane's RPC Location is `/srv/brain`**, a directory on the Brain that holds nothing else. Every Control plane call goes there, and Project-scoped calls (Reset, destroy) take the Project as an argument. So a Project's config can never break a Control plane call; only the User's global config reaches that Location, and the guard covers it. The server boots `/srv/brain` at startup, so a `brain.task` instance always exists and sees every turn's events, even in a Project that switched everything off.
+6. **Brain plugins hot-reload.** They ship as separate files beside the server bundle, and the server's loader imports them (cache-busted) and calls `register`. A version check refuses plugins built for another server version. Each Brain plugin rebuilds its state when it starts: busy Sessions (so the Task is re-acquired before the old instance lets go) and pending OAuth logins. A server restart needs the same.
+7. **Self-modification is ordinary product development.** The product repository is a Project like any other, with its Working copy on a Sandbox. Changes reach the Brain only through a product release (CI/CD). A release hot-reloads the Brain plugins; a change to the server itself needs a restart. `CONTEXT.md`'s Brain plugin entry now says this.
+
+Deferred by the User: how CI delivers a release to the Brain (push through the Control plane to a `brain.deploy` RPC, or the Brain pulls), and recovering when a release breaks deploys. Both are in the map's "Not yet specified".
+
+UNVERIFIED (read in source at `46172108`, never run). They are tested in [Probe Brain plugin registration on the seams server](24-probe-brain-plugin-registration.md):
+- `register` reaches `/srv/brain`, `~/.config/opencode` and a cold Project Location;
+- a `remove` disables an embedder plugin, and the wrapper stops it;
+- RPC works at `/srv/brain` before any Project exists;
+- a mid-turn hot reload of `brain.task` keeps the Task held.
