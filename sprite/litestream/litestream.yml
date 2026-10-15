@@ -1,13 +1,17 @@
-# Litestream v0.5.17 config for the sleep probe. No SSE-C: Tigris ignores it.
+# Litestream v0.5.17 config for the hour-long cost probe and restores.
+# Plaintext to a private Tigris bucket (Tigris ignores SSE-C), 7-day retention.
 addr: "127.0.0.1:9090"
 logging:
   level: info
+snapshot:
+  interval: 24h
+  retention: 168h
 dbs:
   - path: /home/sprite/probe/db/opencode.db
     replica:
       type: s3
-      bucket: ls-probe-cuppari
-      path: sleep-probe
+      bucket: ${BUCKET}
+      path: brain
       endpoint: https://fly.storage.tigris.dev
       region: auto
       sync-interval: 1m
