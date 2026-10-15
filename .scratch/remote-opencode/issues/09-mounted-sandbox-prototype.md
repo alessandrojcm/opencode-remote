@@ -1,7 +1,7 @@
 # Mounted Sandbox prototype
 
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: none
 Map: [../map.md](../map.md)
 Prototype: branch `spike/sandbox-hybrid` (worktree `.worktrees/sandbox-hybrid`). The branch name predates the move away from the SDK host.
@@ -222,3 +222,17 @@ Outcome: go or no-go on the mount, and measured numbers. On a no-go, record what
   - **Coverage today:** `opencode serve`'s `ServerProcess.start()` calls `createRoutes(options, urls)` with no overrides, so it can't take a driver at all. Inside a Workspace Location, the driver gets the shell spawner and file overrides (commit `c50e39b7`). Core git still runs through the global `AppProcess` on the host, and so do snapshots, `vcs/*`, Project identity and worktrees. FileSystem resolve/read/list still read the host ([#44568](https://github.com/anomalyco/opencode/issues/44568), open).
   - **Parked alternative:** one OpenCode server per Sandbox, sharing a database and global config, with the Control plane routing per Project (the User's idea; see the map's fog). Revisit only if the spike fails.
   - This ticket stays `claimed` until the spike reports. Two step 7 leftovers are still open: the failed-build fallback (`sbx-hono` is kept for it), and reverting a snapshot-captured edit after a Reset.
+
+## Answer
+
+Resolved 2026-10-15. **No-go on the mount.** Setup, shell routing, native features, lifecycle and Reset all worked through documented interfaces. On `honojs/hono`, a typical turn on the mount was within noise of a local checkout. But **the mount isn't coherent.** For about 1–2 s after a Sandbox command changes a file, the Brain sees the old version, so a step snapshot can miss a shell-made edit and revert can't undo it. Only a mount with every cache off is coherent, and then `vcs/status` takes about 10 s. The User rejected the fixes: a no-cache mount, invalidating after each command, and a file sync. [Workspace driver spike](19-workspace-driver-spike.md) didn't replace the mount, and [Path-routed host seams](22-path-routed-host-seams.md) did. It is adopted as [ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), which supersedes [ADR 0003](../../../docs/adr/0003-working-copy-on-mounted-sandbox.md).
+
+Still useful under ADR 0004 (details in the session comments above):
+
+- **Lifecycle:** an open SSH tunnel (`sprite proxy`) keeps a Sandbox `running` indefinitely, even while the Brain is paused, and a background job alone doesn't. The routed seams' ssh master and fs agent work the same way, so they should be open only while a Project has an active Session. A Brain pause drops the session about 105 s in (`ClientAliveInterval 30`), and a running foreground command comes back as exit 255.
+- **Reset by build, then swap,** worked in 56 s. Project identity comes from the git remote, so a re-clone keeps it and old Sessions reattach. Ignored and excluded untracked files (`.env`, `.git/info/exclude`) are lost. A restricted Sprites token can't set labels when it creates a Sprite.
+- **Cold-Location race:** the first `/api/shell`, `/api/pty` or `/api/agent` in a Location runs before plugins activate. Warm the Location first. This is an input for [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md).
+- **Previews:** a dev server on `0.0.0.0` answers on the Sandbox's own URL with a `sbx-` bearer token, and it survives a warm pause.
+- **A Project can turn off Brain plugins** with `"plugins": ["-*"]` in its `.opencode/opencode.json`. Verified. This is an input for [Where Brain plugins and Brain-wide settings load from](16-brain-plugin-placement.md).
+
+Dropped with the mount: the failed-build fallback, and reverting a captured edit after a Reset. Under ADR 0004 the snapshot store lives on the Sandbox and dies with a Reset. The paused Sprite `sbx-hono` was kept for the fallback test and can be destroyed.

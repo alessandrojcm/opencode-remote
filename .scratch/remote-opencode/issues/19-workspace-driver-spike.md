@@ -1,7 +1,7 @@
 # Workspace driver spike
 
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: none
 Map: [../map.md](../map.md)
 Prototype: branch `spike/sprites-workspace-driver` (worktree `.worktrees/sprites-workspace-driver`)
@@ -74,3 +74,9 @@ Reuse what [durable-runners 41](../../durable-runners/issues/41-ssh-workspace-dr
     4. Register drivers from a plugin or config ([#45612](https://github.com/anomalyco/opencode/issues/45612)), so `opencode serve` can be kept.
   - **Worth reporting upstream:** the matrix above, as a comment on #45612 with links to #44568. It shows what a Sprites driver gets today on 2.0.29, and that git, snapshots and discovery are the blockers. I haven't posted it; it would go out under the User's account.
   - **Cleanup:** the spike server is stopped, the Brain's SSH master to `sbx-hono-2` is closed, and the probe files on `sbx-hono-2` are excluded from git. `~/spike-driver` and `~/spike-xdg` remain on the Brain.
+
+## Answer
+
+Resolved 2026-10-15. **A Sprites Workspace driver can't replace the mount on OpenCode 2.0.29.** A thin `createRoutes` server can host the driver, and everything the agent *does* runs coherently on the Sandbox: shell, files and search. But everything OpenCode *knows* about the Working copy still comes from the Brain's disk. That covers Project identity, git, snapshots, revert, `vcs/*`, `AGENTS.md`, `.opencode/` discovery, worktrees, and every directory-addressed route (`location`, `vcs`, `fs.*`, Pty). So snapshots and revert are lost entirely. Before a driver can do the job, upstream has to route core git and discovery through the environment, let directory-addressed routes reach a Workspace Location, and let a plugin or config register a driver ([#45612](https://github.com/anomalyco/opencode/issues/45612)). The map tracks upstream status under "If the mount fails".
+
+The User chose not to wait for upstream. The bridge became [Path-routed host seams](22-path-routed-host-seams.md), which is [ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md). It reused this spike's thin server and ssh spawner. The feature matrix hasn't been posted to #45612. It would go out under the User's account. Leftovers on the Brain: `~/spike-driver` and `~/spike-xdg`.
