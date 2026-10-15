@@ -1,9 +1,8 @@
 # Model providers through Sprites Connectors
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: none
-Parked: 2026-10-14, see Comments
 Map: [../map.md](../map.md)
 
 ## Question
@@ -23,3 +22,7 @@ Creating a Connector needs an org token or the dashboard. The spike's `sbx-` tok
 ## Comments
 - 2026-10-14: **the User's providers are OpenAI and OpenCode Go.** The User is creating the OpenAI Connector. OpenCode Go has no dedicated Connector, so try a Custom API Connector with OpenCode's base URL and the Go key in a header. Check first that Go authenticates with a plain API key rather than only an OpenCode account login.
 - 2026-10-14: **Moot for now.** This ticket was a condition for one OpenCode server per Sandbox, which the User parked after [Shared Session store](20-shared-session-store.md). The interim plan in the map runs one server on one Sprite, with the Working copies on it. Model keys and agent code share that box anyway, so routing providers through Connectors only matters again if the User wants that isolation on the single Sprite.
+
+## Answer
+
+**Closed without running, as moot (the User, 2026-10-15).** The ticket was a condition for one OpenCode server per Sandbox, which the User parked after [Shared Session store](20-shared-session-store.md). Under [ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), OpenCode runs only on the Brain, and agent-run code runs on the Sandboxes, so model keys in OpenCode's auth store don't share a box with that code. Model providers stay with OpenCode's own provider integration, as decided in [Credentials and rebuild](04-credentials-and-rebuild.md). Reopen this ticket if OpenCode ever runs on a Sandbox, or if model keys need to come off the Brain.
