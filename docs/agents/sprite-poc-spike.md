@@ -2,6 +2,7 @@
 
 Commands and gotchas for the [Fly-only proof of concept](../../.scratch/remote-opencode/issues/02-fly-only-poc.md). The Sprite spikes stack: `spike/sprite-poc` ⊂ `spike/sandbox-hybrid` ⊂ `spike/sprites-workspace-driver` ⊂ `spike/path-routed-seams`, so all their code lives in `.worktrees/path-routed-seams/sprite/` (the only Sprite worktree kept). `spike/shared-session-store` (ticket 20) is a separate branch with its own worktree.
 
+- **Every spike Sprite was destroyed on 2026-10-15** (`opencode`, `sbx-hono`, `sbx-hono-2`), at the User's request to stop charges. No Tigris buckets remain either. The bullets below that name those Sprites, or paths on them (`~/spike-seams`, `~/spike-driver`, `/projects/...`), describe setups that no longer exist. Rebuild from the spike branches before relying on them.
 - The Sprites CLI (`sprite`) is separate from `flyctl` and lives at `~/.local/bin/sprite`. A `flyctl` login is not enough: it needs a browser-based `sprite login`. The org slug is `alessandro-cuppari`, not `personal`.
 - `sprite org auth` creates a randomly named Sprite and attaches a console. Destroy the extra Sprite afterwards.
 - The POC Sprite is `opencode` at `https://opencode-xmsi.sprites.app`. Pass `-s opencode` to every command rather than running `sprite use`, which writes a `.sprite` file.
