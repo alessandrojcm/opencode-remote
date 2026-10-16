@@ -16,11 +16,19 @@
  * file and process API, and a guardrail warns about plugins that use node:fs,
  * child_process or Bun's spawn/file APIs directly (plugin-guard.ts).
  *
- * Env: SPIKE_PORT (8092), SPIKE_PASSWORD, SPIKE_SANDBOX (sbx-hono-2),
+ * Env: SPIKE_PORT (8092), SPIKE_PASSWORD, SPIKE_SANDBOX (sbx-hono-2), SPIKE_ROUTES (0 = route nothing),
  *      SPIKE_PROJECT (/projects/honojs/hono), XDG_* (must be spike dirs).
  * GET /spike/stats -> remote calls by seam since the last reset (DELETE resets);
  * GET /spike/recent?n= -> the last remote calls.
  * GET /spike/plugin-warnings -> plugins the guardrail flagged, with what for.
+ *
+ * Ticket 24: the server registers the Brain plugins (brain/plugins/*.ts) through
+ * `SdkPlugins.register`, boots the Brain's RPC Location (SPIKE_BRAIN_DIR, /srv/brain)
+ * at startup, and keeps the guarded `brain.*` IDs on against config removes
+ * (SPIKE_BRAIN_GUARD=0 turns the guard off).
+ * GET /spike/brain -> loaded Brain plugins and the guard state;
+ * POST /spike/brain/load {"file", "afterMs"?} -> import and register a Brain plugin file (hot reload);
+ * POST /spike/brain/guard {"on"} -> switch the guard (re-registers nothing; edit config to re-resolve).
  */
 import { Context, Effect, FileSystem, Layer, ManagedRuntime } from "effect"
 import { HttpEffect, HttpRouter } from "effect/http"
@@ -48,6 +56,10 @@ import { makeRouter } from "./route"
 import { makeSandboxBackend, makeSandboxModule, provideSandboxModule } from "./sandbox-api"
 import { makeRoutedSpawner, makeSandboxSpawner } from "./spawner"
 import { makeStats } from "./stats"
+import { SdkPlugins } from "@opencode/core/plugin/sdk"
+import { Session } from "@opencode/core/session"
+import { makeBrainLoader } from "./brain/loader"
+import { SERVER_VERSION, type BrainHost } from "./brain/host"
 
 // The CLI does this at startup (packages/cli/src/index.ts). Without it, any plugin that
 // imports the host's `effect` or `@opencode/plugin` fails to load in an embedded server.
@@ -61,13 +73,25 @@ if (!password) throw new Error("SPIKE_PASSWORD is required")
 const dataHome = Bun.env.XDG_DATA_HOME
 if (!dataHome?.includes("spike")) throw new Error("set XDG_DATA_HOME to a spike directory first")
 
+const BRAIN_DIR = Bun.env.SPIKE_BRAIN_DIR ?? "/srv/brain"
+const BRAIN_PLUGINS = ["task", "probe", "reset-tool"].map((name) => new URL(`./brain/plugins/${name}.ts`, import.meta.url).pathname)
+// Losing one of these breaks the app (ticket 16). brain.probe stands in for them here.
+const GUARDED = ["brain.task", "brain.lifecycle", "brain.oauth", "brain.secrets", "brain.probe"]
+let guardOn = Bun.env.SPIKE_BRAIN_GUARD !== "0"
+await Bun.$`mkdir -p ${BRAIN_DIR}`.quiet()
+
 const SSH = ["ssh", "-T", "-o", "BatchMode=yes"]
 const stats = makeStats()
 // The snapshot store is a git dir with the Working copy as --work-tree, so it lives where git runs.
-const router = makeRouter([
-  { prefix: PROJECT, sandbox: SANDBOX },
-  { prefix: `${Global.Path.data}/snapshot`, sandbox: SANDBOX },
-])
+// Ticket 24: SPIKE_ROUTES=0 routes nothing, for a Brain with no Sandbox.
+const router = makeRouter(
+  Bun.env.SPIKE_ROUTES === "0"
+    ? []
+    : [
+        { prefix: PROJECT, sandbox: SANDBOX },
+        { prefix: `${Global.Path.data}/snapshot`, sandbox: SANDBOX },
+      ],
+)
 console.log("[spike] routes", JSON.stringify(router.routes))
 
 // The Brain's own spawner and filesystem, exactly as stock OpenCode builds them.
@@ -127,7 +151,7 @@ const routes = createRoutes(
     // Not one of the three seams: a terminal on a routed cwd becomes `ssh -tt` (see pty.ts).
     routedPtyReplacement(router),
     // Project plugins: mirror `.opencode/` to the Brain before each activation (plugins.ts), and watch on the Sandbox.
-    routedPluginSourceReplacement({ router, mirror, guard }),
+    routedPluginSourceReplacement({ router, mirror, guard, brainGuarded: () => (guardOn ? GUARDED : []) }),
     Watcher.nativeNode.replace(routedWatcherLayer({ router, agent, stats })),
   ],
 ).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices))
@@ -136,10 +160,28 @@ const bootStarted = performance.now()
 const runtime = ManagedRuntime.make(routes)
 const context = (await runtime.runPromise(runtime.contextEffect as never)) as Context.Context<any>
 console.log(`[spike] booted in ${Math.round(performance.now() - bootStarted)} ms`, JSON.stringify(stats.snapshot()))
-runtime.runFork(Context.get(context, SessionRestart.Service).resumeSuspendedSessions)
 
 const handler = HttpEffect.toWebHandlerWith(context as never)(Context.get(context, HttpRouter.HttpRouter).asHttpEffect() as never)
-const authorized = (request: Request) => request.headers.get("authorization") === `Basic ${btoa(`opencode:${password}`)}`
+const authorization = `Basic ${btoa(`opencode:${password}`)}`
+const authorized = (request: Request) => request.headers.get("authorization") === authorization
+
+// Ticket 24: register the Brain plugins before anything boots a Location, then boot the Brain's RPC Location.
+const brainLog = (scope: string, message: string, extra?: unknown) =>
+  console.log(`[${scope}] ${new Date().toISOString()} ${message}${extra === undefined ? "" : ` ${JSON.stringify(extra)}`}`)
+const sdkPlugins = Context.get(context, SdkPlugins.Service)
+const sessions = Context.get(context, Session.Service)
+const host: BrainHost = {
+  serverVersion: SERVER_VERSION,
+  brainDir: BRAIN_DIR,
+  activeSessions: async () => [...(await runtime.runPromise(sessions.active))],
+  log: brainLog,
+}
+const brain = makeBrainLoader({ host, register: (plugin) => runtime.runPromise(sdkPlugins.register(plugin)) })
+for (const file of BRAIN_PLUGINS) await brain.load(file)
+const brainBoot = performance.now()
+const booted = await handler(new Request(`http://127.0.0.1:${PORT}/api/plugin`, { headers: { authorization, "x-opencode-directory": BRAIN_DIR } }))
+brainLog("spike", `booted ${BRAIN_DIR}`, { status: booted.status, ms: Math.round(performance.now() - brainBoot) })
+runtime.runFork(Context.get(context, SessionRestart.Service).resumeSuspendedSessions)
 
 Bun.serve({
   hostname: "127.0.0.1",
@@ -155,6 +197,18 @@ Bun.serve({
         return Response.json(snapshot)
       }
       if (url.pathname === "/spike/plugin-warnings") return Response.json(guard.snapshot())
+      if (url.pathname === "/spike/brain") return Response.json({ loaded: brain.loaded(), guard: guardOn ? GUARDED : [] })
+      if (url.pathname === "/spike/brain/load" && request.method === "POST") {
+        // afterMs: load later, so no client connection (or Sprite exec) is open when it happens.
+        const { file, afterMs } = (await request.json()) as { file: string; afterMs?: number }
+        if (!afterMs) return Response.json(await brain.load(file))
+        setTimeout(() => void brain.load(file), afterMs)
+        return Response.json({ scheduled: true, file, afterMs })
+      }
+      if (url.pathname === "/spike/brain/guard" && request.method === "POST") {
+        guardOn = Boolean(((await request.json()) as { on: boolean }).on)
+        return Response.json({ guard: guardOn ? GUARDED : [] })
+      }
       if (url.pathname === "/spike/recent") return Response.json(stats.recent.slice(-Number(url.searchParams.get("n") ?? 50)))
       return new Response("not found", { status: 404 })
     }

@@ -17,6 +17,7 @@ import type { Entry } from "@opencode/schema/config"
 import type { PluginGuard } from "./plugin-guard"
 import type { PluginMirror } from "./plugin-mirror"
 import type { Router } from "./route"
+import { guardOperations } from "./brain/guard"
 
 /** The directories a plugin activation needs on the Brain, mirroring ConfigPluginSource's own scan rules. */
 export function pluginRoots(entries: readonly Entry[], locationDirectory: string, router: Router): string[] {
@@ -48,7 +49,13 @@ export function pluginRoots(entries: readonly Entry[], locationDirectory: string
   return [...roots].filter((root) => ![...roots].some((other) => other !== root && root.startsWith(other + "/")))
 }
 
-export function routedPluginSourceReplacement(options: { router: Router; mirror: PluginMirror; guard?: PluginGuard }) {
+export function routedPluginSourceReplacement(options: {
+  router: Router
+  mirror: PluginMirror
+  guard?: PluginGuard
+  /** Ticket 24: Brain plugin IDs that config `remove`s can't switch off (empty = guard off). */
+  brainGuarded?: () => readonly string[]
+}) {
   return ConfigPluginSource.node.replace(
     ConfigPluginSource.node.mapLayer(
       (layer) =>
@@ -83,7 +90,12 @@ export function routedPluginSourceReplacement(options: { router: Router; mirror:
               })
             return ConfigPluginSource.Service.of({
               ...source,
-              operations: () => mirror().pipe(Effect.andThen(source.operations()), Effect.tap(guard)),
+              operations: () =>
+                mirror().pipe(
+                  Effect.andThen(source.operations()),
+                  Effect.tap(guard),
+                  Effect.map((operations) => guardOperations(operations, options.brainGuarded?.() ?? [])),
+                ),
             })
           }),
         ).pipe(Layer.provide(layer)) as never,
