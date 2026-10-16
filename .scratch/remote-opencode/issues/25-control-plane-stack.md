@@ -16,3 +16,4 @@ Graduated from [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-cont
 - **Testing and deploy:** how the PWA and Worker are built, tested and released, and how that relates to Brain releases.
 
 ## Comments
+- 2026-10-16, from [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md#answer): fixed inputs. Cloudflare Access guards `/api/*` and `/auth/login` on a subdomain of the User's zone, with the shell, manifest, icons and MCP callback public. The Worker verifies `Cf-Access-Jwt-Assertion`, and `workers.dev` is off. Requests carry `X-Requested-With` to get a 401 on expiry, so the event stream must be read over `fetch`, not `EventSource`. The PWA makes its own Sign-in id. The screens and the Session views rebuilt on `@opencode/client` are settled in ticket 06.

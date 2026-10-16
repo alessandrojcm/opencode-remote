@@ -17,3 +17,4 @@ In shape B of the [map](../map.md), an OpenCode plugin on the Sprite, alongside 
 ## Comments
 
 - Re-scoped 2026-10-12 by [Brain and per-Project Sandboxes](08-brain-and-project-sandboxes.md): "the Sprite" here means the Brain, where OpenCode and its plugins run. Nothing else changes.
+- 2026-10-16, from [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md#answer): sign-in is Cloudflare Access, which has no per-device id, so the PWA makes a random Sign-in id and sends it with presence and its push subscription. Where presence and subscriptions live (the Brain or the Worker) is [Control plane stack](25-control-plane-stack.md). The service worker, manifest and icons sit outside Access, but `/api/*` doesn't, so registering a subscription needs a live Access session. A tapped notification that opens the PWA after the Access session expired lands on "Signed out. Sign in".

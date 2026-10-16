@@ -28,3 +28,4 @@ Inputs: [Mounted Sandbox prototype](09-mounted-sandbox-prototype.md) records how
   - **An open preview keeps the Sandbox awake** (an open socket counts as activity). Cloudflare cuts an idle preview socket after ~125 s, and Vite then reloads the page.
   - **A stopped Service stays stopped:** a request then gets a 502 and leaves the Service `failed`. So registering dev servers as Services only helps if nothing ever stops them.
   - The Worker needs a second restricted `sbx-` token for previews.
+- 2026-10-16, from [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md#answer): the Control plane lives on a subdomain of the User's existing Cloudflare zone, behind Cloudflare Access with GitHub. Per-Project preview hosts under that zone are possible, and Access can protect them (User-only previews) or bypass them (shared links). That bears on item 1.

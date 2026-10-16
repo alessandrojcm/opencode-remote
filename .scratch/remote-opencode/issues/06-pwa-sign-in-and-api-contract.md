@@ -1,7 +1,7 @@
 # PWA scope, sign-in and API contract
 
 Type: grilling
-Status: claimed
+Status: resolved
 Blocked by: 02, 11
 Map: [../map.md](../map.md)
 
@@ -26,6 +26,35 @@ Re-scope the durable-runners decisions for shape B of the [map](../map.md): a Br
 
   Keep all of it? The Worker now also calls the Sprites API and GitHub.
 - **Gaps:** which gaps in the stock web app, recorded by [Fly-only proof of concept](02-fly-only-poc.md), the PWA must close first.
+
+## Answer
+
+Resolved 2026-10-16 by grilling (one session, two rounds). **A phone-first SvelteKit PWA rebuilt on `@opencode/client`, behind Cloudflare Access with GitHub as the identity provider, on a subdomain of the User's existing Cloudflare zone.** The rest of the stack moves to [Control plane stack](25-control-plane-stack.md).
+
+1. **Sign-in: Cloudflare Access**, replacing durable-runners 10's GitHub OAuth at the Worker. One User fits the free plan, it covers the User's other hostnames in the account too, and it's lighter than an auth library such as Better Auth. Passkeys verified by the Worker were the alternative, the most robust on iOS but more code.
+   - **Identity provider:** GitHub, with the allowlist set to the User's GitHub account; one-time PIN by email as the backup.
+   - **Session length:** one month for the app and the global session.
+   - **What Access protects:** `/api/*` and a `/auth/login` page. The static app shell, the manifest, the icons and the MCP login callback stay public, so adding the app to the Home Screen works and the shell holds no data. The Worker checks the MCP callback's `state` itself.
+   - **Behind Access:** the Worker verifies `Cf-Access-Jwt-Assertion` (team keys and app audience) on every protected request, and the `workers.dev` route is turned off so Access can't be bypassed.
+   - **Expiry:** the PWA sends `X-Requested-With`, so an expired session gets a 401, not a redirect. It then shows "Signed out. Sign in", which navigates to `/auth/login`. The event stream reads over `fetch`, not `EventSource`, because `EventSource` can't see the status. Sign-out is `/cdn-cgi/access/logout`.
+   - **Sign-in id:** Access has no per-device id, so the PWA creates a random one per Sign-in for push and presence. Where it's kept is for tickets 25 and 07.
+   - **iOS facts behind this** (research, unverified on a device): an installed web app keeps its cookies apart from Safari's, so a login that finishes in Safari leaves the app signed out; Apple usually keeps OAuth redirects inside the app, by guessing; a server-set `HttpOnly` cookie isn't subject to the 7-day cap; WebKit bugs report cookies being reset at random in iOS 17–18 web apps. Check Access on the User's phone when building.
+2. **Domain:** a subdomain of the User's existing zone in the Cloudflare account. The name is chosen when building. Per-Project preview hosts under it are ticket 12's call.
+3. **Session views: rebuilt in Svelte** on `@opencode/client`. The stock app is Solid, and `@opencode/app` and `@opencode/session-ui` aren't published.
+4. **Screens:**
+   1. Sign in.
+   2. Onboarding checklist: model provider, Config repos, the Brain's Sprites token, notifications.
+   3. Projects: each with a Sandbox chip (ready / resetting / out of date).
+   4. New Project: repo picker from Brain RPC, Blueprint, Project setup.
+   5. Project: Sessions with running / waiting / idle badges; Reset (lists busy Sessions, offers to interrupt them); Remove (push or discard, optionally delete Sessions); edit Project setup; Preview link.
+   6. Session: transcript, composer, interrupt, permissions and questions, model and agent pickers, Changes, Files, Revert to here, `@file`, terminal.
+   7. Settings: Config repos (Sync, Roll back, conflicts, the Customization list with load errors); Secrets (names only); Blueprints; model providers (device flow and API keys); MCP logins with warnings; Sprites token status; Brain (Move, Rebuild, orphaned Sandboxes); notifications.
+5. **Blueprint settings: read-only** (name, Projects using it, Secrets it needs, current version) with "Edit in a Session". No editor in the PWA.
+6. **Native capabilities:** the terminal is OpenCode's Pty; files and diffs come from `fs.*`, `vcs.*` and `session.diff`. All of them are routed to the Sandbox. No Sprites TTY exec or `/fs/*`, and no Brain terminal.
+7. **Waking:** no waking screen. A "Waking Brain…" bar appears when a request takes longer than about 1 s. Sandbox state comes from `brain.lifecycle` RPC, and a Sandbox's first Pty or shell call shows a delayed spinner.
+8. **Deferred:**
+   - **Sessions outside a Project** (on a Config repo, or loose chats): the User has another idea. Until it's settled, "Edit in a Session" for Blueprints and Customizations has no target. Recorded in the map's open items.
+   - **The stack** beyond "SvelteKit": [Control plane stack](25-control-plane-stack.md).
 
 ## Comments
 
