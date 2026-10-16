@@ -1,7 +1,7 @@
 # Fly-only proof of concept
 
 Type: prototype
-Status: claimed
+Status: resolved
 Blocked by: none
 Map: [../map.md](../map.md)
 Prototype: branch `spike/sprite-poc` (scripts and the Task plugin; the Sprite itself is the artifact)
@@ -58,3 +58,22 @@ Outcome: go or no-go on Sprites, a reusable Task plugin, and measured inputs for
 - Re-scoped 2026-10-12 by [Brain and per-Project Sandboxes](08-brain-and-project-sandboxes.md). The Sprite `opencode` is also the Brain in [Mounted Sandbox prototype](09-mounted-sandbox-prototype.md), so this ticket's remaining measurements are paused while ticket 09 runs. The background-job check moved to ticket 09. The Docker finding above now describes what a Sandbox can run.
 - 2026-10-13, the User on steps 3 and 5: the stock web app works on the phone, but it can't be the daily driver. It has none of the Control plane features, and the User also wants Blueprint settings, Secret settings and a terminal emulator. That answers step 5: the gaps are the Control plane itself, collected in [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md). Step 3's home-screen login check no longer matters, because the installed app will be the PWA behind the Control plane's sign-in, not the stock app behind the private URL. This doesn't change the go or no-go on Sprites as the Brain's host. The URL measurements (wake times, the SSE stream) still apply, because the Control plane proxies to that URL.
 - 2026-10-15: **the POC Brain Sprite `opencode` was destroyed at the User's request**, together with the Sandboxes `sbx-hono` and `sbx-hono-2`, to stop charges. Its Sessions, config and logins are gone. Remaining checks need a fresh Sprite built from `spike/sprite-poc`.
+
+## Answer
+
+Resolved 2026-10-16 with what's already known. The User chose not to run the remaining checks on stock `opencode serve`, because the Brain no longer runs it.
+
+**Go on Sprites as the Brain's host.** The Brain is now our own server embedding OpenCode ([ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md)), not stock `opencode serve` with the stock web app, so this ticket's shape A no longer exists as written. Its checks were answered here or elsewhere:
+
+- **Setup and Service:** done here, in session 1. A Sprite Service with a pinned OpenCode release (and, for the stock server, `serve --service` so interrupted turns resume).
+- **Task plugin:** done here and carried over. The Task is held from `session.execution.started` to its end event, and a held Task keeps the Sprite `running`. Without it the Sprite pauses mid-turn. Its successor `brain.task` was tested on the seams server in [ticket 24](24-probe-brain-plugin-registration.md#answer): a single instance at `/srv/brain`, which rebuilds its state from the server's busy Sessions and survives a hot reload mid-turn and a server crash mid-turn.
+- **Crash while holding the Task:** [ticket 24](24-probe-brain-plugin-registration.md#answer). The Task outlives the process until it expires, the Service restarts, and the turn resumes.
+- **Self-modification:** replaced by [ticket 16](16-brain-plugin-placement.md#answer). Customizations in the User's Config repos load as in vanilla OpenCode, and changes to the product reach the Brain only through a release.
+- **Phone access and gaps (steps 3 and 5):** the stock web app isn't the daily driver (the User, 2026-10-13). The gaps are the Control plane, in [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-contract.md).
+- **Moved to [Worker-to-Sprite proxy](05-worker-to-sprite-proxy.md):**
+  - wake latency through the URL, warm and cold;
+  - the SSE stream through the URL and across a pause.
+
+  A cold pause can't be forced (the Sprites docs: "you don't choose"), so a cold wake is measured when one happens.
+- **Moved to the map's "Cost controls":** CPU and memory while awake-idle and during a turn, and the bill after a few days of real use.
+- **Docker:** works on a Sprite (a Sandbox concern now). It has to be started by hand or as a Service, because there's no systemd.
