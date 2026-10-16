@@ -1,0 +1,3 @@
+/t/demo/ open 267 ms, protocol vite-hmr
+/t/demo/ msg 267 {"type":"connected"}
+/t/demo/ close 1000 tunnel closed after 125271 ms

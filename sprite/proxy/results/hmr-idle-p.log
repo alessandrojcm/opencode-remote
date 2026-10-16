@@ -1,0 +1,3 @@
+/p/demo/ open 365 ms, protocol vite-hmr
+/p/demo/ msg 365 {"type":"connected"}
+/p/demo/ close 1006 Connection ended after 125370 ms

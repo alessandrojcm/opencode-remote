@@ -1,0 +1,5 @@
+{"before":"warm","http":200,"headersMs":239,"connectedMs":240,"upstream":190,"resolve":0}
+{"before":"warm","http":200,"headersMs":371,"connectedMs":372,"upstream":219,"resolve":106}
+{"before":"warm","http":200,"headersMs":398,"connectedMs":399,"upstream":227,"resolve":111}
+{"before":"warm","http":200,"headersMs":243,"connectedMs":244,"upstream":184,"resolve":0}
+{"before":"warm","http":200,"headersMs":195,"connectedMs":195,"upstream":169,"resolve":0}
