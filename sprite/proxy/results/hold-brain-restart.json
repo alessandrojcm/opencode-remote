@@ -1,0 +1,78 @@
+{
+ "path": "/api/oc/api/event",
+ "sprite": "sbx-brain-05",
+ "seconds": 50,
+ "log": [
+  {
+   "t": 1,
+   "open": 200,
+   "ms": 986
+  },
+  {
+   "t": 1,
+   "event": "data: {\"id\":\"evt_144e7428f001xbYNZzTTww3C1J\",\"type\":\"server.connected\",\"data\":{}}"
+  },
+  {
+   "t": 1,
+   "heartbeat": true
+  },
+  {
+   "t": 2.1,
+   "sprite": "unknown"
+  },
+  {
+   "t": 5.6,
+   "sprite": "running warming_at=null"
+  },
+  {
+   "t": 12.6,
+   "end": "stream ended"
+  },
+  {
+   "t": 15.3,
+   "open": 502,
+   "ms": 1762
+  },
+  {
+   "t": 15.3,
+   "event": "<!DOCTYPE html>\n<!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]-->\n<!--[if I"
+  },
+  {
+   "t": 15.3,
+   "event": "<title>me-a07.workers.dev | 502: Bad gateway</title>\n<meta charset=\"UTF-8\" />\n<meta http-equiv=\"Cont"
+  },
+  {
+   "t": 15.3,
+   "event": "        <div class=\"w-240 lg:w-full mx-auto mb-8 lg:px-8\">\n            <div class=\"clearfix\">\n      "
+  },
+  {
+   "t": 15.3,
+   "event": "        <div class=\"cf-error-footer cf-wrapper w-240 lg:w-full py-10 sm:py-4 sm:px-8 mx-auto text-ce"
+  },
+  {
+   "t": 15.3,
+   "end": "stream ended"
+  },
+  {
+   "t": 16.5,
+   "open": 200,
+   "ms": 152
+  },
+  {
+   "t": 16.5,
+   "event": "data: {\"id\":\"evt_144e77f20001twGZ0gEfBOy2Bm\",\"type\":\"server.connected\",\"data\":{}}"
+  },
+  {
+   "t": 16.5,
+   "heartbeat": true
+  },
+  {
+   "t": 31.5,
+   "heartbeat": true
+  },
+  {
+   "t": 46.5,
+   "heartbeat": true
+  }
+ ]
+}

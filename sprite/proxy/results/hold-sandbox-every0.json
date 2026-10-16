@@ -1,0 +1,33 @@
+{
+ "path": "/p/demo/__sse?every=0",
+ "sprite": "sbx-05-app",
+ "seconds": 150,
+ "log": [
+  {
+   "t": 0.2,
+   "sprite": "running warming_at=null"
+  },
+  {
+   "t": 0.4,
+   "open": 200,
+   "ms": 383
+  },
+  {
+   "t": 0.4,
+   "event": "data: {\"n\":0,\"at\":1792156965025}"
+  },
+  {
+   "t": 125.4,
+   "end": "stream ended"
+  },
+  {
+   "t": 126.6,
+   "open": 200,
+   "ms": 209
+  },
+  {
+   "t": 126.6,
+   "event": "data: {\"n\":0,\"at\":1792157091240}"
+  }
+ ]
+}

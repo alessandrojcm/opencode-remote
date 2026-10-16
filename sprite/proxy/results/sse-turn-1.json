@@ -1,0 +1,31 @@
+{
+ "firstEvent": {
+  "direct": 1643,
+  "worker": 1126
+ },
+ "headers": {
+  "direct": 1642,
+  "worker": 1124
+ },
+ "turn": {
+  "direct": {
+   "events": 75,
+   "firstAt": 2843,
+   "lastAt": 15138
+  },
+  "worker": {
+   "events": 75,
+   "firstAt": 2846,
+   "lastAt": 15140
+  },
+  "paired": 75,
+  "missingOnWorker": 1
+ },
+ "workerMinusDirectMs": {
+  "min": 2,
+  "p50": 4,
+  "p90": 5,
+  "p99": 6,
+  "max": 6
+ }
+}

@@ -1,0 +1,119 @@
+{
+ "firstEvent": {
+  "direct": 192,
+  "worker": 456
+ },
+ "headers": {
+  "direct": 190,
+  "worker": 456
+ },
+ "turn": {
+  "direct": {
+   "events": 33,
+   "firstAt": 1073,
+   "lastAt": 8954,
+   "types": {
+    "session.inbox.enqueued": 1,
+    "session.execution.started": 1,
+    "session.instructions.updated": 1,
+    "session.inbox.delivered": 1,
+    "session.step.started": 1,
+    "session.reasoning.started": 1,
+    "session.reasoning.delta": 6,
+    "session.text.started": 1,
+    "session.text.delta": 14,
+    "session.reasoning.ended": 1,
+    "session.text.ended": 1,
+    "session.step.streamed": 1,
+    "session.step.ended": 1,
+    "session.usage.updated": 1,
+    "session.execution.succeeded": 1
+   }
+  },
+  "worker": {
+   "events": 33,
+   "firstAt": 1076,
+   "lastAt": 8957,
+   "types": {
+    "session.inbox.enqueued": 1,
+    "session.execution.started": 1,
+    "session.instructions.updated": 1,
+    "session.inbox.delivered": 1,
+    "session.step.started": 1,
+    "session.reasoning.started": 1,
+    "session.reasoning.delta": 6,
+    "session.text.started": 1,
+    "session.text.delta": 14,
+    "session.reasoning.ended": 1,
+    "session.text.ended": 1,
+    "session.step.streamed": 1,
+    "session.step.ended": 1,
+    "session.usage.updated": 1,
+    "session.execution.succeeded": 1
+   }
+  },
+  "paired": 33,
+  "missingOnWorker": 0
+ },
+ "workerMinusDirectMs": {
+  "min": 2,
+  "p50": 4,
+  "p90": 5,
+  "p99": 5,
+  "max": 5
+ },
+ "quiet": {
+  "seconds": 300,
+  "direct": {
+   "heartbeats": 20,
+   "gaps": [
+    15001,
+    15002,
+    15002,
+    15001,
+    15002,
+    15002,
+    15001,
+    15001,
+    15002,
+    15002,
+    15001,
+    15000,
+    15007,
+    15000,
+    15001,
+    15001,
+    15001,
+    15001,
+    15003
+   ],
+   "ends": []
+  },
+  "worker": {
+   "heartbeats": 20,
+   "gaps": [
+    15001,
+    15001,
+    15000,
+    15001,
+    15001,
+    15000,
+    15001,
+    15000,
+    15001,
+    15001,
+    15001,
+    15001,
+    15000,
+    15000,
+    15002,
+    15000,
+    15000,
+    15001,
+    15001
+   ],
+   "ends": []
+  },
+  "brainAtEnd": "running running_at=2026-10-16T13:15:45Z warming_at=null"
+ }
+}

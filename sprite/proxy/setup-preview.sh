@@ -22,6 +22,17 @@ export default defineConfig({
     name: "echo",
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
+        // <base>__sse?every=N: one event at once, then one every N s (0 = never), held open.
+        if (req.url.includes("__sse")) {
+          const every = Number(new URL(req.url, "http://x").searchParams.get("every") ?? 0)
+          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" })
+          let n = 0
+          const send = () => res.write(`data: ${JSON.stringify({ n: n++, at: Date.now() })}\n\n`)
+          send()
+          const timer = every > 0 ? setInterval(send, every * 1000) : null
+          req.on("close", () => timer && clearInterval(timer))
+          return
+        }
         if (!req.url.includes("__echo")) return next()
         res.setHeader("content-type", "application/json")
         res.end(JSON.stringify({ url: req.url, method: req.method, headers: req.headers, port: server.config.server.port }))
