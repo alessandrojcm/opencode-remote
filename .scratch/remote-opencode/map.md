@@ -40,7 +40,7 @@ That is **shape B**. **Shape A**, the proof of concept, is the Brain and one San
 - **Glossary:** `CONTEXT.md` defines Brain, Sandbox, Working copy, Control plane, Sprite, Config repo, Brain plugin, Reset, WIP branch and the rest. Capitalise these terms in prose. The Durable Object glossary, where Brain meant the Durable Object, is archived at `.scratch/durable-runners/CONTEXT.md`.
 - **ADRs:** [ADR 0004](../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md) (OpenCode embedded on the Brain, with host seams routed to each Sandbox by path) is accepted. [ADR 0002](../../docs/adr/0002-opencode-unchanged-on-brain-sprite.md) (one Brain Sprite, Cloudflare only fronts it) is accepted, except its "documented interfaces only" clause, which ADR 0004 supersedes. [ADR 0003](../../docs/adr/0003-working-copy-on-mounted-sandbox.md) (the SSHFS mount) is superseded by ADR 0004.
 - **Prior art:** `.scratch/durable-runners/` is the research record of OpenCode inside a Durable Object. Reuse its decisions where they still fit and cite the ticket, especially:
-  - 10 (sign-in), 14 and 18 (Customizations), 15 (PWA scope), 19 (API contract), 22 (OAuth broker), 29 (Git proxy) and 30 (static SvelteKit beside a gateway Worker);
+  - 14 and 18 (Customizations), 15 (PWA scope), 19 (API contract), 22 (OAuth broker), 29 (Git proxy) and 30 (static SvelteKit beside a gateway Worker). 10 (GitHub sign-in at the Worker) was replaced by Cloudflare Access in ticket 06;
   - 41 (SSH Workspace driver), for the fallback in the fog.
 - **Corrections to durable-runners findings**, detailed in [Brain and per-Project Sandboxes](issues/08-brain-and-project-sandboxes.md):
   - OpenCode V2 has no LSP runtime yet.
