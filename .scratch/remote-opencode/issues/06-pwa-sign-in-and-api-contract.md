@@ -1,7 +1,7 @@
 # PWA scope, sign-in and API contract
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: 02, 11
 Map: [../map.md](../map.md)
 
