@@ -1,0 +1,23 @@
+// THROWAWAY SPIKE (ticket 05). Deployed to the User's account as `spike-05-proxy`; delete it afterwards
+// (`npx wrangler delete --name spike-05-proxy`).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "spike-05-proxy",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-10-16",
+  "workers_dev": true,
+  "preview_urls": false,
+  // The test page is public (it holds nothing); every route that reaches a Sprite runs the Worker first.
+  "assets": { "directory": "public", "run_worker_first": ["/api/*", "/p/*", "/t/*", "/spike/*", "/login"] },
+  "vars": {
+    // The Brain's Sprite name. The destination finds it by an `active` label instead (ticket 04).
+    "BRAIN_SPRITE": "sbx-brain-05",
+    // Project -> its current Sandbox, and the second dev server's port for the TCP proxy route.
+    // The destination asks the Brain (brain.lifecycle), because a Reset renames the Sandbox (ticket 11).
+    "PREVIEWS": { "demo": { "sprite": "sbx-05-app", "tcpPort": 5174 } },
+  },
+  // Set with `wrangler deploy --secrets-file`: SPRITE_TOKEN (the sbx- restricted token),
+  // OPENCODE_PASSWORD (the Brain's server password), SPIKE_KEY (the throwaway shared secret).
+  "secrets": { "required": ["SPRITE_TOKEN", "OPENCODE_PASSWORD", "SPIKE_KEY"] },
+  "observability": { "enabled": true, "traces": { "enabled": true } },
+}

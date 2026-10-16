@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>spike 05: Worker-to-Sprite proxy</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 12px; max-width: 760px; }
+  button { font-size: 15px; margin: 2px 4px 2px 0; padding: 6px 10px; }
+  #log { font: 12px/1.35 ui-monospace, monospace; white-space: pre-wrap; background: #111; color: #ddd; padding: 8px; height: 55vh; overflow: auto; }
+  .row { margin: 6px 0; }
+</style>
+</head>
+<body>
+<h3>spike 05 — Worker → Sprite</h3>
+<div class="row" id="status">…</div>
+<div class="row">
+  <button id="sse">Open SSE</button><button id="close">Close SSE</button>
+  <button id="turn">Run a turn</button><button id="rpc">RPC whoami</button><button id="ping">GET /api/info</button>
+</div>
+<div class="row">Previews: <a href="/p/demo/" target="_blank">/p/demo/ (Sprite URL)</a> · <a href="/t/demo/" target="_blank">/t/demo/ (TCP proxy)</a></div>
+<div class="row"><input id="key" placeholder="spike key" size="24"><button id="login">Log in</button><button id="clear">Clear log</button></div>
+<div id="log"></div>
+<script type="module">
+const PROJECT = "/home/sprite/spike-05/project"
+const BRAIN = "/srv/brain"
+const MODEL = { providerID: "opencode", id: "mimo-v2.6-flash-free" }
+const $ = (id) => document.getElementById(id)
+const t0 = performance.now()
+const log = (...a) => { $("log").textContent += `${(performance.now() - t0).toFixed(0).padStart(7)} ${a.join(" ")}\n`; $("log").scrollTop = 1e9 }
+const timings = (r) => [...r.headers].filter(([k]) => k.startsWith("x-spike-")).map(([k, v]) => `${k.slice(8)}=${v}`).join(" ")
+async function api(method, path, body, directory) {
+  const started = performance.now()
+  const r = await fetch(`/api/oc${path}`, { method, headers: { "content-type": "application/json", ...(directory ? { "x-opencode-directory": directory } : {}) }, body: body ? JSON.stringify(body) : undefined })
+  const text = await r.text()
+  log(`${method} ${path} -> ${r.status} in ${(performance.now() - started).toFixed(0)} ms ${timings(r)} ${text.slice(0, 160)}`)
+  try { return JSON.parse(text) } catch { return text }
+}
+async function status() {
+  const [b, s] = await Promise.all(["sbx-brain-05", "sbx-05-app"].map((n) => fetch(`/spike/sprite/${n}`).then((r) => r.ok ? r.json() : { status: r.status })))
+  $("status").textContent = `Brain: ${b.status} · Sandbox: ${s.status}`
+}
+setInterval(status, 5000); status()
+
+let reader = null, wanted = false, deltas = null
+async function openStream() {
+  wanted = true
+  const started = performance.now()
+  const r = await fetch("/api/oc/api/event", { headers: { accept: "text/event-stream" } })
+  log(`SSE response ${r.status} after ${(performance.now() - started).toFixed(0)} ms ${timings(r)}`)
+  if (!r.ok) return
+  reader = r.body.getReader()
+  const dec = new TextDecoder()
+  let buf = "", first = true
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += dec.decode(value, { stream: true })
+      let i
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2)
+        if (block.startsWith(": heartbeat")) { log("SSE : heartbeat"); continue }
+        const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n")
+        let ev; try { ev = JSON.parse(data) } catch { log("SSE raw", block.slice(0, 120)); continue }
+        if (first) { log(`SSE first event ${ev.type} ${(performance.now() - started).toFixed(0)} ms after the request`); first = false; refetch(); continue }
+        if (ev.type?.includes("delta")) {
+          if (!deltas) deltas = { n: 0, first: performance.now() }
+          deltas.n++; deltas.last = performance.now()
+          if (deltas.n % 10 === 1) log(`SSE ${ev.type} #${deltas.n} lag-vs-server ${(Date.now() - (ev.created ?? Date.now()))} ms`)
+          continue
+        }
+        log(`SSE ${ev.type}`)
+        if (ev.type === "session.execution.idle" || ev.type?.endsWith(".idle")) if (deltas) { log(`deltas: ${deltas.n} over ${(deltas.last - deltas.first).toFixed(0)} ms`); deltas = null }
+      }
+    }
+    log("SSE stream ended")
+  } catch (e) { log(`SSE error ${e}`) }
+  reader = null
+  if (wanted) { log("SSE reconnecting in 1 s"); setTimeout(openStream, 1000) }
+}
+// What the PWA does after (re)connecting: re-fetch the current screen (durable-runners 19).
+const refetch = () => api("GET", "/api/session/active", null, BRAIN)
+$("sse").onclick = () => !reader && openStream()
+$("close").onclick = () => { wanted = false; reader?.cancel() }
+$("rpc").onclick = () => api("POST", "/api/rpc/brain.probe/whoami", { input: {} }, BRAIN)
+$("ping").onclick = () => api("GET", "/api/info")
+$("turn").onclick = async () => {
+  const s = await api("POST", "/api/session", { location: { directory: PROJECT }, title: "spike 05", permissions: [{ action: "*", resource: "*", effect: "allow" }] }, PROJECT)
+  const id = (s.data ?? s).id
+  await api("POST", `/api/session/${id}/model`, { model: MODEL }, PROJECT)
+  await api("POST", `/api/session/${id}/prompt`, { text: "Write the numbers 1 to 60, one per line, then the word done." }, PROJECT)
+}
+$("login").onclick = () => { location.href = `/login?key=${encodeURIComponent($("key").value)}` }
+$("clear").onclick = () => { $("log").textContent = "" }
+</script>
+</body>
+</html>

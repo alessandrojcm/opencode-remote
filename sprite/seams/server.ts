@@ -189,8 +189,9 @@ for (const sandbox of new Set(router.routes.map((route) => route.sandbox))) {
 }
 runtime.runFork(Context.get(context, SessionRestart.Service).resumeSuspendedSessions)
 
+// Ticket 05: SPIKE_HOST picks the bind address, to check whether the Sprite URL's proxy reaches 127.0.0.1.
 Bun.serve({
-  hostname: "127.0.0.1",
+  hostname: Bun.env.SPIKE_HOST ?? "127.0.0.1",
   port: PORT,
   idleTimeout: 0,
   async fetch(request) {
