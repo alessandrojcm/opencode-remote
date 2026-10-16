@@ -12,7 +12,9 @@ const password = (await Bun.file(`${ROOT}/xdg/password`).text()).trim()
 const auth = `Basic ${btoa(`opencode:${password}`)}`
 const BRAIN = Bun.env.SPIKE_BRAIN_DIR ?? `${ROOT}/brain`
 const GLOBAL = `${ROOT}/xdg/config/opencode`
-const PROJECT = `${ROOT}/project`
+// A routed Project lives on the Sandbox: set SPIKE_PROBE_PROJECT and SPIKE_PROBE_SSH (the Sandbox's ssh alias).
+const PROJECT = Bun.env.SPIKE_PROBE_PROJECT ?? `${ROOT}/project`
+const SSH_HOST = Bun.env.SPIKE_PROBE_SSH
 const PLUGINS = path.join(import.meta.dir, "plugins")
 const report: Record<string, unknown> = {}
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -91,8 +93,12 @@ const globalBase = `{ "update": "disable" }\n`
 const writeConfig = async (scope: "project" | "global", selector?: string) => {
   if (scope === "project") {
     const file = `${PROJECT}/.opencode/opencode.json`
-    if (selector) await Bun.write(file, JSON.stringify({ plugins: [selector] }) + "\n")
-    else await Bun.$`rm -rf ${PROJECT}/.opencode`.quiet()
+    const body = selector ? JSON.stringify({ plugins: [selector] }) + "\n" : undefined
+    if (SSH_HOST) {
+      const remote = body ? `mkdir -p ${PROJECT}/.opencode && cat > ${file}` : `rm -f ${file}`
+      await Bun.$`ssh -T ${SSH_HOST} ${remote} < ${new Response(body ?? "")}`.quiet()
+    } else if (body) await Bun.write(file, body)
+    else await Bun.$`rm -f ${file}`.quiet()
   } else {
     await Bun.write(`${GLOBAL}/opencode.jsonc`, selector ? JSON.stringify({ update: "disable", plugins: [selector] }) + "\n" : globalBase)
   }

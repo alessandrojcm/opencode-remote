@@ -1,0 +1,438 @@
+2026-10-16T11:02:10.920Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:02:12.425Z [stdout] [spike] booted in 1483 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:02:12.432Z [stdout] [loader] 2026-10-16T11:02:12.432Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:02:12.434Z [stdout] [loader] 2026-10-16T11:02:12.434Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:02:12.435Z [stdout] [loader] 2026-10-16T11:02:12.435Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:02:12.599Z [stdout] [spike] 2026-10-16T11:02:12.599Z booted /srv/brain {"status":200,"ms":164}
+2026-10-16T11:02:12.606Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:02:14.255Z [stdout] [brain.task] 2026-10-16T11:02:14.255Z setup {"version":"v1","instance":"cba4670e","busy":[],"unload":"keep"}
+2026-10-16T11:02:14.257Z [stdout] [brain.probe] 2026-10-16T11:02:14.257Z setup {"version":"v1","instance":"7b055cd9","directory":"/srv/brain"}
+2026-10-16T11:02:14.258Z [stdout] [brain.reset-tool] 2026-10-16T11:02:14.258Z setup {"directory":"/srv/brain"}
+2026-10-16T11:02:23.804Z [stdout] [spike] fs agent on sbx-24 ready in 37 ms
+2026-10-16T11:02:25.816Z [stdout] [brain.probe] 2026-10-16T11:02:25.815Z setup {"version":"v1","instance":"92e7f6b9","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:25.816Z [stdout] [brain.reset-tool] 2026-10-16T11:02:25.816Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:26.061Z [stdout] [brain.probe] 2026-10-16T11:02:26.061Z setup {"version":"v1","instance":"9a48a970","directory":"/projects/demo/app"}
+2026-10-16T11:02:26.062Z [stdout] [brain.reset-tool] 2026-10-16T11:02:26.062Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:26.063Z [stdout] [slow-tool] 2026-10-16T11:02:26.063Z setup {"instance":"52127718","directory":"/projects/demo/app"}
+2026-10-16T11:02:27.088Z [stdout] [slow-tool] 2026-10-16T11:02:27.088Z cleanup {"instance":"52127718"}
+2026-10-16T11:02:27.088Z [stdout] [brain.probe] 2026-10-16T11:02:27.088Z cleanup {"version":"v1","instance":"9a48a970","directory":"/projects/demo/app"}
+2026-10-16T11:02:28.476Z [stdout] [brain.probe] 2026-10-16T11:02:28.476Z setup {"version":"v1","instance":"7f82b1d4","directory":"/projects/demo/app"}
+2026-10-16T11:02:28.476Z [stdout] [brain.reset-tool] 2026-10-16T11:02:28.476Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:28.477Z [stdout] [slow-tool] 2026-10-16T11:02:28.477Z setup {"instance":"4bf29e81","directory":"/projects/demo/app"}
+2026-10-16T11:02:29.973Z [stdout] [slow-tool] 2026-10-16T11:02:29.973Z cleanup {"instance":"4bf29e81"}
+2026-10-16T11:02:29.973Z [stdout] [brain.probe] 2026-10-16T11:02:29.973Z cleanup {"version":"v1","instance":"7f82b1d4","directory":"/projects/demo/app"}
+2026-10-16T11:02:29.975Z [stdout] [brain.reset-tool] 2026-10-16T11:02:29.975Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:29.975Z [stdout] [slow-tool] 2026-10-16T11:02:29.975Z setup {"instance":"b4628cfe","directory":"/projects/demo/app"}
+2026-10-16T11:02:31.445Z [stdout] [slow-tool] 2026-10-16T11:02:31.444Z cleanup {"instance":"b4628cfe"}
+2026-10-16T11:02:31.445Z [stdout] [brain.probe] 2026-10-16T11:02:31.445Z setup {"version":"v1","instance":"45b3a6f5","directory":"/projects/demo/app"}
+2026-10-16T11:02:31.446Z [stdout] [brain.reset-tool] 2026-10-16T11:02:31.446Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:31.446Z [stdout] [slow-tool] 2026-10-16T11:02:31.446Z setup {"instance":"2c43e3b2","directory":"/projects/demo/app"}
+2026-10-16T11:02:32.808Z [stdout] [slow-tool] 2026-10-16T11:02:32.808Z cleanup {"instance":"2c43e3b2"}
+2026-10-16T11:02:32.808Z [stdout] [brain.probe] 2026-10-16T11:02:32.808Z cleanup {"version":"v1","instance":"45b3a6f5","directory":"/projects/demo/app"}
+2026-10-16T11:02:32.809Z [stdout] [slow-tool] 2026-10-16T11:02:32.809Z setup {"instance":"32d3e17c","directory":"/projects/demo/app"}
+2026-10-16T11:02:34.130Z [stdout] [slow-tool] 2026-10-16T11:02:34.130Z cleanup {"instance":"32d3e17c"}
+2026-10-16T11:02:34.131Z [stdout] [brain.probe] 2026-10-16T11:02:34.130Z setup {"version":"v1","instance":"46684fc5","directory":"/projects/demo/app"}
+2026-10-16T11:02:34.131Z [stdout] [brain.reset-tool] 2026-10-16T11:02:34.131Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:34.131Z [stdout] [slow-tool] 2026-10-16T11:02:34.131Z setup {"instance":"208c7a89","directory":"/projects/demo/app"}
+2026-10-16T11:02:35.332Z [stdout] [brain.probe] 2026-10-16T11:02:35.332Z cleanup {"version":"v1","instance":"92e7f6b9","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:35.352Z [stdout] [brain.probe] 2026-10-16T11:02:35.352Z cleanup {"version":"v1","instance":"7b055cd9","directory":"/srv/brain"}
+2026-10-16T11:02:35.353Z [stdout] [brain.task] 2026-10-16T11:02:35.353Z cleanup {"version":"v1","instance":"cba4670e","held":false,"busy":[]}
+2026-10-16T11:02:35.535Z [stdout] [slow-tool] 2026-10-16T11:02:35.535Z cleanup {"instance":"208c7a89"}
+2026-10-16T11:02:35.535Z [stdout] [brain.probe] 2026-10-16T11:02:35.535Z cleanup {"version":"v1","instance":"46684fc5","directory":"/projects/demo/app"}
+2026-10-16T11:02:36.857Z [stdout] [brain.probe] 2026-10-16T11:02:36.857Z setup {"version":"v1","instance":"0473efea","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:36.857Z [stdout] [brain.reset-tool] 2026-10-16T11:02:36.857Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:36.951Z [stdout] [brain.task] 2026-10-16T11:02:36.951Z setup {"version":"v1","instance":"e70c6a9e","busy":[],"unload":"keep"}
+2026-10-16T11:02:36.951Z [stdout] [brain.probe] 2026-10-16T11:02:36.951Z setup {"version":"v1","instance":"fe5a46af","directory":"/srv/brain"}
+2026-10-16T11:02:36.951Z [stdout] [brain.reset-tool] 2026-10-16T11:02:36.951Z setup {"directory":"/srv/brain"}
+2026-10-16T11:02:37.161Z [stdout] [brain.probe] 2026-10-16T11:02:37.160Z setup {"version":"v1","instance":"020aabdc","directory":"/projects/demo/app"}
+2026-10-16T11:02:37.161Z [stdout] [brain.reset-tool] 2026-10-16T11:02:37.161Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:37.161Z [stdout] [slow-tool] 2026-10-16T11:02:37.161Z setup {"instance":"52330042","directory":"/projects/demo/app"}
+2026-10-16T11:02:38.380Z [stdout] [brain.probe] 2026-10-16T11:02:38.380Z cleanup {"version":"v1","instance":"0473efea","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:38.381Z [stdout] [brain.reset-tool] 2026-10-16T11:02:38.380Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:38.391Z [stdout] [brain.probe] 2026-10-16T11:02:38.391Z cleanup {"version":"v1","instance":"fe5a46af","directory":"/srv/brain"}
+2026-10-16T11:02:38.391Z [stdout] [brain.reset-tool] 2026-10-16T11:02:38.391Z setup {"directory":"/srv/brain"}
+2026-10-16T11:02:38.600Z [stdout] [slow-tool] 2026-10-16T11:02:38.600Z cleanup {"instance":"52330042"}
+2026-10-16T11:02:38.601Z [stdout] [brain.probe] 2026-10-16T11:02:38.601Z cleanup {"version":"v1","instance":"020aabdc","directory":"/projects/demo/app"}
+2026-10-16T11:02:38.601Z [stdout] [brain.reset-tool] 2026-10-16T11:02:38.601Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:38.602Z [stdout] [slow-tool] 2026-10-16T11:02:38.602Z setup {"instance":"b2ee97de","directory":"/projects/demo/app"}
+2026-10-16T11:02:39.945Z [stdout] [brain.probe] 2026-10-16T11:02:39.944Z setup {"version":"v1","instance":"4540e7ba","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:39.945Z [stdout] [brain.reset-tool] 2026-10-16T11:02:39.945Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:39.957Z [stdout] [brain.probe] 2026-10-16T11:02:39.957Z setup {"version":"v1","instance":"38c44956","directory":"/srv/brain"}
+2026-10-16T11:02:39.958Z [stdout] [brain.reset-tool] 2026-10-16T11:02:39.958Z setup {"directory":"/srv/brain"}
+2026-10-16T11:02:40.177Z [stdout] [slow-tool] 2026-10-16T11:02:40.177Z cleanup {"instance":"b2ee97de"}
+2026-10-16T11:02:40.178Z [stdout] [brain.probe] 2026-10-16T11:02:40.177Z setup {"version":"v1","instance":"c98c54f2","directory":"/projects/demo/app"}
+2026-10-16T11:02:40.178Z [stdout] [brain.reset-tool] 2026-10-16T11:02:40.178Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:40.178Z [stdout] [slow-tool] 2026-10-16T11:02:40.178Z setup {"instance":"781b8b75","directory":"/projects/demo/app"}
+2026-10-16T11:02:41.499Z [stdout] [brain.probe] 2026-10-16T11:02:41.499Z cleanup {"version":"v1","instance":"4540e7ba","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:41.509Z [stdout] [brain.probe] 2026-10-16T11:02:41.509Z cleanup {"version":"v1","instance":"38c44956","directory":"/srv/brain"}
+2026-10-16T11:02:41.509Z [stdout] [brain.task] 2026-10-16T11:02:41.509Z cleanup {"version":"v1","instance":"e70c6a9e","held":false,"busy":[]}
+2026-10-16T11:02:41.668Z [stdout] [slow-tool] 2026-10-16T11:02:41.667Z cleanup {"instance":"781b8b75"}
+2026-10-16T11:02:41.668Z [stdout] [brain.probe] 2026-10-16T11:02:41.668Z cleanup {"version":"v1","instance":"c98c54f2","directory":"/projects/demo/app"}
+2026-10-16T11:02:41.668Z [stdout] [slow-tool] 2026-10-16T11:02:41.668Z setup {"instance":"973790c6","directory":"/projects/demo/app"}
+2026-10-16T11:02:43.038Z [stdout] [brain.probe] 2026-10-16T11:02:43.038Z setup {"version":"v1","instance":"ca1150cd","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:43.038Z [stdout] [brain.reset-tool] 2026-10-16T11:02:43.038Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:02:43.051Z [stdout] [brain.task] 2026-10-16T11:02:43.051Z setup {"version":"v1","instance":"6ee5bae2","busy":[],"unload":"keep"}
+2026-10-16T11:02:43.051Z [stdout] [brain.probe] 2026-10-16T11:02:43.051Z setup {"version":"v1","instance":"b8ecf9ed","directory":"/srv/brain"}
+2026-10-16T11:02:43.051Z [stdout] [brain.reset-tool] 2026-10-16T11:02:43.051Z setup {"directory":"/srv/brain"}
+2026-10-16T11:02:43.254Z [stdout] [slow-tool] 2026-10-16T11:02:43.253Z cleanup {"instance":"973790c6"}
+2026-10-16T11:02:43.254Z [stdout] [brain.probe] 2026-10-16T11:02:43.254Z setup {"version":"v1","instance":"a46ad50d","directory":"/projects/demo/app"}
+2026-10-16T11:02:43.254Z [stdout] [brain.reset-tool] 2026-10-16T11:02:43.254Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:43.255Z [stdout] [slow-tool] 2026-10-16T11:02:43.255Z setup {"instance":"f1c8e3f0","directory":"/projects/demo/app"}
+2026-10-16T11:02:45.397Z [stdout] [slow-tool] 2026-10-16T11:02:45.397Z cleanup {"instance":"f1c8e3f0"}
+2026-10-16T11:02:45.398Z [stdout] [brain.probe] 2026-10-16T11:02:45.397Z cleanup {"version":"v1","instance":"a46ad50d","directory":"/projects/demo/app"}
+2026-10-16T11:02:45.402Z [stdout] [brain.probe] 2026-10-16T11:02:45.402Z setup {"version":"v1","instance":"626a7eab","directory":"/projects/demo/app"}
+2026-10-16T11:02:47.010Z [stdout] [brain.probe] 2026-10-16T11:02:47.010Z cleanup {"version":"v1","instance":"626a7eab","directory":"/projects/demo/app"}
+2026-10-16T11:02:47.105Z [stdout] [brain.probe] 2026-10-16T11:02:47.104Z setup {"version":"v1","instance":"30ffd11a","directory":"/projects/demo/app"}
+2026-10-16T11:02:47.105Z [stdout] [brain.reset-tool] 2026-10-16T11:02:47.105Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:02:47.105Z [stdout] [slow-tool] 2026-10-16T11:02:47.105Z setup {"instance":"516ccdbb","directory":"/projects/demo/app"}
+2026-10-16T11:03:02.295Z [stdout] [slow-tool] 2026-10-16T11:03:02.295Z cleanup {"instance":"516ccdbb"}
+2026-10-16T11:03:02.296Z [stdout] [slow-tool] 2026-10-16T11:03:02.296Z setup {"instance":"b4472859","directory":"/projects/demo/app"}
+2026-10-16T11:03:03.815Z [stdout] [slow-tool] 2026-10-16T11:03:03.815Z cleanup {"instance":"b4472859"}
+2026-10-16T11:03:03.816Z [stdout] [brain.reset-tool] 2026-10-16T11:03:03.816Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:03:03.817Z [stdout] [slow-tool] 2026-10-16T11:03:03.817Z setup {"instance":"de994bf2","directory":"/projects/demo/app"}
+2026-10-16T11:03:05.196Z [stdout] [brain.probe] 2026-10-16T11:03:05.196Z cleanup {"version":"v1","instance":"ca1150cd","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:05.205Z [stdout] [brain.probe] 2026-10-16T11:03:05.205Z setup {"version":"v1","instance":"f081108b","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:05.357Z [stdout] [brain.probe] 2026-10-16T11:03:05.357Z cleanup {"version":"v1","instance":"b8ecf9ed","directory":"/srv/brain"}
+2026-10-16T11:03:05.358Z [stdout] [brain.task] 2026-10-16T11:03:05.357Z cleanup {"version":"v1","instance":"6ee5bae2","held":false,"busy":[]}
+2026-10-16T11:03:05.367Z [stdout] [brain.task] 2026-10-16T11:03:05.367Z setup {"version":"v1","instance":"448f15fb","busy":[],"unload":"keep"}
+2026-10-16T11:03:05.368Z [stdout] [brain.probe] 2026-10-16T11:03:05.368Z setup {"version":"v1","instance":"ba332155","directory":"/srv/brain"}
+2026-10-16T11:03:05.553Z [stdout] [slow-tool] 2026-10-16T11:03:05.552Z cleanup {"instance":"de994bf2"}
+2026-10-16T11:03:05.553Z [stdout] [brain.probe] 2026-10-16T11:03:05.553Z cleanup {"version":"v1","instance":"30ffd11a","directory":"/projects/demo/app"}
+2026-10-16T11:03:05.560Z [stdout] [brain.probe] 2026-10-16T11:03:05.560Z setup {"version":"v1","instance":"de4d538a","directory":"/projects/demo/app"}
+2026-10-16T11:03:06.643Z [stdout] [brain.probe] 2026-10-16T11:03:06.643Z cleanup {"version":"v1","instance":"f081108b","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:06.823Z [stdout] [brain.probe] 2026-10-16T11:03:06.823Z setup {"version":"v1","instance":"0a53664e","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:06.824Z [stdout] [brain.reset-tool] 2026-10-16T11:03:06.824Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:06.832Z [stdout] [brain.probe] 2026-10-16T11:03:06.831Z cleanup {"version":"v1","instance":"ba332155","directory":"/srv/brain"}
+2026-10-16T11:03:06.832Z [stdout] [brain.task] 2026-10-16T11:03:06.832Z cleanup {"version":"v1","instance":"448f15fb","held":false,"busy":[]}
+2026-10-16T11:03:06.952Z [stdout] [brain.task] 2026-10-16T11:03:06.952Z setup {"version":"v1","instance":"1e7ea14d","busy":[],"unload":"keep"}
+2026-10-16T11:03:06.953Z [stdout] [brain.probe] 2026-10-16T11:03:06.953Z setup {"version":"v1","instance":"769a9b17","directory":"/srv/brain"}
+2026-10-16T11:03:06.953Z [stdout] [brain.reset-tool] 2026-10-16T11:03:06.953Z setup {"directory":"/srv/brain"}
+2026-10-16T11:03:07.070Z [stdout] [brain.probe] 2026-10-16T11:03:07.070Z cleanup {"version":"v1","instance":"de4d538a","directory":"/projects/demo/app"}
+2026-10-16T11:03:07.272Z [stdout] [brain.probe] 2026-10-16T11:03:07.271Z setup {"version":"v1","instance":"122c19e7","directory":"/projects/demo/app"}
+2026-10-16T11:03:07.272Z [stdout] [brain.reset-tool] 2026-10-16T11:03:07.272Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:03:07.272Z [stdout] [slow-tool] 2026-10-16T11:03:07.272Z setup {"instance":"e9d31e09","directory":"/projects/demo/app"}
+2026-10-16T11:03:22.597Z [stdout] [slow-tool] 2026-10-16T11:03:22.597Z cleanup {"instance":"e9d31e09"}
+2026-10-16T11:03:22.598Z [stdout] [slow-tool] 2026-10-16T11:03:22.598Z setup {"instance":"cf8dc928","directory":"/projects/demo/app"}
+2026-10-16T11:03:23.797Z [stdout] [brain.reset-tool] 2026-10-16T11:03:23.797Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:23.807Z [stdout] [brain.reset-tool] 2026-10-16T11:03:23.807Z setup {"directory":"/srv/brain"}
+2026-10-16T11:03:24.031Z [stdout] [slow-tool] 2026-10-16T11:03:24.031Z cleanup {"instance":"cf8dc928"}
+2026-10-16T11:03:24.031Z [stdout] [brain.reset-tool] 2026-10-16T11:03:24.031Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:03:24.031Z [stdout] [slow-tool] 2026-10-16T11:03:24.031Z setup {"instance":"b790ff47","directory":"/projects/demo/app"}
+2026-10-16T11:03:25.057Z [stdout] [loader] 2026-10-16T11:03:25.057Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/_release-v2.ts","revision":4}
+2026-10-16T11:03:25.166Z [stdout] [brain.probe] 2026-10-16T11:03:25.166Z cleanup {"version":"v1","instance":"769a9b17","directory":"/srv/brain"}
+2026-10-16T11:03:25.167Z [stdout] [brain.probe] 2026-10-16T11:03:25.167Z setup {"version":"v2","instance":"ebb07994","directory":"/srv/brain"}
+2026-10-16T11:03:25.167Z [stdout] [brain.reset-tool] 2026-10-16T11:03:25.167Z setup {"directory":"/srv/brain"}
+2026-10-16T11:03:25.172Z [stdout] [brain.probe] 2026-10-16T11:03:25.172Z cleanup {"version":"v1","instance":"0a53664e","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:25.173Z [stdout] [brain.probe] 2026-10-16T11:03:25.173Z setup {"version":"v2","instance":"6cd25fbb","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:25.173Z [stdout] [brain.reset-tool] 2026-10-16T11:03:25.173Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:25.326Z [stdout] [slow-tool] 2026-10-16T11:03:25.326Z cleanup {"instance":"b790ff47"}
+2026-10-16T11:03:25.326Z [stdout] [brain.probe] 2026-10-16T11:03:25.326Z cleanup {"version":"v1","instance":"122c19e7","directory":"/projects/demo/app"}
+2026-10-16T11:03:25.326Z [stdout] [brain.probe] 2026-10-16T11:03:25.326Z setup {"version":"v2","instance":"0c2a9586","directory":"/projects/demo/app"}
+2026-10-16T11:03:25.327Z [stdout] [brain.reset-tool] 2026-10-16T11:03:25.327Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:03:25.327Z [stdout] [slow-tool] 2026-10-16T11:03:25.327Z setup {"instance":"70b90fec","directory":"/projects/demo/app"}
+2026-10-16T11:03:26.575Z [stdout] [loader] 2026-10-16T11:03:26.575Z refused {"file":"/home/sprite/spike-seams/brain/plugins/_release-syntax-error.ts","error":"Unexpected ;"}
+2026-10-16T11:03:28.085Z [stdout] [loader] 2026-10-16T11:03:28.084Z refused {"file":"/home/sprite/spike-seams/brain/plugins/_release-other-server.ts","error":"built for server seams-9.9.9, this is seams-2.0.29+24"}
+2026-10-16T11:03:29.595Z [stdout] [loader] 2026-10-16T11:03:29.595Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/_release-setup-throws.ts","revision":7}
+2026-10-16T11:03:29.708Z [stdout] [brain.probe] 2026-10-16T11:03:29.708Z cleanup {"version":"v2","instance":"ebb07994","directory":"/srv/brain"}
+2026-10-16T11:03:29.710Z [stdout] [brain.probe] 2026-10-16T11:03:29.710Z setup {"version":"v4","instance":"84eb510e","directory":"/srv/brain"}
+2026-10-16T11:03:29.713Z [stdout] [brain.probe] 2026-10-16T11:03:29.713Z setup {"version":"v2","instance":"f9f40e29","directory":"/srv/brain"}
+2026-10-16T11:03:29.714Z [stdout] [brain.reset-tool] 2026-10-16T11:03:29.714Z setup {"directory":"/srv/brain"}
+2026-10-16T11:03:29.723Z [stdout] [brain.probe] 2026-10-16T11:03:29.723Z cleanup {"version":"v2","instance":"6cd25fbb","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:29.723Z [stdout] [brain.probe] 2026-10-16T11:03:29.723Z setup {"version":"v4","instance":"b7ad7dec","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:29.725Z [stdout] [brain.probe] 2026-10-16T11:03:29.724Z setup {"version":"v2","instance":"c935285a","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:29.725Z [stdout] [brain.reset-tool] 2026-10-16T11:03:29.725Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:29.940Z [stdout] [slow-tool] 2026-10-16T11:03:29.940Z cleanup {"instance":"70b90fec"}
+2026-10-16T11:03:29.940Z [stdout] [brain.probe] 2026-10-16T11:03:29.940Z cleanup {"version":"v2","instance":"0c2a9586","directory":"/projects/demo/app"}
+2026-10-16T11:03:29.940Z [stdout] [brain.probe] 2026-10-16T11:03:29.940Z setup {"version":"v4","instance":"ab104b29","directory":"/projects/demo/app"}
+2026-10-16T11:03:29.941Z [stdout] [brain.probe] 2026-10-16T11:03:29.941Z setup {"version":"v2","instance":"39eaec8c","directory":"/projects/demo/app"}
+2026-10-16T11:03:29.941Z [stdout] [brain.reset-tool] 2026-10-16T11:03:29.941Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:03:29.942Z [stdout] [slow-tool] 2026-10-16T11:03:29.942Z setup {"instance":"b8e01583","directory":"/projects/demo/app"}
+2026-10-16T11:03:31.115Z [stdout] [loader] 2026-10-16T11:03:31.115Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/_release-v5-after-broken.ts","revision":8}
+2026-10-16T11:03:31.224Z [stdout] [brain.probe] 2026-10-16T11:03:31.224Z cleanup {"version":"v2","instance":"f9f40e29","directory":"/srv/brain"}
+2026-10-16T11:03:31.225Z [stdout] [brain.probe] 2026-10-16T11:03:31.225Z setup {"version":"v5","instance":"b6285357","directory":"/srv/brain"}
+2026-10-16T11:03:31.225Z [stdout] [brain.reset-tool] 2026-10-16T11:03:31.225Z setup {"directory":"/srv/brain"}
+2026-10-16T11:03:31.234Z [stdout] [brain.probe] 2026-10-16T11:03:31.234Z cleanup {"version":"v2","instance":"c935285a","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:31.235Z [stdout] [brain.probe] 2026-10-16T11:03:31.235Z setup {"version":"v5","instance":"8699858d","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:31.236Z [stdout] [brain.reset-tool] 2026-10-16T11:03:31.236Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:03:31.413Z [stdout] [slow-tool] 2026-10-16T11:03:31.412Z cleanup {"instance":"b8e01583"}
+2026-10-16T11:03:31.413Z [stdout] [brain.probe] 2026-10-16T11:03:31.413Z cleanup {"version":"v2","instance":"39eaec8c","directory":"/projects/demo/app"}
+2026-10-16T11:03:31.413Z [stdout] [brain.probe] 2026-10-16T11:03:31.413Z setup {"version":"v5","instance":"ae70424a","directory":"/projects/demo/app"}
+2026-10-16T11:03:31.413Z [stdout] [brain.reset-tool] 2026-10-16T11:03:31.413Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:03:31.414Z [stdout] [slow-tool] 2026-10-16T11:03:31.414Z setup {"instance":"03e94370","directory":"/projects/demo/app"}
+2026-10-16T11:03:32.922Z [stdout] [slow-tool] 2026-10-16T11:03:32.922Z cleanup {"instance":"03e94370"}
+2026-10-16T11:03:32.923Z [stdout] [slow-tool] 2026-10-16T11:03:32.923Z setup {"instance":"c3a410b6","directory":"/projects/demo/app"}
+2026-10-16T11:03:46.385Z [stdout] [brain.task] 2026-10-16T11:03:46.385Z busy {"version":"v1","instance":"1e7ea14d","sessionID":"ses_ebb9e26a1ffemqPw0z05ayIpxK"}
+2026-10-16T11:03:46.466Z [stdout] [brain.task] 2026-10-16T11:03:46.465Z task PUT 200 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:03:46.466Z [stdout] [brain.task] 2026-10-16T11:03:46.465Z hold {"version":"v1","instance":"1e7ea14d","busy":["ses_ebb9e26a1ffemqPw0z05ayIpxK"]}
+2026-10-16T11:04:01.467Z [stdout] [loader] 2026-10-16T11:04:01.467Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/_release-v2.ts","revision":9}
+2026-10-16T11:04:01.586Z [stdout] [brain.probe] 2026-10-16T11:04:01.586Z cleanup {"version":"v5","instance":"b6285357","directory":"/srv/brain"}
+2026-10-16T11:04:01.587Z [stdout] [brain.probe] 2026-10-16T11:04:01.587Z setup {"version":"v2","instance":"9a63f55d","directory":"/srv/brain"}
+2026-10-16T11:04:01.587Z [stdout] [brain.reset-tool] 2026-10-16T11:04:01.587Z setup {"directory":"/srv/brain"}
+2026-10-16T11:04:01.594Z [stdout] [brain.probe] 2026-10-16T11:04:01.593Z cleanup {"version":"v5","instance":"8699858d","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:04:01.594Z [stdout] [brain.probe] 2026-10-16T11:04:01.594Z setup {"version":"v2","instance":"4928207e","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:04:01.594Z [stdout] [brain.reset-tool] 2026-10-16T11:04:01.594Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:04:01.772Z [stdout] [slow-tool] 2026-10-16T11:04:01.772Z cleanup {"instance":"c3a410b6"}
+2026-10-16T11:04:01.772Z [stdout] [brain.probe] 2026-10-16T11:04:01.772Z cleanup {"version":"v5","instance":"ae70424a","directory":"/projects/demo/app"}
+2026-10-16T11:04:01.773Z [stdout] [brain.probe] 2026-10-16T11:04:01.773Z setup {"version":"v2","instance":"bd375ccf","directory":"/projects/demo/app"}
+2026-10-16T11:04:01.773Z [stdout] [brain.reset-tool] 2026-10-16T11:04:01.773Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:04:01.773Z [stdout] [slow-tool] 2026-10-16T11:04:01.773Z setup {"instance":"575d1597","directory":"/projects/demo/app"}
+2026-10-16T11:04:06.956Z [stdout] [brain.task] 2026-10-16T11:04:06.956Z task PUT 200 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:04:22.860Z [stdout] [brain.task] 2026-10-16T11:04:22.860Z idle {"version":"v1","instance":"1e7ea14d","sessionID":"ses_ebb9e26a1ffemqPw0z05ayIpxK"}
+2026-10-16T11:04:22.861Z [stdout] [brain.task] 2026-10-16T11:04:22.861Z task DELETE 204 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:04:22.861Z [stdout] [brain.task] 2026-10-16T11:04:22.861Z release {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:05:11.787Z [stdout] [slow-tool] 2026-10-16T11:05:11.787Z cleanup {"instance":"575d1597"}
+2026-10-16T11:05:11.788Z [stdout] [slow-tool] 2026-10-16T11:05:11.788Z setup {"instance":"b414a00f","directory":"/projects/demo/app"}
+2026-10-16T11:05:26.203Z [stdout] [brain.task] 2026-10-16T11:05:26.203Z busy {"version":"v1","instance":"1e7ea14d","sessionID":"ses_ebb9ca009ffeGm69j4teAkd37n"}
+2026-10-16T11:05:26.205Z [stdout] [brain.task] 2026-10-16T11:05:26.205Z task PUT 200 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:05:26.205Z [stdout] [brain.task] 2026-10-16T11:05:26.205Z hold {"version":"v1","instance":"1e7ea14d","busy":["ses_ebb9ca009ffeGm69j4teAkd37n"]}
+2026-10-16T11:05:29.562Z [stdout] [slow-tool] 2026-10-16T11:05:29.562Z execute start {"instance":"b414a00f","seconds":40}
+2026-10-16T11:05:46.207Z [stdout] [loader] 2026-10-16T11:05:46.207Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/_release-v2.ts","revision":10}
+2026-10-16T11:05:46.314Z [stdout] [brain.probe] 2026-10-16T11:05:46.314Z cleanup {"version":"v2","instance":"9a63f55d","directory":"/srv/brain"}
+2026-10-16T11:05:46.315Z [stdout] [brain.probe] 2026-10-16T11:05:46.315Z setup {"version":"v2","instance":"9f3305af","directory":"/srv/brain"}
+2026-10-16T11:05:46.315Z [stdout] [brain.reset-tool] 2026-10-16T11:05:46.315Z setup {"directory":"/srv/brain"}
+2026-10-16T11:05:46.321Z [stdout] [brain.probe] 2026-10-16T11:05:46.321Z cleanup {"version":"v2","instance":"4928207e","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:05:46.321Z [stdout] [brain.probe] 2026-10-16T11:05:46.321Z setup {"version":"v2","instance":"0d83ad45","directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:05:46.322Z [stdout] [brain.reset-tool] 2026-10-16T11:05:46.322Z setup {"directory":"/home/sprite/spike-24/xdg/config/opencode"}
+2026-10-16T11:05:46.496Z [stdout] [slow-tool] 2026-10-16T11:05:46.496Z cleanup {"instance":"b414a00f"}
+2026-10-16T11:05:46.497Z [stdout] [brain.probe] 2026-10-16T11:05:46.497Z cleanup {"version":"v2","instance":"bd375ccf","directory":"/projects/demo/app"}
+2026-10-16T11:05:46.497Z [stdout] [brain.probe] 2026-10-16T11:05:46.497Z setup {"version":"v2","instance":"f9dce4eb","directory":"/projects/demo/app"}
+2026-10-16T11:05:46.498Z [stdout] [brain.reset-tool] 2026-10-16T11:05:46.497Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:05:46.498Z [stdout] [slow-tool] 2026-10-16T11:05:46.498Z setup {"instance":"0dbde857","directory":"/projects/demo/app"}
+2026-10-16T11:06:09.564Z [stdout] [slow-tool] 2026-10-16T11:06:09.564Z execute end {"instance":"b414a00f","aliveAtEnd":false}
+2026-10-16T11:06:11.517Z [stdout] [brain.task] 2026-10-16T11:06:11.516Z task PUT 200 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:06:12.654Z [stdout] [brain.task] 2026-10-16T11:06:12.654Z idle {"version":"v1","instance":"1e7ea14d","sessionID":"ses_ebb9ca009ffeGm69j4teAkd37n"}
+2026-10-16T11:06:12.656Z [stdout] [brain.task] 2026-10-16T11:06:12.655Z task DELETE 204 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:06:12.656Z [stdout] [brain.task] 2026-10-16T11:06:12.656Z release {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:07:10.028Z [stdout] [brain.task] 2026-10-16T11:07:10.028Z busy {"version":"v1","instance":"1e7ea14d","sessionID":"ses_ebb9b0a49ffeKCfgvdlW2S6ci2"}
+2026-10-16T11:07:10.030Z [stdout] [brain.task] 2026-10-16T11:07:10.030Z task PUT 200 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:07:10.030Z [stdout] [brain.task] 2026-10-16T11:07:10.030Z hold {"version":"v1","instance":"1e7ea14d","busy":["ses_ebb9b0a49ffeKCfgvdlW2S6ci2"]}
+2026-10-16T11:07:11.517Z [stdout] [brain.task] 2026-10-16T11:07:11.517Z task PUT 200 {"version":"v1","instance":"1e7ea14d"}
+2026-10-16T11:08:57.867Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:08:58.234Z [stdout] [spike] booted in 359 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:08:58.242Z [stdout] [loader] 2026-10-16T11:08:58.242Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:08:58.244Z [stdout] [loader] 2026-10-16T11:08:58.244Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:08:58.244Z [stdout] [loader] 2026-10-16T11:08:58.244Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:08:58.490Z [stdout] [spike] 2026-10-16T11:08:58.490Z booted /srv/brain {"status":200,"ms":245}
+2026-10-16T11:08:58.504Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:08:59.231Z [stdout] [spike] fs agent on sbx-24 ready in 39 ms
+2026-10-16T11:08:59.260Z [stdout] [brain.task] 2026-10-16T11:08:59.260Z setup {"version":"v1","instance":"945e63bf","busy":["ses_ebb9b0a49ffeKCfgvdlW2S6ci2"],"unload":"keep"}
+2026-10-16T11:08:59.302Z [stdout] [brain.task] 2026-10-16T11:08:59.302Z task PUT 200 {"version":"v1","instance":"945e63bf"}
+2026-10-16T11:08:59.302Z [stdout] [brain.task] 2026-10-16T11:08:59.302Z hold {"version":"v1","instance":"945e63bf","busy":["ses_ebb9b0a49ffeKCfgvdlW2S6ci2"]}
+2026-10-16T11:08:59.304Z [stdout] [brain.probe] 2026-10-16T11:08:59.304Z setup {"version":"v1","instance":"2ce61113","directory":"/srv/brain"}
+2026-10-16T11:08:59.305Z [stdout] [brain.reset-tool] 2026-10-16T11:08:59.305Z setup {"directory":"/srv/brain"}
+2026-10-16T11:09:00.659Z [stdout] [brain.probe] 2026-10-16T11:09:00.659Z setup {"version":"v1","instance":"40fb1558","directory":"/projects/demo/app"}
+2026-10-16T11:09:00.659Z [stdout] [brain.reset-tool] 2026-10-16T11:09:00.659Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:09:00.660Z [stdout] [slow-tool] 2026-10-16T11:09:00.660Z setup {"instance":"1f5d5460","directory":"/projects/demo/app"}
+2026-10-16T11:09:10.607Z [stdout] [brain.task] 2026-10-16T11:09:10.607Z idle {"version":"v1","instance":"945e63bf","sessionID":"ses_ebb9b0a49ffeKCfgvdlW2S6ci2"}
+2026-10-16T11:09:10.608Z [stdout] [brain.task] 2026-10-16T11:09:10.608Z task DELETE 204 {"version":"v1","instance":"945e63bf"}
+2026-10-16T11:09:10.608Z [stdout] [brain.task] 2026-10-16T11:09:10.608Z release {"version":"v1","instance":"945e63bf"}
+2026-10-16T11:10:43.116Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:10:43.500Z [stdout] [spike] booted in 368 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:10:43.506Z [stdout] [loader] 2026-10-16T11:10:43.506Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:10:43.508Z [stdout] [loader] 2026-10-16T11:10:43.508Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:10:43.509Z [stdout] [loader] 2026-10-16T11:10:43.509Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:10:43.745Z [stdout] [spike] 2026-10-16T11:10:43.745Z booted /srv/brain {"status":200,"ms":237}
+2026-10-16T11:10:43.749Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:10:44.536Z [stdout] [brain.task] 2026-10-16T11:10:44.536Z setup {"version":"v1","instance":"5e79b985","busy":[],"unload":"keep"}
+2026-10-16T11:10:44.538Z [stdout] [brain.probe] 2026-10-16T11:10:44.538Z setup {"version":"v1","instance":"459ddd00","directory":"/srv/brain"}
+2026-10-16T11:10:44.539Z [stdout] [brain.reset-tool] 2026-10-16T11:10:44.539Z setup {"directory":"/srv/brain"}
+2026-10-16T11:10:58.733Z [stdout] [spike] fs agent on sbx-24 ready in 18 ms
+2026-10-16T11:11:00.231Z [stdout] [brain.probe] 2026-10-16T11:11:00.231Z setup {"version":"v1","instance":"687ac7bc","directory":"/projects/demo/app"}
+2026-10-16T11:11:00.232Z [stdout] [brain.reset-tool] 2026-10-16T11:11:00.232Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:11:00.232Z [stdout] [slow-tool] 2026-10-16T11:11:00.232Z setup {"instance":"477a4ad9","directory":"/projects/demo/app"}
+2026-10-16T11:11:00.659Z [stdout] [brain.task] 2026-10-16T11:11:00.658Z busy {"version":"v1","instance":"5e79b985","sessionID":"ses_ebb978b67ffeOFk6wF9aSmfY0Y"}
+2026-10-16T11:11:00.731Z [stdout] [brain.task] 2026-10-16T11:11:00.731Z task PUT 200 {"version":"v1","instance":"5e79b985"}
+2026-10-16T11:11:00.731Z [stdout] [brain.task] 2026-10-16T11:11:00.731Z hold {"version":"v1","instance":"5e79b985","busy":["ses_ebb978b67ffeOFk6wF9aSmfY0Y"]}
+2026-10-16T11:11:50.869Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:11:51.279Z [stdout] [spike] booted in 386 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:11:51.287Z [stdout] [loader] 2026-10-16T11:11:51.286Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:11:51.289Z [stdout] [loader] 2026-10-16T11:11:51.289Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:11:51.289Z [stdout] [loader] 2026-10-16T11:11:51.289Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:11:51.534Z [stdout] [spike] 2026-10-16T11:11:51.533Z booted /srv/brain {"status":200,"ms":244}
+2026-10-16T11:11:51.549Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:11:52.274Z [stdout] [spike] fs agent on sbx-24 ready in 38 ms
+2026-10-16T11:11:52.316Z [stdout] [brain.task] 2026-10-16T11:11:52.316Z setup {"version":"v1","instance":"b9710ee0","busy":["ses_ebb978b67ffeOFk6wF9aSmfY0Y"],"unload":"keep"}
+2026-10-16T11:11:52.318Z [stdout] [brain.task] 2026-10-16T11:11:52.318Z task PUT 200 {"version":"v1","instance":"b9710ee0"}
+2026-10-16T11:11:52.318Z [stdout] [brain.task] 2026-10-16T11:11:52.318Z hold {"version":"v1","instance":"b9710ee0","busy":["ses_ebb978b67ffeOFk6wF9aSmfY0Y"]}
+2026-10-16T11:11:52.320Z [stdout] [brain.probe] 2026-10-16T11:11:52.320Z setup {"version":"v1","instance":"f4ff31dd","directory":"/srv/brain"}
+2026-10-16T11:11:52.322Z [stdout] [brain.reset-tool] 2026-10-16T11:11:52.322Z setup {"directory":"/srv/brain"}
+2026-10-16T11:11:53.611Z [stdout] [brain.probe] 2026-10-16T11:11:53.610Z setup {"version":"v1","instance":"fd59c5e8","directory":"/projects/demo/app"}
+2026-10-16T11:11:53.611Z [stdout] [brain.reset-tool] 2026-10-16T11:11:53.611Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:11:53.612Z [stdout] [slow-tool] 2026-10-16T11:11:53.612Z setup {"instance":"18510370","directory":"/projects/demo/app"}
+2026-10-16T11:12:13.146Z [stdout] [brain.task] 2026-10-16T11:12:13.146Z idle {"version":"v1","instance":"b9710ee0","sessionID":"ses_ebb978b67ffeOFk6wF9aSmfY0Y"}
+2026-10-16T11:12:13.148Z [stdout] [brain.task] 2026-10-16T11:12:13.148Z task DELETE 204 {"version":"v1","instance":"b9710ee0"}
+2026-10-16T11:12:13.148Z [stdout] [brain.task] 2026-10-16T11:12:13.148Z release {"version":"v1","instance":"b9710ee0"}
+2026-10-16T11:12:48.166Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:12:48.568Z [stdout] [spike] booted in 387 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:12:48.574Z [stdout] [loader] 2026-10-16T11:12:48.574Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:12:48.577Z [stdout] [loader] 2026-10-16T11:12:48.577Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:12:48.577Z [stdout] [loader] 2026-10-16T11:12:48.577Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:12:48.823Z [stdout] [spike] 2026-10-16T11:12:48.823Z booted /srv/brain {"status":200,"ms":245}
+2026-10-16T11:12:48.827Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:12:49.750Z [stdout] [brain.task] 2026-10-16T11:12:49.750Z setup {"version":"v1","instance":"a0661430","busy":[],"unload":"keep"}
+2026-10-16T11:12:49.752Z [stdout] [brain.probe] 2026-10-16T11:12:49.752Z setup {"version":"v1","instance":"1786cad5","directory":"/srv/brain"}
+2026-10-16T11:12:49.753Z [stdout] [brain.reset-tool] 2026-10-16T11:12:49.753Z setup {"directory":"/srv/brain"}
+2026-10-16T11:12:54.861Z [stdout] [spike] fs agent on sbx-24 ready in 18 ms
+2026-10-16T11:12:56.288Z [stdout] [brain.probe] 2026-10-16T11:12:56.288Z setup {"version":"v1","instance":"a41d9528","directory":"/projects/demo/app"}
+2026-10-16T11:12:56.289Z [stdout] [brain.reset-tool] 2026-10-16T11:12:56.289Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:12:56.289Z [stdout] [slow-tool] 2026-10-16T11:12:56.289Z setup {"instance":"6c6cb6c7","directory":"/projects/demo/app"}
+2026-10-16T11:12:56.674Z [stdout] [brain.task] 2026-10-16T11:12:56.674Z busy {"version":"v1","instance":"a0661430","sessionID":"ses_ebb95c5c6ffealaMXdj2DsI3Gh"}
+2026-10-16T11:12:56.737Z [stdout] [brain.task] 2026-10-16T11:12:56.736Z task PUT 200 {"version":"v1","instance":"a0661430"}
+2026-10-16T11:12:56.737Z [stdout] [brain.task] 2026-10-16T11:12:56.736Z hold {"version":"v1","instance":"a0661430","busy":["ses_ebb95c5c6ffealaMXdj2DsI3Gh"]}
+2026-10-16T11:13:48.671Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:13:49.012Z [stdout] [spike] booted in 321 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:13:49.019Z [stdout] [loader] 2026-10-16T11:13:49.019Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:13:49.022Z [stdout] [loader] 2026-10-16T11:13:49.022Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:13:49.022Z [stdout] [loader] 2026-10-16T11:13:49.022Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:13:49.261Z [stdout] [spike] 2026-10-16T11:13:49.261Z booted /srv/brain {"status":200,"ms":239}
+2026-10-16T11:13:49.275Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:13:49.928Z [stdout] [spike] fs agent on sbx-24 ready in 34 ms
+2026-10-16T11:13:49.979Z [stdout] [brain.task] 2026-10-16T11:13:49.979Z setup {"version":"v1","instance":"21cddac5","busy":["ses_ebb95c5c6ffealaMXdj2DsI3Gh"],"unload":"keep"}
+2026-10-16T11:13:50.000Z [stdout] [brain.task] 2026-10-16T11:13:50.000Z task PUT 200 {"version":"v1","instance":"21cddac5"}
+2026-10-16T11:13:50.000Z [stdout] [brain.task] 2026-10-16T11:13:50.000Z hold {"version":"v1","instance":"21cddac5","busy":["ses_ebb95c5c6ffealaMXdj2DsI3Gh"]}
+2026-10-16T11:13:50.002Z [stdout] [brain.probe] 2026-10-16T11:13:50.002Z setup {"version":"v1","instance":"97e2a193","directory":"/srv/brain"}
+2026-10-16T11:13:50.004Z [stdout] [brain.reset-tool] 2026-10-16T11:13:50.004Z setup {"directory":"/srv/brain"}
+2026-10-16T11:13:51.193Z [stdout] [brain.probe] 2026-10-16T11:13:51.193Z setup {"version":"v1","instance":"6f9a2561","directory":"/projects/demo/app"}
+2026-10-16T11:13:51.193Z [stdout] [brain.reset-tool] 2026-10-16T11:13:51.193Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:13:51.194Z [stdout] [slow-tool] 2026-10-16T11:13:51.194Z setup {"instance":"f48195c3","directory":"/projects/demo/app"}
+2026-10-16T11:14:50.006Z [stdout] [brain.task] 2026-10-16T11:14:50.006Z task PUT 200 {"version":"v1","instance":"21cddac5"}
+2026-10-16T11:15:06.927Z [stdout] [brain.task] 2026-10-16T11:15:06.927Z idle {"version":"v1","instance":"21cddac5","sessionID":"ses_ebb95c5c6ffealaMXdj2DsI3Gh"}
+2026-10-16T11:15:06.928Z [stdout] [brain.task] 2026-10-16T11:15:06.928Z task DELETE 204 {"version":"v1","instance":"21cddac5"}
+2026-10-16T11:15:06.928Z [stdout] [brain.task] 2026-10-16T11:15:06.928Z release {"version":"v1","instance":"21cddac5"}
+2026-10-16T11:15:34.046Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:15:34.448Z [stdout] [spike] booted in 383 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:15:34.454Z [stdout] [loader] 2026-10-16T11:15:34.454Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:15:34.456Z [stdout] [loader] 2026-10-16T11:15:34.456Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:15:34.456Z [stdout] [loader] 2026-10-16T11:15:34.456Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:15:34.666Z [stdout] [spike] 2026-10-16T11:15:34.666Z booted /srv/brain {"status":200,"ms":209}
+2026-10-16T11:15:34.669Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:15:35.337Z [stdout] [brain.task] 2026-10-16T11:15:35.337Z setup {"version":"v1","instance":"da1440c6","busy":[],"unload":"keep"}
+2026-10-16T11:15:35.339Z [stdout] [brain.probe] 2026-10-16T11:15:35.339Z setup {"version":"v1","instance":"dd1a0085","directory":"/srv/brain"}
+2026-10-16T11:15:35.340Z [stdout] [brain.reset-tool] 2026-10-16T11:15:35.340Z setup {"directory":"/srv/brain"}
+2026-10-16T11:15:40.723Z [stdout] [spike] fs agent on sbx-24 ready in 17 ms
+2026-10-16T11:15:42.201Z [stdout] [brain.probe] 2026-10-16T11:15:42.201Z setup {"version":"v1","instance":"faad43f6","directory":"/projects/demo/app"}
+2026-10-16T11:15:42.201Z [stdout] [brain.reset-tool] 2026-10-16T11:15:42.201Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:15:42.202Z [stdout] [slow-tool] 2026-10-16T11:15:42.202Z setup {"instance":"8a3ce441","directory":"/projects/demo/app"}
+2026-10-16T11:15:43.047Z [stdout] [brain.task] 2026-10-16T11:15:43.047Z busy {"version":"v1","instance":"da1440c6","sessionID":"ses_ebb933ddeffezwByEPWDaCepuV"}
+2026-10-16T11:15:43.104Z [stdout] [brain.task] 2026-10-16T11:15:43.104Z task PUT 200 {"version":"v1","instance":"da1440c6"}
+2026-10-16T11:15:43.104Z [stdout] [brain.task] 2026-10-16T11:15:43.104Z hold {"version":"v1","instance":"da1440c6","busy":["ses_ebb933ddeffezwByEPWDaCepuV"]}
+2026-10-16T11:15:55.051Z [stderr] [run.sh] server exited (137); killing process group
+2026-10-16T11:16:35.398Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:16:35.798Z [stdout] [spike] booted in 383 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:16:35.804Z [stdout] [loader] 2026-10-16T11:16:35.804Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:16:35.805Z [stdout] [loader] 2026-10-16T11:16:35.805Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:16:35.806Z [stdout] [loader] 2026-10-16T11:16:35.806Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:16:36.041Z [stdout] [spike] 2026-10-16T11:16:36.041Z booted /srv/brain {"status":200,"ms":235}
+2026-10-16T11:16:36.054Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:16:36.686Z [stdout] [spike] fs agent on sbx-24 ready in 256 ms
+2026-10-16T11:16:36.714Z [stdout] [brain.task] 2026-10-16T11:16:36.714Z setup {"version":"v1","instance":"16b480c0","busy":["ses_ebb933ddeffezwByEPWDaCepuV"],"unload":"keep"}
+2026-10-16T11:16:36.738Z [stdout] [brain.task] 2026-10-16T11:16:36.738Z task PUT 200 {"version":"v1","instance":"16b480c0"}
+2026-10-16T11:16:36.738Z [stdout] [brain.task] 2026-10-16T11:16:36.738Z hold {"version":"v1","instance":"16b480c0","busy":["ses_ebb933ddeffezwByEPWDaCepuV"]}
+2026-10-16T11:16:36.741Z [stdout] [brain.probe] 2026-10-16T11:16:36.741Z setup {"version":"v1","instance":"fdf70f64","directory":"/srv/brain"}
+2026-10-16T11:16:36.742Z [stdout] [brain.reset-tool] 2026-10-16T11:16:36.742Z setup {"directory":"/srv/brain"}
+2026-10-16T11:16:38.062Z [stdout] [brain.probe] 2026-10-16T11:16:38.062Z setup {"version":"v1","instance":"792fff01","directory":"/projects/demo/app"}
+2026-10-16T11:16:38.062Z [stdout] [brain.reset-tool] 2026-10-16T11:16:38.062Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:16:38.063Z [stdout] [slow-tool] 2026-10-16T11:16:38.063Z setup {"instance":"f8cb79f3","directory":"/projects/demo/app"}
+2026-10-16T11:17:35.077Z [stdout] [brain.task] 2026-10-16T11:17:35.076Z idle {"version":"v1","instance":"16b480c0","sessionID":"ses_ebb933ddeffezwByEPWDaCepuV"}
+2026-10-16T11:17:35.078Z [stdout] [brain.task] 2026-10-16T11:17:35.078Z task DELETE 204 {"version":"v1","instance":"16b480c0"}
+2026-10-16T11:17:35.078Z [stdout] [brain.task] 2026-10-16T11:17:35.078Z release {"version":"v1","instance":"16b480c0"}
+2026-10-16T11:18:00.826Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:18:01.196Z [stdout] [spike] booted in 351 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:18:01.202Z [stdout] [loader] 2026-10-16T11:18:01.202Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:18:01.204Z [stdout] [loader] 2026-10-16T11:18:01.204Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:18:01.205Z [stdout] [loader] 2026-10-16T11:18:01.205Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:18:01.454Z [stdout] [spike] 2026-10-16T11:18:01.454Z booted /srv/brain {"status":200,"ms":249}
+2026-10-16T11:18:01.459Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:18:02.137Z [stdout] [brain.task] 2026-10-16T11:18:02.137Z setup {"version":"v1","instance":"4063030f","busy":[],"unload":"keep"}
+2026-10-16T11:18:02.138Z [stdout] [brain.probe] 2026-10-16T11:18:02.138Z setup {"version":"v1","instance":"32e4886b","directory":"/srv/brain"}
+2026-10-16T11:18:02.139Z [stdout] [brain.reset-tool] 2026-10-16T11:18:02.139Z setup {"directory":"/srv/brain"}
+2026-10-16T11:18:07.475Z [stdout] [spike] fs agent on sbx-24 ready in 17 ms
+2026-10-16T11:18:08.890Z [stdout] [brain.probe] 2026-10-16T11:18:08.890Z setup {"version":"v1","instance":"1160dd33","directory":"/projects/demo/app"}
+2026-10-16T11:18:08.890Z [stdout] [brain.reset-tool] 2026-10-16T11:18:08.890Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:18:08.891Z [stdout] [slow-tool] 2026-10-16T11:18:08.891Z setup {"instance":"831b5bb8","directory":"/projects/demo/app"}
+2026-10-16T11:18:09.233Z [stdout] [brain.task] 2026-10-16T11:18:09.233Z busy {"version":"v1","instance":"4063030f","sessionID":"ses_ebb9100a0ffe5zNzMGJSv46taC"}
+2026-10-16T11:18:09.294Z [stdout] [brain.task] 2026-10-16T11:18:09.294Z task PUT 200 {"version":"v1","instance":"4063030f"}
+2026-10-16T11:18:09.294Z [stdout] [brain.task] 2026-10-16T11:18:09.294Z hold {"version":"v1","instance":"4063030f","busy":["ses_ebb9100a0ffe5zNzMGJSv46taC"]}
+2026-10-16T11:18:21.257Z [stderr] [run.sh] server exited (137); killing its ssh children
+2026-10-16T11:18:23.606Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:18:23.940Z [stdout] [spike] booted in 313 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:18:23.946Z [stdout] [loader] 2026-10-16T11:18:23.946Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:18:23.948Z [stdout] [loader] 2026-10-16T11:18:23.948Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:18:23.948Z [stdout] [loader] 2026-10-16T11:18:23.948Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:18:24.183Z [stdout] [spike] 2026-10-16T11:18:24.183Z booted /srv/brain {"status":200,"ms":235}
+2026-10-16T11:18:24.198Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:18:24.976Z [stdout] [spike] fs agent on sbx-24 ready in 315 ms
+2026-10-16T11:18:25.000Z [stdout] [brain.task] 2026-10-16T11:18:25.000Z setup {"version":"v1","instance":"3b676834","busy":["ses_ebb9100a0ffe5zNzMGJSv46taC"],"unload":"keep"}
+2026-10-16T11:18:25.002Z [stdout] [brain.task] 2026-10-16T11:18:25.002Z task PUT 200 {"version":"v1","instance":"3b676834"}
+2026-10-16T11:18:25.002Z [stdout] [brain.task] 2026-10-16T11:18:25.002Z hold {"version":"v1","instance":"3b676834","busy":["ses_ebb9100a0ffe5zNzMGJSv46taC"]}
+2026-10-16T11:18:25.003Z [stdout] [brain.probe] 2026-10-16T11:18:25.003Z setup {"version":"v1","instance":"33ad34ac","directory":"/srv/brain"}
+2026-10-16T11:18:25.004Z [stdout] [brain.reset-tool] 2026-10-16T11:18:25.004Z setup {"directory":"/srv/brain"}
+2026-10-16T11:18:26.253Z [stdout] [brain.probe] 2026-10-16T11:18:26.253Z setup {"version":"v1","instance":"b317ed2c","directory":"/projects/demo/app"}
+2026-10-16T11:18:26.253Z [stdout] [brain.reset-tool] 2026-10-16T11:18:26.253Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:18:26.254Z [stdout] [slow-tool] 2026-10-16T11:18:26.254Z setup {"instance":"0bcc1183","directory":"/projects/demo/app"}
+2026-10-16T11:19:18.579Z [stdout] [brain.task] 2026-10-16T11:19:18.579Z idle {"version":"v1","instance":"3b676834","sessionID":"ses_ebb9100a0ffe5zNzMGJSv46taC"}
+2026-10-16T11:19:18.580Z [stdout] [brain.task] 2026-10-16T11:19:18.580Z task DELETE 204 {"version":"v1","instance":"3b676834"}
+2026-10-16T11:19:18.581Z [stdout] [brain.task] 2026-10-16T11:19:18.580Z release {"version":"v1","instance":"3b676834"}
+2026-10-16T11:22:30.174Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:22:30.600Z [stdout] [spike] booted in 416 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:22:30.607Z [stdout] [loader] 2026-10-16T11:22:30.607Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:22:30.609Z [stdout] [loader] 2026-10-16T11:22:30.609Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:22:30.610Z [stdout] [loader] 2026-10-16T11:22:30.610Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:22:30.852Z [stdout] [spike] 2026-10-16T11:22:30.852Z booted /srv/brain {"status":200,"ms":242}
+2026-10-16T11:22:31.518Z [stdout] [brain.task] 2026-10-16T11:22:31.518Z setup {"version":"v1","instance":"7bc1b866","busy":[],"unload":"keep"}
+2026-10-16T11:22:31.520Z [stdout] [brain.probe] 2026-10-16T11:22:31.520Z setup {"version":"v1","instance":"93bb5050","directory":"/srv/brain"}
+2026-10-16T11:22:31.521Z [stdout] [brain.reset-tool] 2026-10-16T11:22:31.520Z setup {"directory":"/srv/brain"}
+2026-10-16T11:22:38.898Z [stdout] [spike] 2026-10-16T11:22:38.898Z swept sbx-24 {"exit":0,"killed":"0"}
+2026-10-16T11:22:38.903Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:22:48.947Z [stderr] [run.sh] server exited (137); killing its ssh children
+2026-10-16T11:26:45.268Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:26:45.611Z [stdout] [spike] booted in 328 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:26:45.618Z [stdout] [loader] 2026-10-16T11:26:45.617Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:26:45.620Z [stdout] [loader] 2026-10-16T11:26:45.620Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:26:45.620Z [stdout] [loader] 2026-10-16T11:26:45.620Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:26:45.854Z [stdout] [spike] 2026-10-16T11:26:45.854Z booted /srv/brain {"status":200,"ms":234}
+2026-10-16T11:26:46.538Z [stdout] [spike] 2026-10-16T11:26:46.538Z swept sbx-24 {"exit":0,"killed":"0"}
+2026-10-16T11:26:46.543Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:26:46.600Z [stdout] [brain.task] 2026-10-16T11:26:46.600Z setup {"version":"v1","instance":"7e03067a","busy":[],"unload":"keep"}
+2026-10-16T11:26:46.602Z [stdout] [brain.probe] 2026-10-16T11:26:46.602Z setup {"version":"v1","instance":"6de024b6","directory":"/srv/brain"}
+2026-10-16T11:26:46.603Z [stdout] [brain.reset-tool] 2026-10-16T11:26:46.603Z setup {"directory":"/srv/brain"}
+2026-10-16T11:27:13.374Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:27:13.711Z [stdout] [spike] booted in 319 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:27:13.719Z [stdout] [loader] 2026-10-16T11:27:13.718Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:27:13.721Z [stdout] [loader] 2026-10-16T11:27:13.721Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:27:13.721Z [stdout] [loader] 2026-10-16T11:27:13.721Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:27:13.977Z [stdout] [spike] 2026-10-16T11:27:13.977Z booted /srv/brain {"status":200,"ms":256}
+2026-10-16T11:27:15.441Z [stdout] [spike] 2026-10-16T11:27:15.441Z swept sbx-24 {"exit":0,"killed":"0"}
+2026-10-16T11:27:15.446Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:27:15.518Z [stdout] [brain.task] 2026-10-16T11:27:15.518Z setup {"version":"v1","instance":"27abec78","busy":[],"unload":"keep"}
+2026-10-16T11:27:15.521Z [stdout] [brain.probe] 2026-10-16T11:27:15.521Z setup {"version":"v1","instance":"f44a193d","directory":"/srv/brain"}
+2026-10-16T11:27:15.522Z [stdout] [brain.reset-tool] 2026-10-16T11:27:15.522Z setup {"directory":"/srv/brain"}
+2026-10-16T11:27:28.156Z [stdout] [spike] fs agent on sbx-24 ready in 25 ms
+2026-10-16T11:27:29.874Z [stdout] [brain.probe] 2026-10-16T11:27:29.874Z setup {"version":"v1","instance":"5a13f8b6","directory":"/projects/demo/app"}
+2026-10-16T11:27:29.874Z [stdout] [brain.reset-tool] 2026-10-16T11:27:29.874Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:27:29.875Z [stdout] [slow-tool] 2026-10-16T11:27:29.875Z setup {"instance":"4fa5b81e","directory":"/projects/demo/app"}
+2026-10-16T11:27:30.236Z [stdout] [brain.task] 2026-10-16T11:27:30.236Z busy {"version":"v1","instance":"27abec78","sessionID":"ses_ebb88727fffeau3jzmT03GhzvV"}
+2026-10-16T11:27:30.309Z [stdout] [brain.task] 2026-10-16T11:27:30.309Z task PUT 200 {"version":"v1","instance":"27abec78"}
+2026-10-16T11:27:30.310Z [stdout] [brain.task] 2026-10-16T11:27:30.309Z hold {"version":"v1","instance":"27abec78","busy":["ses_ebb88727fffeau3jzmT03GhzvV"]}
+2026-10-16T11:27:45.281Z [stderr] [run.sh] server exited (137); killing its ssh children
+2026-10-16T11:27:47.602Z [stdout] [spike] routes [{"prefix":"/home/sprite/spike-24/xdg/data/opencode/snapshot","sandbox":"sbx-24"},{"prefix":"/projects/demo/app","sandbox":"sbx-24"}]
+2026-10-16T11:27:47.858Z [stdout] [spike] booted in 242 ms {"process":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"fsutil":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"environment":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"mirror":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"watch":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"plugin":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}},"leak":{"calls":0,"ms":0,"slowest":0,"errors":0,"byKey":{}}}
+2026-10-16T11:27:47.865Z [stdout] [loader] 2026-10-16T11:27:47.865Z registered {"id":"brain.task","file":"/home/sprite/spike-seams/brain/plugins/task.ts","revision":1}
+2026-10-16T11:27:47.868Z [stdout] [loader] 2026-10-16T11:27:47.868Z registered {"id":"brain.probe","file":"/home/sprite/spike-seams/brain/plugins/probe.ts","revision":2}
+2026-10-16T11:27:47.869Z [stdout] [loader] 2026-10-16T11:27:47.869Z registered {"id":"brain.reset-tool","file":"/home/sprite/spike-seams/brain/plugins/reset-tool.ts","revision":3}
+2026-10-16T11:27:48.015Z [stdout] [spike] 2026-10-16T11:27:48.015Z booted /srv/brain {"status":200,"ms":147}
+2026-10-16T11:27:48.556Z [stdout] [spike] 2026-10-16T11:27:48.556Z swept sbx-24 {"exit":0,"killed":"1"}
+2026-10-16T11:27:48.571Z [stdout] [spike] listening on http://127.0.0.1:8094; /projects/demo/app -> sbx-24
+2026-10-16T11:27:48.629Z [stdout] [brain.task] 2026-10-16T11:27:48.629Z setup {"version":"v1","instance":"1327e664","busy":[],"unload":"keep"}
+2026-10-16T11:27:48.631Z [stdout] [brain.probe] 2026-10-16T11:27:48.631Z setup {"version":"v1","instance":"1bed9768","directory":"/srv/brain"}
+2026-10-16T11:27:48.632Z [stdout] [brain.reset-tool] 2026-10-16T11:27:48.632Z setup {"directory":"/srv/brain"}
+2026-10-16T11:27:48.653Z [stdout] [brain.task] 2026-10-16T11:27:48.653Z busy {"version":"v1","instance":"1327e664","sessionID":"ses_ebb88727fffeau3jzmT03GhzvV"}
+2026-10-16T11:27:48.666Z [stdout] [brain.task] 2026-10-16T11:27:48.666Z task PUT 200 {"version":"v1","instance":"1327e664"}
+2026-10-16T11:27:48.666Z [stdout] [brain.task] 2026-10-16T11:27:48.666Z hold {"version":"v1","instance":"1327e664","busy":["ses_ebb88727fffeau3jzmT03GhzvV"]}
+2026-10-16T11:27:48.684Z [stdout] [spike] fs agent on sbx-24 ready in 32 ms
+2026-10-16T11:27:49.980Z [stdout] [brain.probe] 2026-10-16T11:27:49.980Z setup {"version":"v1","instance":"19a64c1e","directory":"/projects/demo/app"}
+2026-10-16T11:27:49.980Z [stdout] [brain.reset-tool] 2026-10-16T11:27:49.980Z setup {"directory":"/projects/demo/app"}
+2026-10-16T11:27:49.981Z [stdout] [slow-tool] 2026-10-16T11:27:49.981Z setup {"instance":"acbdf0d9","directory":"/projects/demo/app"}
+2026-10-16T11:28:46.655Z [stdout] [brain.task] 2026-10-16T11:28:46.655Z idle {"version":"v1","instance":"1327e664","sessionID":"ses_ebb88727fffeau3jzmT03GhzvV"}
+2026-10-16T11:28:46.656Z [stdout] [brain.task] 2026-10-16T11:28:46.656Z task DELETE 204 {"version":"v1","instance":"1327e664"}
+2026-10-16T11:28:46.657Z [stdout] [brain.task] 2026-10-16T11:28:46.656Z release {"version":"v1","instance":"1327e664"}

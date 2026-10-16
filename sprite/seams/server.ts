@@ -54,7 +54,7 @@ import { makeRemoteFileSystem, type RemoteFileSystem } from "./remote-fs"
 import { routedFSUtilLayer } from "./routed-fs"
 import { makeRouter } from "./route"
 import { makeSandboxBackend, makeSandboxModule, provideSandboxModule } from "./sandbox-api"
-import { makeRoutedSpawner, makeSandboxSpawner } from "./spawner"
+import { makeRoutedSpawner, makeSandboxSpawner, sweepLine } from "./spawner"
 import { makeStats } from "./stats"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Session } from "@opencode/core/session"
@@ -181,6 +181,12 @@ for (const file of BRAIN_PLUGINS) await brain.load(file)
 const brainBoot = performance.now()
 const booted = await handler(new Request(`http://127.0.0.1:${PORT}/api/plugin`, { headers: { authorization, "x-opencode-directory": BRAIN_DIR } }))
 brainLog("spike", `booted ${BRAIN_DIR}`, { status: booted.status, ms: Math.round(performance.now() - brainBoot) })
+// Ticket 24: kill what a crashed server left running on each Sandbox before turns resume.
+for (const sandbox of new Set(router.routes.map((route) => route.sandbox))) {
+  const sweep = Bun.spawn([...SSH, sandbox, sweepLine()], { stdout: "pipe", stderr: "ignore" })
+  const killed = (await new Response(sweep.stdout).text()).trim()
+  brainLog("spike", `swept ${sandbox}`, { exit: await sweep.exited, killed })
+}
 runtime.runFork(Context.get(context, SessionRestart.Service).resumeSuspendedSessions)
 
 Bun.serve({

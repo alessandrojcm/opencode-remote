@@ -6,7 +6,7 @@ import { Effect, Layer, Stream } from "effect"
 import { ChildProcess } from "effect/process"
 import * as Spawner from "effect/process/ChildProcessSpawner"
 import { NodeChildProcessSpawner, NodeFileSystem, NodePath } from "@effect/platform-node"
-import { makeRoutedSpawner, makeSandboxSpawner } from "./spawner"
+import { makeRoutedSpawner, makeSandboxSpawner, sweepLine } from "./spawner"
 import { makeRouter } from "./route"
 import { makeStats } from "./stats"
 
@@ -78,4 +78,19 @@ describe("routed spawner", () => {
     const result = await output(ChildProcess.make("cat", [], { cwd: project, stdin: Stream.make(new TextEncoder().encode("piped in")) }))
     expect(result.stdout).toBe("piped in")
   })
+})
+
+test("sweepLine kills an earlier boot's recorded sessions and keeps the current boot's", async () => {
+  const dir = `${os.tmpdir()}/oc-sweep-${crypto.randomUUID().slice(0, 6)}`
+  await Bun.$`mkdir -p ${dir}`
+  // A live process in its own session, recorded by an earlier boot.
+  const old = Bun.spawn(["perl", "-e", "use POSIX; POSIX::setsid(); sleep 30"])
+  await Bun.sleep(200)
+  await Bun.write(`${dir}/oldboot-a`, `${old.pid}\n`)
+  await Bun.write(`${dir}/newboot-b`, `${process.pid}\n`)
+  const out = await Bun.$`bash -c ${sweepLine("newboot", dir)}`.text()
+  expect(out.trim()).toBe("1")
+  expect(await old.exited).not.toBe(0)
+  expect(await Bun.file(`${dir}/oldboot-a`).exists()).toBe(false)
+  expect(await Bun.file(`${dir}/newboot-b`).exists()).toBe(true)
 })

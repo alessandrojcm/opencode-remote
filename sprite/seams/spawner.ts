@@ -34,6 +34,27 @@ function forwarded(env: Record<string, string | undefined> | undefined) {
   )
 }
 
+/**
+ * Ticket 24: every pid file carries this server boot's ID, so after a crash the next
+ * boot can find the Sandbox processes the dead server left running (see sweepLine).
+ */
+export const BOOT_ID = crypto.randomUUID().slice(0, 8)
+
+/**
+ * Kills every Sandbox process session recorded by an earlier server boot and removes
+ * its pid file. Run once per Sandbox at startup, before interrupted turns resume, so a
+ * resumed turn doesn't run a command a second time beside the first.
+ */
+export function sweepLine(boot = BOOT_ID, dir = "/tmp/oc-spawn") {
+  return [
+    `mkdir -p ${dir}; cd ${dir} || exit 0; n=0`,
+    `for f in *; do [ -f "$f" ] || continue; case "$f" in ${boot}-*) continue;; esac`,
+    // The recorded pid leads its own session and group: pkill -s on Linux, a group kill elsewhere.
+    `p=$(cat "$f" 2>/dev/null); [ -n "$p" ] && { pkill -KILL -s "$p" 2>/dev/null || kill -KILL -- -"$p" 2>/dev/null; } && n=$((n+1)); rm -f "$f"; done`,
+    `echo $n`,
+  ].join("; ")
+}
+
 export function remoteLine(command: ChildProcess.StandardCommand, id: string) {
   const { cwd, env, shell } = command.options
   const exports = forwarded(env).map(([key, value]) => `${key}=${shq(value)}`)
@@ -69,7 +90,7 @@ export function makeSandboxSpawner(
         options.stats?.record("leak", "piped-on-sandbox", 0)
         return yield* Effect.die(new Error("piped commands are not supported on a Sandbox"))
       }
-      const id = crypto.randomUUID()
+      const id = `${BOOT_ID}-${crypto.randomUUID()}`
       const started = performance.now()
       const key = describe(command)
       const detail = `${command.command} ${command.args.join(" ")}`.slice(0, 200)

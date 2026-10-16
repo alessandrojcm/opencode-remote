@@ -1,0 +1,335 @@
+{
+  "reach": {
+    "projectFirstBoot": {
+      "brain.task": "absent",
+      "brain.probe": "absent",
+      "brain.reset-tool": "absent",
+      "user-probe": "absent",
+      "opencode.agent": "absent"
+    },
+    "brain": {
+      "brain.task": "active",
+      "brain.probe": "active",
+      "brain.reset-tool": "active",
+      "user-probe": "active",
+      "opencode.agent": "active"
+    },
+    "global": {
+      "brain.task": "absent",
+      "brain.probe": "absent",
+      "brain.reset-tool": "absent",
+      "user-probe": "absent",
+      "opencode.agent": "absent"
+    },
+    "project": {
+      "brain.task": "absent",
+      "brain.probe": "absent",
+      "brain.reset-tool": "absent",
+      "user-probe": "absent",
+      "opencode.agent": "absent"
+    }
+  },
+  "rpc": {
+    "whoamiBrain": "v1/7b055cd9",
+    "projectViaBrain": {
+      "output": {
+        "called": "/srv/brain",
+        "project": "/projects/demo/app",
+        "remote": true,
+        "host": "sbx-24",
+        "entries": [
+          ".git",
+          ".opencode",
+          "README.md"
+        ]
+      }
+    },
+    "whoamiProject": "v1/9a48a970"
+  },
+  "guard": {
+    "guard=off project -*": {
+      "waitedMs": 1259,
+      "project": {
+        "brain.task": "absent",
+        "brain.probe": "absent",
+        "brain.reset-tool": "absent",
+        "user-probe": "absent",
+        "opencode.agent": "absent"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=off project -brain.probe": {
+      "waitedMs": 1518,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "absent",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=off project -brain.*": {
+      "waitedMs": 1305,
+      "project": {
+        "brain.task": "absent",
+        "brain.probe": "absent",
+        "brain.reset-tool": "absent",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=off global -*": {
+      "waitedMs": 1509,
+      "project": {
+        "brain.task": "absent",
+        "brain.probe": "absent",
+        "brain.reset-tool": "absent",
+        "user-probe": "absent",
+        "opencode.agent": "absent"
+      },
+      "brain": {
+        "brain.task": "absent",
+        "brain.probe": "absent",
+        "brain.reset-tool": "absent",
+        "user-probe": "absent",
+        "opencode.agent": "absent"
+      }
+    },
+    "guard=off global -brain.probe": {
+      "waitedMs": 1551,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "absent",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "absent",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=off global -brain.*": {
+      "waitedMs": 1540,
+      "project": {
+        "brain.task": "absent",
+        "brain.probe": "absent",
+        "brain.reset-tool": "absent",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "absent",
+        "brain.probe": "absent",
+        "brain.reset-tool": "absent",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=on project -*": {
+      "waitedMs": 2302,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "absent",
+        "user-probe": "absent",
+        "opencode.agent": "absent"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=on project -brain.probe": {
+      "waitedMs": 6903,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=on project -brain.*": {
+      "waitedMs": 1517,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "absent",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=on global -*": {
+      "waitedMs": 1530,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "absent",
+        "user-probe": "absent",
+        "opencode.agent": "absent"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "absent",
+        "user-probe": "absent",
+        "opencode.agent": "absent"
+      }
+    },
+    "guard=on global -brain.probe": {
+      "waitedMs": 6829,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "active",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    },
+    "guard=on global -brain.*": {
+      "waitedMs": 1544,
+      "project": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "absent",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      },
+      "brain": {
+        "brain.task": "active",
+        "brain.probe": "active",
+        "brain.reset-tool": "absent",
+        "user-probe": "active",
+        "opencode.agent": "active"
+      }
+    }
+  },
+  "hotReload": {
+    "before": {
+      "brain": "v1/769a9b17",
+      "global": "v1/0a53664e",
+      "project": "v1/122c19e7"
+    },
+    "v2": {
+      "load": {
+        "ok": true,
+        "id": "brain.probe",
+        "file": "/home/sprite/spike-seams/brain/plugins/_release-v2.ts",
+        "revision": 4
+      },
+      "whoami": {
+        "brain": "v2/ebb07994",
+        "global": "v2/6cd25fbb",
+        "project": "v2/0c2a9586"
+      },
+      "state": "active",
+      "brainState": "active"
+    },
+    "syntax-error": {
+      "load": {
+        "ok": false,
+        "file": "/home/sprite/spike-seams/brain/plugins/_release-syntax-error.ts",
+        "error": "Unexpected ;"
+      },
+      "whoami": {
+        "brain": "v2/ebb07994",
+        "global": "v2/6cd25fbb",
+        "project": "v2/0c2a9586"
+      },
+      "state": "active",
+      "brainState": "active"
+    },
+    "other-server": {
+      "load": {
+        "ok": false,
+        "file": "/home/sprite/spike-seams/brain/plugins/_release-other-server.ts",
+        "error": "built for server seams-9.9.9, this is seams-2.0.29+24"
+      },
+      "whoami": {
+        "brain": "v2/ebb07994",
+        "global": "v2/6cd25fbb",
+        "project": "v2/0c2a9586"
+      },
+      "state": "active",
+      "brainState": "active"
+    },
+    "setup-throws": {
+      "load": {
+        "ok": true,
+        "id": "brain.probe",
+        "file": "/home/sprite/spike-seams/brain/plugins/_release-setup-throws.ts",
+        "revision": 7
+      },
+      "whoami": {
+        "brain": "v2/f9f40e29",
+        "global": "v2/c935285a",
+        "project": "v2/39eaec8c"
+      },
+      "state": "failed: Error: brain.probe v4 setup broken on purpose\n    at <anonymous> (/home/sprite/spike-seams/brain/plugins/_release-setup-throws.ts:50:34)\n    at <anonymous> (/home/sprite/spike-seams/node_modules/@opencode/plugin/dist/promise/adapter.js:449:86)\n    at <anonymous> (/home/sprite/spike-seams/node_modules/effect/dist/internal/effect.js:763:3)\n    at Plugin.load (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-4gq7ecwc.js:88:395)\n    at Plugin.activate (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-rh5yy33f.js:178:12)\n    at Plugin.activate (definition) (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-4gq7ecwc.js:97:27)\n    at PluginSupervisor.activate (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-rh5yy33f.js:213:12)\n    at PluginSupervisor.activate (definition) (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-rh5yy33f.js:158:27)",
+      "brainState": "failed: Error: brain.probe v4 setup broken on purpose\n    at <anonymous> (/home/sprite/spike-seams/brain/plugins/_release-setup-throws.ts:50:34)\n    at <anonymous> (/home/sprite/spike-seams/node_modules/@opencode/plugin/dist/promise/adapter.js:449:86)\n    at <anonymous> (/home/sprite/spike-seams/node_modules/effect/dist/internal/effect.js:763:3)\n    at Plugin.load (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-4gq7ecwc.js:88:395)\n    at Plugin.activate (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-rh5yy33f.js:178:12)\n    at Plugin.activate (definition) (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-4gq7ecwc.js:97:27)\n    at PluginSupervisor.activate (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-rh5yy33f.js:213:12)\n    at PluginSupervisor.activate (definition) (/home/sprite/spike-seams/node_modules/@opencode/core/dist/chunks/websearch-rh5yy33f.js:158:27)"
+    },
+    "v5-after-broken": {
+      "load": {
+        "ok": true,
+        "id": "brain.probe",
+        "file": "/home/sprite/spike-seams/brain/plugins/_release-v5-after-broken.ts",
+        "revision": 8
+      },
+      "whoami": {
+        "brain": "v5/b6285357",
+        "global": "v5/8699858d",
+        "project": "v5/ae70424a"
+      },
+      "state": "active",
+      "brainState": "active"
+    }
+  }
+}
