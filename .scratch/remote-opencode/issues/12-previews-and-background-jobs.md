@@ -23,3 +23,8 @@ Inputs: [Mounted Sandbox prototype](09-mounted-sandbox-prototype.md) records how
 - 2026-10-12, from [Sandbox scope and lifecycle](11-sandbox-scope-and-lifecycle.md):
   - **One port, several worktrees:** one Sandbox is shared by all of a Project's Sessions, and isolated Sessions work in worktrees inside it. Their dev servers therefore compete for the Sandbox's one URL port, which bears on item 3.
   - **The URL changes on Reset:** a Reset builds the replacement under a new Sprite name, so a Sandbox's URL changes. A stable preview link has to survive that.
+- 2026-10-16, from [Worker-to-Sprite proxy](05-worker-to-sprite-proxy.md#answer):
+  - **Routing works** through the Sandbox's Sprite URL under a path prefix, with Vite HMR. The dev server's base must be the prefix; a per-Project host needs a wildcard custom domain. Other ports work through the TCP proxy, but the Worker has to speak HTTP and WebSocket framing itself, and it's fragile.
+  - **An open preview keeps the Sandbox awake** (an open socket counts as activity). Cloudflare cuts an idle preview socket after ~125 s, and Vite then reloads the page.
+  - **A stopped Service stays stopped:** a request then gets a 502 and leaves the Service `failed`. So registering dev servers as Services only helps if nothing ever stops them.
+  - The Worker needs a second restricted `sbx-` token for previews.
