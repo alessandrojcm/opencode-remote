@@ -1,7 +1,7 @@
 # Worker-to-Sprite proxy
 
 Type: prototype
-Status: claimed
+Status: open
 Blocked by: 02, 09
 Map: [../map.md](../map.md)
 
@@ -27,3 +27,9 @@ In shape B of the [map](../map.md), can a Cloudflare Worker serve the PWA and re
   - **The credential question is settled.** The Worker holds a restricted Sprites token for the prefix `brain-`, as a Worker secret, never an org token. Brains are named `brain-<n>`. The Worker finds the current Brain by an `active` label, which moves at a Brain move or rebuild, so it must not hard-code a Sprite name or URL. For this prototype the POC Brain `opencode` is fine.
   - **Previews:** the `brain-` token can't open Sandbox URLs. A preview route needs either a second token for `sbx-` in the Worker, or a path through the Brain. That's for this prototype and [Previews and background jobs on a Sandbox](12-previews-and-background-jobs.md) to settle.
   - **MCP login callback route:** add `GET /oauth/callback` (exact path to be decided). It passes `code` and `state` to a Brain plugin's RPC, and that plugin requests OpenCode's loopback listener. It shouldn't require a Sign-in cookie, because the browser that finishes consent may not share the PWA's cookies. The Brain checks `state`.
+- 2026-10-16, handoff after [Fly-only proof of concept](02-fly-only-poc.md#answer) closed (now unblocked; 02 and 09 are resolved):
+  - **The Brain is no longer stock `opencode serve`.** Proxy to the seams server (ADR 0004): branch `spike/brain-plugin-registration`, `sprite/seams/`, started by `brain/run.sh` as a Sprite Service. To serve the Sprite URL, register the Service with `--http-port` and make the server listen where the Sprite proxy reaches it. 02 never checked whether the proxy reaches `127.0.0.1`, so check that first. Control plane RPC goes to `/srv/brain` (`POST /api/rpc/{id}/{method}`, `x-opencode-directory: /srv/brain`). `brain.probe` (`whoami`, `project`) is a ready RPC target to relay.
+  - **Moved here from 02:** wake latency through the URL (warm and cold) and the SSE stream across a pause. A cold pause can't be forced (the Sprites docs: "you don't choose"); record one if it happens, otherwise say so. A warm pause happens about 1–10 s after the last activity once no Task is held.
+  - **Credential:** the design is a `brain-` restricted token as a Worker secret ([ticket 04](04-credentials-and-rebuild.md#answer)). Only the dashboard mints tokens, so either ask the User for one, or name the spike Brain `sbx-…` and use the existing `SPRITE_SPIKE_TOKEN` (prefix `sbx-`). [Ticket 14](14-probe-sprites-tokens-and-connectors.md) showed that prefix matching opens URLs, so the behaviour is the same. Read it with `mise exec -- fnox get SPRITE_SPIKE_TOKEN` from the repo root. The same token also reaches Sandbox URLs for previews.
+  - **Building Sprites:** `docs/agents/sprite-poc-spike.md` has the commands and gotchas, including ticket 24's: wrap the server so a crash kills its leftover ssh processes, and the startup sweep. `sprite/sandbox/setup-sandbox.sh` and `sprite/brain/setup-brain.sh` set up a Sandbox and the Brain's ssh to it. Destroy every spike Sprite when done (`sprite destroy --force <name>`); the User pays for them.
+  - **Cloudflare:** `npx wrangler` (4.151) is logged in to the User's account `a07a8aaa70c92c93aba98ced034eeb35`. A deployed spike Worker is public, so put a throwaway shared secret in front of it (sign-in is ticket 06), and delete the Worker afterwards. Load the `wrangler` and `workers-best-practices` skills before writing it.
