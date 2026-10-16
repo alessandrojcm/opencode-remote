@@ -1,7 +1,7 @@
 # Worker-to-Sprite proxy
 
 Type: prototype
-Status: open
+Status: claimed
 Blocked by: 02, 09
 Map: [../map.md](../map.md)
 
