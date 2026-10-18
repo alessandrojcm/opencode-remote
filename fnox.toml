@@ -7,3 +7,4 @@ service = "fnox"
 [secrets]
 SPRITE_SPIKE_TOKEN= { provider = "keychain", value = "SPRITE_SPIKE_TOKEN" }
 TIGRIS_PROBE_AWS_ACCESS_KEY_ID= { provider = "keychain", value = "TIGRIS_PROBE_AWS_ACCESS_KEY_ID" }
+SPRITE_TOKEN= { provider = "keychain", value = "SPRITE_TOKEN" }

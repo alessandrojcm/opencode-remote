@@ -7,4 +7,12 @@
       "description": "OpenCode V2 source: use for the SDK, the Cloudflare Durable Objects SDK, server, plugin API, and config behavior",
     },
   },
+  "mcp": {
+    "servers": {
+      "svelte": {
+        "type": "remote",
+        "url": "https://mcp.svelte.dev/mcp"
+      }
+    }
+  },
 }

@@ -32,6 +32,8 @@ What the results decide: if item 1 or item 2 fails, the Brain backup becomes the
 
 - 2026-10-15: Litestream run on a second throwaway Sprite (`ls-probe-2`, same generated 3.0 GiB database and writer), stopped by the User after about 12 min of bursty writes rather than the full hour. Sprite, bucket and key secret are deleted.
 
+- 2026-10-17, the User: record **Turso Sync as a possible alternative** to Litestream; no implementation or new probe requested. See the candidate below. This ticket stays resolved with the measured findings intact; backup remains optional, not a newly selected default. The parked multi-server design in [ticket 20](20-shared-session-store.md) is separate and stays parked.
+
 ## Answer
 
 **The Brain backup is an optional adapter, not a default** (the User, 2026-10-15). The product doesn't back up the Brain out of the box. A backup is a Brain plugin the User turns on and picks an adapter for. The two adapters measured here are Litestream to a private Tigris bucket and a daily age-encrypted copy. Neither is built in.
@@ -76,3 +78,16 @@ Two runs on the 3 GiB database (the first with the writer writing 5 rows/s throu
 - [Credentials and rebuild](04-credentials-and-rebuild.md#answer): the Brain backup (Q9) becomes an optional backup plugin with selectable adapters, off by default. Both measurements above feed the adapters.
 - Ticket 04 moves and rebuilds the Brain *from the backup*. With no adapter turned on, a rebuild has nothing to restore, and a move needs another way to copy the Brain's state, for example `rsync` over `sprite exec`, as Fly recommends ([Sprite maintenance](https://docs.fly.io/sprites/sprite-maintenance.md)). That's still to be settled.
 - [Where Brain plugins and Brain-wide settings load from](16-brain-plugin-placement.md): the backup plugin isn't one of the guarded always-on `brain.*` plugins.
+
+### Possible alternative: Turso Sync (unproven)
+
+Replace the Brain's OpenCode database connection with a local Turso Sync database, push changes to Turso Cloud, and bootstrap a replacement Brain from that remote database. This could remove the separate Litestream Service for OpenCode's database; it does not diagnose or fix the 95-row gap measured above.
+
+- **Injection seam, not a plugin hook:** current upstream `dev` exposes `Database.configuredClient(client)` for an Effect `SqlClient` layer, and the Effect SDK's `OpenCode.create(options, { overrides })` accepts layer-node replacements. A Turso Sync adapter would be host wiring alongside ADR 0004's existing replacements, not `ctx.storage` or a normal plugin database override. These are internal, version-pinned seams, not a documented public plugin contract ([database source](https://github.com/anomalyco/opencode/blob/dev/packages/core/src/database/database.ts), [SDK source](https://github.com/anomalyco/opencode/blob/dev/packages/sdk/src/effect/opencode.ts), [host source](https://github.com/anomalyco/opencode/blob/dev/packages/sdk/src/internal/host.ts)).
+- **Local-first sync:** `@tursodatabase/sync` writes locally and exposes explicit `push()`, `pull()` and sync-aware `checkpoint()` operations. Unlike the older libSQL embedded-replica default, writes need not go to the remote primary before committing locally. Remote durability begins only after a successful push ([Turso Sync usage](https://docs.turso.tech/sync)).
+- **Probe before choosing:** adapt to Effect `SqlClient` and verify OpenCode's actual migrations, SQL, pragmas, transactions and rollback behavior. Test generated data through write/push, Sprite pause/wake, interruption during push, destruction of the local copy, and bootstrap onto a fresh Brain; compare exact records. Measure initial bootstrap time, ongoing sync cost and WAL growth. No compatibility or recovery result is established yet.
+- **Durability boundary:** a timer alone can freeze when the Sprite pauses. Flush committed changes while the active-use Task is still held, before releasing it, and await a successful push wherever remote durability is promised. Define retry/failure behavior and the loss window for writes not yet pushed; don't assume a graceful shutdown runs.
+- **Single writer and cutover:** quiesce and fence the old Brain, finish its push, then bootstrap and enable the new Brain. Turso's last-push-wins behavior is not coordination for two live OpenCode hosts; this proposal does not reopen ticket 20.
+- **Coverage:** account explicitly for Project records and Project setups if they live outside this database, along with other required Brain files. Sync alone is not historical backup or protection against replicated accidental deletion; retention/point-in-time recovery and credential-bearing remote storage still need a decision.
+
+If that probe passes, Turso Sync could replace the Litestream option for this database. Until then, the optional adapters and open move/rebuild contract above remain unchanged.

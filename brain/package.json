@@ -1,0 +1,17 @@
+{
+  "name": "@remote-opencode/brain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "dev": "node --watch src/index.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@opencode/server": "2.0.32",
+    "@remote-opencode/contracts": "workspace:*",
+    "effect": "4.0.1"
+  }
+}

@@ -169,3 +169,5 @@ Handed on:
   - Daily age copy: up to a day of loss, 4–5 min of Sprite time under a Task, about a 1.5 min restore.
 
   Q9 and Q11 change: with no adapter turned on, a rebuild has nothing to restore from, and a move needs another way to copy the Brain's state.
+
+- 2026-10-17, the User: [ticket 18 records Turso Sync as a possible replacement for database replication](18-probe-litestream-to-tigris.md#possible-alternative-turso-sync-unproven), using the embedded host's database layer replacement. Untested: compatibility, push-before-pause durability, fresh-Brain bootstrap and coverage outside OpenCode's database. This is a candidate, not a selected default or a reopening of the parked multi-server design.

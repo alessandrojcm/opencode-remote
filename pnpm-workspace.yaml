@@ -1,0 +1,20 @@
+packages:
+  - pwa
+  - worker
+  - brain
+  - contracts
+
+allowBuilds:
+  "@parcel/watcher": true
+  esbuild: true
+  tree-sitter-bash: true
+  tree-sitter-powershell: true
+  workerd: true
+
+overrides:
+  effect: 4.0.1
+  "@effect/platform-node-shared": 4.0.1
+  "@effect/sql-d1": 4.0.1
+  "@effect/sql-sqlite-do": 4.0.1
+  vite: npm:@voidzero-dev/vite-plus-core@1.3.0
+  vitest: 5.0.5

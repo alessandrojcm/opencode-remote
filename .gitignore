@@ -2,3 +2,13 @@
 node_modules/
 .idea/
 .wrangler/
+dist/
+build/
+.svelte-kit/
+.vite/
+.vite-plus/
+.env
+.env.local
+.dev.vars
+.alchemy/
+worker/worker-configuration.d.ts

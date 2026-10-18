@@ -46,6 +46,10 @@ _Avoid_: Workspace, repo (when meaning the settings too)
 One OpenCode conversation with an agent, scoped to a Project. Its record lives on the Brain; its Shell commands run on the Project's Sandbox.
 _Avoid_: Run, thread, chat, login session
 
+**Preview**:
+A named entry for an application server in one Working copy, reached through a stable private URL. Its identity and definition survive sleep and Reset; its running process does not.
+_Avoid_: Deployment, Sprite URL, Session
+
 **Customization**:
 A skill, plugin, agent, command, instruction, or config a User (or the agent acting for them) adds to OpenCode, at one of two levels, as in vanilla OpenCode. A **global Customization** belongs to the User, applies to all their Projects, lives in their Config repos, and is loaded by the Brain independently of any Sandbox. A **Project Customization** lives in the Project's repository and persists through version control.
 _Avoid_: Extension, add-on, self-modification (as a noun)

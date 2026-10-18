@@ -1,0 +1,108 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import { Schema } from "effect";
+
+const DependencyVersions = Schema.Record(Schema.String, Schema.String);
+
+const Manifest = Schema.Struct({
+  dependencies: Schema.optionalKey(DependencyVersions),
+  devDependencies: Schema.optionalKey(DependencyVersions),
+  peerDependencies: Schema.optionalKey(DependencyVersions),
+});
+
+const Workspace = Schema.Struct({ overrides: DependencyVersions });
+
+export function checkVersions(root: string): string[] {
+  const read = (path: string) =>
+    Schema.decodeUnknownSync(Manifest)(JSON.parse(readFileSync(resolve(root, path), "utf8")));
+
+  const manifests = [
+    "package.json",
+    "pwa/package.json",
+    "worker/package.json",
+    "brain/package.json",
+    "contracts/package.json",
+  ].map(read);
+
+  const errors: string[] = [];
+
+  const dependency = (manifest: typeof Manifest.Type, name: string) =>
+    manifest.dependencies?.[name] ?? manifest.devDependencies?.[name];
+
+  const rootManifest = manifests[0]!;
+
+  const workspace = Schema.decodeUnknownSync(Workspace)(
+    parse(readFileSync(resolve(root, "pnpm-workspace.yaml"), "utf8")),
+  );
+
+  const client = dependency(manifests[1]!, "@opencode/client");
+  const server = dependency(manifests[3]!, "@opencode/server");
+
+  if (!client || client !== server)
+    errors.push(`OpenCode/client mismatch: server=${server}, client=${client}`);
+
+  for (const manifest of manifests) {
+    for (const [name, version] of Object.entries({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+    })) {
+      if (
+        !version.startsWith("workspace:") &&
+        !/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(version) &&
+        !/^npm:.+@\d+\.\d+\.\d+$/.test(version)
+      )
+        errors.push(`${name} must be pinned exactly: ${version}`);
+    }
+
+    if (dependency(manifest, "effect") !== dependency(rootManifest, "effect"))
+      errors.push("Effect must match in every workspace");
+  }
+
+  const installedServer = read("brain/node_modules/@opencode/server/package.json");
+
+  const installedClient = read("pwa/node_modules/@opencode/client/package.json");
+
+  const effect = dependency(rootManifest, "effect");
+
+  if (
+    dependency(installedServer, "effect") !== effect ||
+    installedClient.peerDependencies?.effect !== effect
+  )
+    errors.push("Effect does not match the OpenCode server/client release");
+
+  if (workspace.overrides.effect !== effect)
+    errors.push("Effect override must match the pinned version");
+
+  for (const name of ["@effect/platform-node-shared", "@effect/sql-d1", "@effect/sql-sqlite-do"]) {
+    if (workspace.overrides[name] !== effect)
+      errors.push(`${name} override must match pinned Effect`);
+  }
+
+  if (
+    workspace.overrides.vite !==
+    `npm:@voidzero-dev/vite-plus-core@${dependency(rootManifest, "vite-plus")}`
+  )
+    errors.push("Vite core alias must match Vite+");
+  const bundled = read("node_modules/vite-plus/package.json");
+
+  if (
+    dependency(rootManifest, "@oxlint/plugins") !== dependency(bundled, "oxlint")?.replace(/^=/, "")
+  )
+    errors.push("@oxlint/plugins must match Vite+'s bundled Oxlint version");
+
+  if (workspace.overrides.vitest !== dependency(bundled, "vitest"))
+    errors.push("Vitest override must match Vite+'s bundled version");
+
+  return errors;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const errors = checkVersions(process.argv[2] ?? process.cwd());
+
+  if (errors.length) {
+    console.error(errors.join("\n"));
+    process.exitCode = 1;
+  } else console.log("Exact dependency pins and OpenCode/client/Effect alignment verified.");
+}

@@ -1,0 +1,4 @@
+# Public TEST-ONLY configuration. Never use this issuer/key in production.
+LOCAL_JWT_ISSUER="http://local-access.test"
+LOCAL_JWT_AUDIENCE="remote-opencode-local"
+LOCAL_JWT_JWKS='{"keys":[{"kty":"OKP","crv":"Ed25519","x":"zEEZ7X6rwhBW5UcGkSi7UxfIDuYlVQfk9x6NmSA5FmM","kid":"local-test","alg":"EdDSA"}]}'

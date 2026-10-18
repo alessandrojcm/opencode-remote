@@ -17,6 +17,13 @@ Graduated from [PWA scope, sign-in and API contract](06-pwa-sign-in-and-api-cont
 
 ## Answer
 
+**Runtime/package-manager update, 2026-10-18:** the User chose Node for the Brain
+and development tooling, and pnpm for workspaces and dependency installation.
+This supersedes the Bun choice below; Vite+ and the four package boundaries
+remain. Ticket 26 verifies authenticated OpenCode embedding on Node; the current
+[spec](../spec.md) carries this runtime choice. Earlier grilling comments remain
+the historical decision record.
+
 Resolved 2026-10-16 by grilling (one session, six rounds). **One Cloudflare Worker serves a static SvelteKit PWA and a thin gateway written in Effect. All product state and routes live on the Brain as plugin RPC. The repo is one Vite+ monorepo on Bun. Alchemy manages the Cloudflare side as IaC, and runtime Sprites calls go through `@fly/sprites` behind an Effect service.**
 
 1. **App shape:** one Worker. It serves SvelteKit built with `adapter-static` (`ssr = false`) from Static Assets, with an SPA fallback and `run_worker_first` for `/api/*`, `/auth/*` and `/oauth/*`, beside a hand-written gateway (durable-runners 30). The PWA needs no server. The Worker is the only gateway, because it holds the Sprites tokens and OpenCode's password, verifies Access, enforces the allowlist, runs Brain Move and Rebuild while the Brain is gone, and is the MCP callback's fixed address. Fronting the Brain with `cloudflared` would keep it awake (ticket 05).
