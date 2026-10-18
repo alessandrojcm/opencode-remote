@@ -17,6 +17,18 @@ allowlisted requests to the Brain's private Sprite URL.
 This is not production Cloudflare Access integration. There is no Brain proxy,
 OAuth callback, Preview routing, move/rebuild orchestration or deployment yet.
 
+Ticket 30 adds unexposed server-side foundations: `BrainRpc` uses the pinned
+OpenCode Effect client, fixes control calls at `/srv/brain`, and keeps Project
+arguments explicit. Sprite URL Bearer auth and OpenCode's base64
+`opencode:<password>` `auth_token` are separate. Redirects are not followed, and
+errors discard upstream URLs/messages so neither credential reaches a caller.
+The future gateway allowlist must remain hand-written, not generated from RPC
+definitions. No product route or secret binding is enabled by this foundation.
+
+The build/test configs share the SDK metadata alias. See the
+[Sprites transport instructions](../sprites/README.md) before using exec:
+workerd must use `openSpriteExec`, not the Node SDK's WebSocket constructor.
+
 ## Responsibilities and boundaries
 
 The Worker will enforce sign-in and the explicit proxy allowlist, retain gateway

@@ -66,6 +66,15 @@ exercise generic rules in Svelte scripts, Effect tag handling, unsafe dictionary
 intersections and stable Svelte formatting. The version check keeps
 `@oxlint/plugins` aligned with Vite+'s bundled Oxlint.
 
+The separate local `repo/require-test-directory` rule in
+`tooling/oxlint/test-layout.ts` requires test/spec files and modules importing
+known test runners to live under their workspace's `test/`. It runs at error
+severity in root verification; CLI integration tests cover rejected locations,
+allowed nested tests/setup helpers, and the browser-provider config import.
+Arbitrary test-only helpers and live scripts without these markers still need
+placement review. File moves are not autofixed. Keep this repository-specific
+rule separate from the vendored anti-slop plugin.
+
 Vendored source and local adaptations are recorded in
 [`tooling/oxlint/anti-slop/UPSTREAM.md`](../../tooling/oxlint/anti-slop/UPSTREAM.md).
 Effect import rules resolve relative project imports, not package aliases;

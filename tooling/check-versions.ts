@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { Schema } from "effect";
+import { spritesSdkVersion } from "../sprites/src/metadata.ts";
 
 const DependencyVersions = Schema.Record(Schema.String, Schema.String);
 
@@ -24,6 +25,7 @@ export function checkVersions(root: string): string[] {
     "worker/package.json",
     "brain/package.json",
     "contracts/package.json",
+    "sprites/package.json",
   ].map(read);
 
   const errors: string[] = [];
@@ -40,10 +42,19 @@ export function checkVersions(root: string): string[] {
   const client = dependency(manifests[1]!, "@opencode/client");
   const server = dependency(manifests[3]!, "@opencode/server");
 
+  if (dependency(manifests[5]!, "@fly/sprites") !== spritesSdkVersion)
+    errors.push("Sprites metadata alias must match the pinned SDK version");
+
   if (!client || client !== server)
     errors.push(`OpenCode/client mismatch: server=${server}, client=${client}`);
 
   for (const manifest of manifests) {
+    for (const name of ["@opencode/client", "@opencode/schema"]) {
+      const version = dependency(manifest, name);
+
+      if (version && version !== server) errors.push(`${name} must match the OpenCode server`);
+    }
+
     for (const [name, version] of Object.entries({
       ...manifest.dependencies,
       ...manifest.devDependencies,

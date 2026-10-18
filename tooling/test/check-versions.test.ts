@@ -3,10 +3,23 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { checkVersions } from "./check-versions";
+import { checkVersions } from "../check-versions.ts";
 
 test("accepts the installed dependency set", () => {
   expect(checkVersions(process.cwd())).toEqual([]);
+});
+
+test("rejects a Sprites SDK pin that drifts from its workerd metadata shim", () => {
+  withVersionFixture((root) => {
+    const path = resolve(root, "sprites/package.json");
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    manifest.dependencies["@fly/sprites"] = "0.2.4";
+    writeFileSync(path, JSON.stringify(manifest));
+
+    expect(checkVersions(root)).toContain(
+      "Sprites metadata alias must match the pinned SDK version",
+    );
+  });
 });
 
 function withVersionFixture(run: (root: string) => void) {
@@ -20,6 +33,7 @@ function withVersionFixture(run: (root: string) => void) {
       "worker/package.json",
       "brain/package.json",
       "contracts/package.json",
+      "sprites/package.json",
       "brain/node_modules/@opencode/server/package.json",
       "pwa/node_modules/@opencode/client/package.json",
       "node_modules/vite-plus/package.json",

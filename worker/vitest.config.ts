@@ -1,9 +1,11 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
 import { testAudience, testIssuer, testJwks } from "../tooling/test/jwt";
+import { spritesMetadataAlias } from "./sprites-alias.ts";
 
 export default defineConfig({
   plugins: [
+    spritesMetadataAlias(),
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
       miniflare: {

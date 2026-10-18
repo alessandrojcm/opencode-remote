@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { expect, test } from "vite-plus/test";
@@ -18,6 +18,44 @@ function withQualityFixture(run: (root: string) => void) {
 function runTool(...args: string[]) {
   return spawnSync(resolve("node_modules/.bin/vp"), args, { encoding: "utf8", timeout: 15000 });
 }
+
+test("test layout rule rejects misplaced tests and runner imports but allows workspace test directories", () => {
+  const root = mkdtempSync(resolve("test-layout-fixture-"));
+
+  try {
+    const cases = [
+      { path: "root.test.ts", source: "export {};", rejected: true },
+      { path: "src/probe.spec.ts", source: "export {};", rejected: true },
+      { path: "src/test/probe.test.ts", source: "export {};", rejected: true },
+      { path: "src/probe.ts", source: 'import "vite-plus/test";', rejected: true },
+      { path: "src/node-probe.ts", source: 'import "node:test";', rejected: true },
+      { path: "src/browser-probe.ts", source: 'import "vite-plus/test/browser";', rejected: true },
+      { path: "test/probe.test.ts", source: 'import "vite-plus/test";', rejected: false },
+      { path: "test/nested/probe.spec.ts", source: "export {};", rejected: false },
+      { path: "test/setup.ts", source: 'import "vite-plus/test";', rejected: false },
+      { path: "src/ordinary.ts", source: "export {};", rejected: false },
+      {
+        path: "vite.config.ts",
+        source: 'import "vite-plus/test/browser-playwright";',
+        rejected: false,
+      },
+    ];
+
+    for (const fixture of cases) {
+      const file = resolve(root, fixture.path);
+      mkdirSync(resolve(file, ".."), { recursive: true });
+      writeFileSync(file, `${fixture.source}\n`);
+      const result = runTool("lint", file);
+      const output = result.stdout + result.stderr;
+
+      expect(result.status, `${fixture.path}: ${output}`).toBe(fixture.rejected ? 1 : 0);
+
+      if (fixture.rejected) expect(output).toContain("repo(require-test-directory)");
+    }
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+}, 30000);
 
 test("generic anti-slop rules run inside Svelte script blocks", () => {
   withQualityFixture((root) => {

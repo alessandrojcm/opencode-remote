@@ -14,7 +14,7 @@ export default defineConfig({
   ],
   test: {
     name: "pwa",
-    include: ["src/**/*.test.ts", "test/**/*.test.ts"],
+    include: ["test/**/*.test.ts"],
     setupFiles: ["./test/setup.ts"],
     browser: {
       enabled: true,

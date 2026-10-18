@@ -22,16 +22,17 @@ required. Existing Fly/fnox mise entries remain for research.
 
 ## Workspaces
 
-| Directory                           | Responsibility                                               |
-| ----------------------------------- | ------------------------------------------------------------ |
-| [`pwa/`](pwa/README.md)             | SvelteKit static SPA; browser code only                      |
-| [`worker/`](worker/README.md)       | Gateway and static asset host in workerd                     |
-| [`brain/`](brain/README.md)         | Loopback Node server; future embedded OpenCode/runtime       |
-| [`contracts/`](contracts/README.md) | Runtime-neutral Effect schemas; emitted ESM and declarations |
-| `tooling/`                          | Dependency alignment checks, smoke tests and JWT fixtures    |
-| `infra/`                            | Reserved for the Cloudflare Alchemy stack in ticket 33       |
+| Directory                           | Responsibility                                                        |
+| ----------------------------------- | --------------------------------------------------------------------- |
+| [`pwa/`](pwa/README.md)             | SvelteKit static SPA; browser code only                               |
+| [`worker/`](worker/README.md)       | Gateway and static asset host in workerd                              |
+| [`brain/`](brain/README.md)         | Loopback Node server; future embedded OpenCode/runtime                |
+| [`contracts/`](contracts/README.md) | Runtime-neutral Effect schemas; emitted ESM and declarations          |
+| [`sprites/`](sprites/README.md)     | Shared Sprites Effect service and Node/workerd transport verification |
+| `tooling/`                          | Dependency alignment checks, smoke tests and JWT fixtures             |
+| `infra/`                            | Reserved for the Cloudflare Alchemy stack in ticket 33                |
 
-Contracts build before consumers. The Worker build depends on the PWA build and
+Contracts and Sprites build before consumers. The Worker build depends on the PWA build and
 copies its output as static assets. Build before tests/typechecks on a fresh
 install:
 

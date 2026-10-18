@@ -12,6 +12,7 @@
   "dependencies": {
     "@opencode/server": "2.0.32",
     "@remote-opencode/contracts": "workspace:*",
+    "@remote-opencode/sprites": "workspace:*",
     "effect": "4.0.1"
   }
 }

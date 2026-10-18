@@ -44,11 +44,13 @@ export default defineConfig({
       "**/worker-configuration.d.ts",
     ],
     jsPlugins: [
+      { name: "repo", specifier: "./tooling/oxlint/test-layout.ts" },
       { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
       { name: "anti-slop", specifier: "./tooling/oxlint/anti-slop/index.ts" },
       { name: "anti-slop-effect", specifier: "./tooling/oxlint/anti-slop/effect/index.ts" },
     ],
     rules: {
+      "repo/require-test-directory": "error",
       "vite-plus/prefer-vite-plus-imports": "error",
       "oxc/no-accumulating-spread": "error",
       "anti-slop/no-array-filter-map": "error",
@@ -87,7 +89,8 @@ export default defineConfig({
       "worker/vitest.config.ts",
       "brain/vite.config.ts",
       "contracts/vite.config.ts",
-      { test: { name: "tooling", include: ["tooling/**/*.test.ts"] } },
+      "sprites/vite.config.ts",
+      { test: { name: "tooling", include: ["tooling/test/**/*.test.ts"] } },
     ],
   },
 });

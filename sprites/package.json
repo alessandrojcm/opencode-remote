@@ -1,0 +1,23 @@
+{
+  "name": "@remote-opencode/sprites",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./metadata": "./src/metadata.ts"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vp test run",
+    "test:live": "node test/live-smoke.ts"
+  },
+  "dependencies": {
+    "@fly/sprites": "0.2.3",
+    "effect": "4.0.1"
+  }
+}

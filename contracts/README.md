@@ -6,9 +6,9 @@
 
 ## Current implementation
 
-The package exports one Effect Schema, `Health`, describing the scaffold health
-responses: a `brain` or `worker` service with status `ok`. Tests accept valid
-responses and reject an unknown service. This is not yet a product RPC contract.
+The package exports `Health` for scaffold health responses and RPC conventions
+(`Rpc`, `ProjectArgument`, `brainDirectory`). Feature-specific methods remain in
+their feature tickets.
 
 Vite+ packages the library into:
 
@@ -29,6 +29,19 @@ Keep definitions usable in a browser, Node and workerd. Do not import filesystem
 APIs, Cloudflare bindings, credentials, server handlers or application state.
 Implementations live in their owning runtime packages; generic helpers do not
 belong here merely because multiple packages could use them.
+
+Define methods with the pinned OpenCode `Rpc.define` (re-exported from
+`@opencode/schema/rpc`) and native Effect Schema input/output/error values.
+Project-scoped inputs spread `ProjectArgument.fields`; the explicit `project`
+argument is independent of the control Location, which is always `/srv/brain`.
+Use JSON-compatible codecs requiring no runtime services. Use the Effect client
+for native Effect Schema definitions, not the Promise client's portable-only RPC
+subclient. Contracts do not register plugins or authorize gateway routes.
+
+The Worker's server-side `BrainRpc` service adds private Sprite auth separately
+from OpenCode's password. Its safe foundation errors deliberately omit upstream
+messages/data; feature-specific error handling belongs with feature RPCs. Never
+include management credentials in a browser contract.
 
 OpenCode's own API remains described by its pinned upstream client/server
 packages; this library must not duplicate those API definitions.

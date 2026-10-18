@@ -3,6 +3,7 @@ packages:
   - worker
   - brain
   - contracts
+  - sprites
 
 allowBuilds:
   "@parcel/watcher": true
