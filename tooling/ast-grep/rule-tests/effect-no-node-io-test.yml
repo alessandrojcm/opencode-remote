@@ -1,0 +1,25 @@
+id: effect-no-node-io
+valid:
+  - |
+    import path from "node:path";
+  - |
+    import { fileURLToPath } from "node:url";
+  - |
+    // effect-boundary: Node's module hooks have no Effect equivalent
+    import { registerHooks } from "node:module";
+  - |
+    import { FileSystem } from "effect";
+invalid:
+  - |
+    import fs from "node:fs";
+  - |
+    import { readFile } from "node:fs/promises";
+  - |
+    import { spawn } from "child_process";
+  - |
+    export { createServer } from "node:http";
+  - |
+    const fs = await import("node:fs");
+  - |
+    // effect-boundary:
+    import { setTimeout } from "node:timers/promises";

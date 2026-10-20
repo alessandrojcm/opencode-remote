@@ -1,0 +1,27 @@
+id: effect-no-map-in-layer
+valid:
+  - |
+    const reasons = new Map([["ENOENT", "NotFound"]]);
+  - |
+    export const layer = Layer.effect(
+      Clients,
+      Effect.gen(function* () {
+        const clients = yield* RcMap.make({ lookup: connect });
+        return Clients.of({ get: (key) => RcMap.get(clients, key) });
+      }),
+    );
+invalid:
+  - |
+    export const layer = Layer.effect(
+      Spawners,
+      Effect.gen(function* () {
+        const spawners = new Map();
+        return (sandbox) => spawners.get(sandbox);
+      }),
+    );
+  - |
+    class Transports extends Context.Service<Transports, Lookup>()("Transports") {
+      static layer = () => {
+        return Layer.succeed(Transports, lookup(new Map()));
+      };
+    }

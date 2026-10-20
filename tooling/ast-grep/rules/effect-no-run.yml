@@ -1,0 +1,14 @@
+id: effect-no-run
+language: TypeScript
+severity: error
+message: >-
+  Effect.run* leaves the Effect runtime and drops its services, scope, logging and tracing. Fork with Effect.forkScoped/FiberSet, or at a real Promise boundary use a runtime captured from the layer (FiberSet.makeRuntimePromise, Effect.runPromiseWith) under `// effect-boundary: <reason>`.
+note: docs/agents/effect-architecture.md#boundaries
+rule:
+  kind: member_expression
+  pattern: Effect.$RUN
+  not:
+    matches: effect-boundary
+constraints:
+  RUN:
+    regex: ^run

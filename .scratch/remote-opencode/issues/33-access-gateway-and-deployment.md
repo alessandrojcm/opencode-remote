@@ -28,3 +28,7 @@ A deployed, deny-by-default gateway serving the public static shell while protec
 ## References
 
 [Proxy probe](05-worker-to-sprite-proxy.md), [Sign-in](06-pwa-sign-in-and-api-contract.md), [stack](25-control-plane-stack.md). Final CI release/rollback is ticket 47; this ticket supplies the initial deployment path.
+
+## Comments
+
+- 2026-10-20: The Effect conformance of `worker/src/index.ts` (ticket 50 had handed it here) moved to [ticket 51](51-worker-effect-conformance.md), so `verify` doesn't wait on this ticket. Build the gateway on ticket 51's Effect handler.

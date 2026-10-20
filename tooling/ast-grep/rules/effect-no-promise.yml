@@ -1,0 +1,28 @@
+id: effect-no-promise
+language: TypeScript
+severity: error
+message: >-
+  Promise code in Effect code. Write it as an Effect (Effect.gen, Effect.fn, Stream); wrap a third-party Promise once with Effect.tryPromise, or mark a real boundary with `// effect-boundary: <reason>`.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  any:
+    - pattern: new Promise($$$)
+    - kind: member_expression
+      pattern: Promise.$METHOD
+    - kind: call_expression
+      has:
+        field: function
+        kind: member_expression
+        has:
+          field: property
+          regex: ^then$
+    - any:
+        - kind: function_declaration
+        - kind: function_expression
+        - kind: arrow_function
+        - kind: method_definition
+      regex: ^((public|private|protected|static|override|readonly)\s+)*async\b
+  not:
+    any:
+      - matches: effect-boundary
+      - matches: effect-wrapped

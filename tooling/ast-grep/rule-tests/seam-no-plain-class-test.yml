@@ -1,0 +1,23 @@
+id: seam-no-plain-class
+valid:
+  - |
+    export class Missing extends Schema.TaggedError<Missing>()("Missing", { path: Schema.String }) {}
+  - |
+    export class Router extends Context.Service<Router, RouterShape>()("Router") {}
+  - |
+    export class Route extends Schema.Class<Route>("Route")({ prefix: Schema.String }) {}
+  - |
+    // effect-boundary: Node's resolve hooks need a stateful object with this shape
+    class Resolver {
+      resolve() {}
+    }
+invalid:
+  - |
+    export class Router {
+      #routes = [];
+      add(route) { this.#routes.push(route); }
+    }
+  - |
+    abstract class Backend {
+      abstract read(file: string): Uint8Array;
+    }

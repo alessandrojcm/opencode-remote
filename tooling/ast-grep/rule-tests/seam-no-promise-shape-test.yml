@@ -1,0 +1,25 @@
+id: seam-no-promise-shape
+valid:
+  - |
+    export interface MirrorRefresh {
+      readonly refresh: (directory: string) => Effect.Effect<void, MirrorError>;
+    }
+    export class PluginMirror extends Context.Service<PluginMirror, MirrorRefresh>()("PluginMirror") {}
+  - |
+    // No service in this file: a portable Promise API.
+    export interface Backend {
+      readonly read: (file: string) => Promise<Uint8Array>;
+    }
+invalid:
+  - |
+    export interface MirrorRefresh {
+      readonly refresh: (directory: string) => Promise<void>;
+    }
+    export class PluginMirror extends Context.Service<PluginMirror, MirrorRefresh>()("PluginMirror") {}
+  - |
+    export class Uploads extends Context.Service<Uploads, {
+      upload(file: string): Promise<void>;
+    }>()("Uploads") {}
+  - |
+    type Subscription = { readonly close: () => PromiseLike<void> };
+    export class Watches extends Context.Service<Watches, Lookup>()("Watches") {}

@@ -1,0 +1,23 @@
+id: effect-no-node-io
+language: TypeScript
+severity: error
+message: >-
+  Node I/O module in Effect code. Use FileSystem, ChildProcessSpawner, HttpServer/HttpClient, Socket or Schedule from effect, or mark a real boundary with `// effect-boundary: <reason>`.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  kind: string
+  regex: ^["'](node:)?(fs|fs/promises|child_process|http|https|http2|net|dgram|tls|timers|timers/promises|readline|module|worker_threads)["']$
+  any:
+    - inside:
+        any:
+          - kind: import_statement
+          - kind: export_statement
+    - inside:
+        kind: arguments
+        inside:
+          kind: call_expression
+          has:
+            field: function
+            kind: import
+  not:
+    matches: effect-boundary

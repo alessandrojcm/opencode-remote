@@ -1,0 +1,10 @@
+id: effect-no-process-env
+language: TypeScript
+severity: error
+message: >-
+  process.env in Effect code. Read configuration through Config (Config.String, Config.Port, Config.Redacted, ...) so it is typed, validated and replaceable with a ConfigProvider in tests.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  pattern: process.env
+  not:
+    matches: effect-boundary

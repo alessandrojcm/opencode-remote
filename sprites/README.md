@@ -11,8 +11,16 @@ Brain, and `brain-` for Worker Brain-management operations. These prefixes are
 also checked locally before named operations; list rejects cross-prefix results.
 The credential must be dashboard-restricted in production. The wrapper does not
 inspect/mint tokens or prove Fly's enforcement. There is no environment-token
-fallback and nothing installs credentials in a Sandbox. Tests can replace the
-whole `SpritesSdk` adapter without opening real connections.
+fallback and nothing installs credentials in a Sandbox.
+
+`Sprites` sits on the `SpritesSdk` service (the unrestricted platform, Effect
+methods, upstream failures already redacted). `SpritesSdk.layer(token)` wraps
+`@fly/sprites`; `SpritesSdk.layerTest({ sprites, exec })` is an in-memory
+organisation. `Sprites.layerWithSdk({ prefix })` applies the prefix policy over
+whichever one is provided, and `Sprites.layer(credential)` is that over the
+production SDK. `test/service.test.ts` runs one contract suite against both:
+the production layer through a stubbed `globalThis.fetch` REST API, except exec,
+which needs the SDK's WebSocket and is covered only by the live smoke.
 
 `SpriteInfo` picks data fields from the SDK's `Sprite` type, preserving its
 optional metadata. Exec returns the SDK's `ExecResult`, including string or
@@ -27,10 +35,12 @@ removing its package-file read and host-process detection. Keep the constant
 aligned with the exact SDK pin.
 
 **Do not use `Sprites.exec` in workerd.** Its Node SDK transport supplies headers
-to the WebSocket constructor. Use `worker/src/sprites-exec.ts`'s scoped
-`openSpriteExec` instead: authenticated `fetch` upgrade, non-TTY binary framing,
-and close on scope exit. Callers must handle stdout/stderr/exit frames and bound
-their receive work. This is not a browser terminal API or a public gateway route.
+to the WebSocket constructor. Use the `SpriteExec` service in `worker/src/sprites-exec.ts`
+instead: its scoped `open` does an authenticated `fetch` upgrade (`SpriteExec.layer`,
+which takes `FetchHttpClient.Fetch` from context), non-TTY binary framing, and close
+on scope exit. `SpriteExec.layerTest` answers upgrades in memory. Callers must
+handle stdout/stderr/exit frames and bound their receive work. This is not a
+browser terminal API or a public gateway route.
 
 ## Token accounting
 

@@ -1,0 +1,70 @@
+id: seam-no-passed-services
+valid:
+  - |
+    import { Watcher } from "@opencode/core/filesystem/watcher";
+    const layer = Effect.gen(function* () {
+      const router = yield* SandboxRouter;
+      return Watcher.Native.of({ subscribe: (input) => router.sandboxFor(input.target) });
+    });
+  - |
+    const layer = Layer.effect(Spawner, Effect.gen(function* () {
+      const routed = yield* RoutedSpawner;
+      return Layer.succeed(ChildProcessSpawner, routed);
+    }));
+  - |
+    const program = Effect.gen(function* () {
+      const port = yield* Config.Port("PORT");
+      const code = yield* handle.exitCode;
+      return describe(port, code);
+    });
+  - |
+    const layer = Effect.gen(function* () {
+      const sandbox = "sbx-a";
+      return routedWatcherLayer(sandbox);
+    });
+  - |
+    const run = helper(Effect.gen(function* () { yield* Foo; }));
+  - |
+    // A parameter that shares a name with a service yielded elsewhere in the file.
+    const upload = Effect.fn("upload")(function* (spawner, bundle) {
+      return yield* send(spawner, bundle);
+    });
+    const backend = Effect.gen(function* () {
+      const spawner = yield* BrainSpawner;
+      return spawner;
+    });
+  - |
+    // effect-boundary: OpenCode's LayerNode.replace takes a built implementation
+    const replacements = Effect.gen(function* () {
+      const router = yield* SandboxRouter;
+      return [routedProjectReplacement(router)];
+    });
+invalid:
+  - |
+    import { routedWatcherLayer } from "./routing/watcher.ts";
+    const layer = Effect.gen(function* () {
+      const router = yield* SandboxRouter;
+      return routedWatcherLayer("sbx-a", router);
+    });
+  - |
+    import { routedFSUtilLayer } from "./routing/routed-fs.ts";
+    const layer = Effect.gen(function* () {
+      const router = yield* SandboxRouter;
+      return routedFSUtilLayer({ router });
+    });
+  - |
+    const layer = Effect.gen(function* () {
+      const local = yield* FileSystem.FileSystem;
+      const files = yield* SandboxFileBackend;
+      return routedFSUtilLayer({ local: 1, remote: files });
+    });
+  - |
+    function makePluginMirror(router) { return { router }; }
+    export const layer = Layer.effect(PluginMirror, Effect.gen(function* () {
+      return makePluginMirror(yield* SandboxRouter);
+    }));
+  - |
+    const backend = Effect.gen(function* () {
+      const spawner = yield* BrainSpawner;
+      return upload(spawner, bundle);
+    });

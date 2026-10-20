@@ -1,0 +1,22 @@
+id: effect-no-throw
+valid:
+  - |
+    const failed = Effect.gen(function* () { return yield* new Missing({ path }); });
+  - |
+    // effect-boundary: Node's resolve hook must throw to reject a specifier
+    function resolve(specifier) {
+      throw new Error(specifier);
+    }
+  - |
+    const parsed = Effect.try({
+      try: () => {
+        if (!text) throw new Error("empty");
+        return parse(text);
+      },
+      catch: () => new ParseError(),
+    });
+invalid:
+  - |
+    function add(route) {
+      if (!route) throw new Error("missing");
+    }

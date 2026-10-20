@@ -22,6 +22,13 @@ let created = false;
 const directory = await mkdtemp(resolve(tmpdir(), "ticket30-live-bundle-"));
 let runtime: Miniflare | undefined;
 
+const destroyCreated = async () => {
+  if (!created) return;
+
+  await Effect.runPromise(sprites.destroy(name));
+  console.log(`LIVE_SMOKE_CLEANUP=${name}:destroyed`);
+};
+
 try {
   await Effect.runPromise(sprites.create(name, ["ticket30-smoke"]));
   created = true;
@@ -59,10 +66,7 @@ try {
     await runtime?.dispose();
   } finally {
     try {
-      if (created) {
-        await Effect.runPromise(sprites.destroy(name));
-        console.log(`LIVE_SMOKE_CLEANUP=${name}:destroyed`);
-      }
+      await destroyCreated();
     } finally {
       await rm(directory, { recursive: true });
     }

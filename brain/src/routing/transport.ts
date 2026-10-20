@@ -1,0 +1,326 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import {
+  ConfigProvider,
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Match,
+  Schema,
+  Stream,
+  type Scope,
+} from "effect";
+import type * as PlatformError from "effect/PlatformError";
+import * as ChildProcess from "effect/process/ChildProcess";
+import type { CommandOptions } from "effect/process/ChildProcess";
+import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner";
+import { BrainSpawner } from "./spawner.ts";
+
+// CONTRACT (ticket 50): the interface and service names below are shared by every slice.
+// Slice A owns the implementation (layers, BrainProcess, helpers) and may add to this file,
+// but must not change these shapes without the coordinator.
+
+/** Single-quotes a value for a POSIX shell. */
+export function shq(value: string) {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** Where a Sprite keeps user-installed tools and its runtime shims. */
+export const SANDBOX_PATH = `export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"`;
+
+export interface SandboxProcessOptions {
+  readonly stdin?: CommandOptions["stdin"];
+  readonly stdout?: CommandOptions["stdout"];
+  readonly stderr?: CommandOptions["stderr"];
+}
+
+export interface TerminalRequest {
+  /** The routed directory the terminal starts in, on the Sandbox. */
+  readonly cwd: string;
+  /** Without a command the Sandbox's login shell starts. */
+  readonly command?: string | undefined;
+  readonly args?: readonly string[] | undefined;
+  readonly env?: Readonly<Record<string, string>> | undefined;
+}
+
+/** A program the Brain's own pty runs to attach to a terminal on the Sandbox. */
+export interface TerminalProgram {
+  readonly command: string;
+  readonly args: string[];
+}
+
+/** `directory` could not be made a copy of the Sandbox's. */
+export class SandboxSyncError extends Schema.TaggedError<SandboxSyncError>()("SandboxSyncError", {
+  sandbox: Schema.String,
+  directory: Schema.String,
+  detail: Schema.String,
+}) {
+  override get message() {
+    return `Copy of ${this.directory} from ${this.sandbox} failed: ${this.detail}`;
+  }
+}
+
+/**
+ * What the Brain needs from one Sandbox's host, in callers' terms. How it gets there (ssh to a
+ * host alias, the Sprites exec API, this machine) belongs to the implementation.
+ */
+export interface SandboxTransport {
+  readonly sandbox: string;
+  /**
+   * Runs one POSIX shell line on the Sandbox without a terminal. stdin, stdout, stderr and the
+   * exit code pass straight through. The process is bound to the scope.
+   */
+  readonly run: (
+    line: string,
+    options?: SandboxProcessOptions,
+  ) => Effect.Effect<ChildProcessHandle, PlatformError.PlatformError, Scope.Scope>;
+  /** The program that opens a terminal on the Sandbox for the Brain's pty. */
+  readonly terminal: (request: TerminalRequest) => TerminalProgram;
+  /**
+   * Makes `directory` on the Brain an exact copy of the same path on the Sandbox, removing it
+   * on the Brain when the Sandbox has none.
+   */
+  readonly pull: (directory: string) => Effect.Effect<void, SandboxSyncError>;
+}
+
+/** The transport to each Sandbox, created on first use and reused. */
+export class SandboxTransports extends Context.Service<
+  SandboxTransports,
+  (sandbox: string) => SandboxTransport
+>()("@remote-opencode/SandboxTransports") {
+  /**
+   * Production: ssh to each Sandbox's host alias (the Sandbox name unless its settings say
+   * otherwise), and rsync over the same ssh for `pull`.
+   */
+  static readonly layer = (ssh: (sandbox: string) => SshOptions | undefined = () => undefined) =>
+    Layer.effect(
+      SandboxTransports,
+      Effect.gen(function* () {
+        const spawner = yield* BrainSpawner;
+        const brain = yield* BrainProcess;
+        const fs = yield* FileSystem.FileSystem;
+
+        /** Runs a command to completion, returning its exit code and trimmed stderr. */
+        const completed = (command: ChildProcess.Command) =>
+          Effect.gen(function* () {
+            const handle = yield* spawner.spawn(command);
+
+            const [exitCode, stderr] = yield* Effect.all(
+              [handle.exitCode, Stream.mkString(Stream.decodeText(handle.stderr))],
+              { concurrency: 2 },
+            );
+
+            return { exitCode: Number(exitCode), stderr: stderr.trim() };
+          }).pipe(Effect.scoped);
+
+        // A transport is closures over these services: nothing per Sandbox to share or cache.
+        return SandboxTransports.of((sandbox): SandboxTransport => {
+          const settings = ssh(sandbox) ?? {};
+          const command = settings.command ?? "ssh";
+          const host = settings.host ?? sandbox;
+          const options = settings.options ?? DEFAULT_SSH_OPTIONS;
+
+          // Its own process group, so killing the local client takes its children with it.
+          const run: SandboxTransport["run"] = (line, stdio) =>
+            spawner.spawn(
+              ChildProcess.make(command, ["-T", ...options, host, line], {
+                ...stdio,
+                detached: true,
+              }),
+            );
+
+          const failed = (directory: string, detail: string) =>
+            new SandboxSyncError({ sandbox, directory, detail });
+
+          // rsync over the same ssh; a failed copy of a directory the Sandbox no longer has
+          // means the Brain's copy goes too.
+          const pull = (directory: string) =>
+            Effect.gen(function* () {
+              yield* fs.makeDirectory(path.dirname(directory), { recursive: true });
+
+              const synced = yield* completed(
+                ChildProcess.make(
+                  "rsync",
+                  [
+                    "-a",
+                    "--checksum",
+                    "--delete",
+                    "-e",
+                    [command, "-T", ...options].map(shq).join(" "),
+                    `${host}:${directory}/`,
+                    `${directory}/`,
+                  ],
+                  { stdin: "ignore", stdout: "ignore" },
+                ),
+              );
+
+              if (synced.exitCode === 0) return;
+
+              const exists = yield* run(`test -d ${shq(directory)}`, {
+                stdin: "ignore",
+                stdout: "ignore",
+                stderr: "ignore",
+              }).pipe(
+                Effect.flatMap((handle) => handle.exitCode),
+                Effect.scoped,
+              );
+
+              if (Number(exists) === 0) return yield* failed(directory, synced.stderr);
+
+              yield* fs.remove(directory, { recursive: true, force: true });
+            }).pipe(
+              Effect.catchTag("PlatformError", (error) =>
+                Effect.fail(failed(directory, error.message)),
+              ),
+            );
+
+          return {
+            sandbox,
+            run,
+            terminal: (request) => ({
+              command,
+              args: [
+                "-tt",
+                ...options,
+                "-o",
+                "LogLevel=ERROR",
+                host,
+                terminalLine(request, brain.env),
+              ],
+            }),
+            pull,
+          };
+        });
+      }),
+    );
+
+  /**
+   * This machine: each "Sandbox" is the Brain's own disk and processes run under `sh -c`, so a
+   * `pull` has nothing to copy. For local development and tests.
+   */
+  static readonly layerLocal = Layer.effect(
+    SandboxTransports,
+    Effect.gen(function* () {
+      const spawner = yield* BrainSpawner;
+      const brain = yield* BrainProcess;
+
+      return SandboxTransports.of((sandbox) => ({
+        sandbox,
+        run: (line, options) =>
+          spawner.spawn(ChildProcess.make("sh", ["-c", line], { ...options, detached: true })),
+        terminal: (request) => ({ command: "sh", args: ["-c", terminalLine(request, brain.env)] }),
+        pull: () => Effect.void,
+      }));
+    }),
+  );
+}
+
+/** Per-Sandbox ssh settings from the routes file. */
+export interface SshOptions {
+  readonly command?: string | undefined;
+  readonly host?: string | undefined;
+  readonly options?: readonly string[] | undefined;
+}
+
+export interface BrainProcessInfo {
+  /** Tags every pid file this Brain boot leaves on a Sandbox, so a later boot can find them. */
+  readonly bootId: string;
+  /** The Brain's own environment; only variables a caller changed are sent to a Sandbox. */
+  readonly env: Readonly<Record<string, string | undefined>>;
+}
+
+/** Every variable the configuration provider (by default the process environment) holds. */
+const providerEnvironment = Effect.gen(function* () {
+  const provider = yield* ConfigProvider.ConfigProvider;
+  const env: Record<string, string> = {};
+
+  // The env provider splits names on `_` into a trie; walking it visits every full name once.
+  const visit = (at: ConfigProvider.Path): Effect.Effect<void, ConfigProvider.SourceError> =>
+    provider.load(at).pipe(
+      Effect.flatMap((node) => {
+        if (!node) return Effect.void;
+
+        if (node.value !== undefined && at.length > 0) env[at.join("_")] = node.value;
+
+        const children: ConfigProvider.Path = Match.value(node).pipe(
+          Match.tag("Record", (record) => [...record.keys]),
+          Match.tag("Array", (array) => Array.from({ length: array.length }, (_, index) => index)),
+          Match.orElse(() => []),
+        );
+
+        return Effect.forEach(children, (child) => visit([...at, child]), { discard: true });
+      }),
+    );
+
+  yield* visit([]);
+
+  return env;
+});
+
+/** Facts about this Brain process that routed code depends on. */
+export class BrainProcess extends Context.Service<BrainProcess, BrainProcessInfo>()(
+  "@remote-opencode/BrainProcess",
+) {
+  /** A fresh boot ID and the Brain's own environment, read once. */
+  static readonly layer = Layer.effect(
+    BrainProcess,
+    Effect.gen(function* () {
+      const env = yield* providerEnvironment.pipe(Effect.orDie);
+
+      return BrainProcess.of({ bootId: randomUUID().slice(0, 8), env });
+    }),
+  );
+
+  /** Fixed values, so tests can predict pid files and environment forwarding. */
+  static readonly layerTest = (info: BrainProcessInfo) =>
+    Layer.succeed(BrainProcess, BrainProcess.of(info));
+}
+
+const SKIPPED_ENV = new Set([
+  "PATH",
+  "HOME",
+  "PWD",
+  "OLDPWD",
+  "SHLVL",
+  "_",
+  "USER",
+  "LOGNAME",
+  "SHELL",
+  "TMPDIR",
+]);
+
+/**
+ * `env NAME='value' ` for the variables a caller added or changed relative to the Brain's own
+ * environment; the Sandbox keeps its own PATH, HOME and TMPDIR.
+ */
+export function envPrefix(
+  env: Readonly<Record<string, string | undefined>> | undefined,
+  brain: Readonly<Record<string, string | undefined>>,
+) {
+  const exports = Object.entries(env ?? {})
+    .filter(
+      (entry): entry is [string, string] =>
+        entry[1] !== undefined &&
+        /^[A-Za-z_][A-Za-z0-9_]*$/.test(entry[0]) &&
+        !SKIPPED_ENV.has(entry[0]) &&
+        brain[entry[0]] !== entry[1],
+    )
+    .map(([key, value]) => `${key}=${shq(value)}`);
+
+  return exports.length ? `env ${exports.join(" ")} ` : "";
+}
+
+/**
+ * The line a terminal runs on the Sandbox: the requested program, or the Sandbox's login shell
+ * (the Brain's configured shell path need not exist there), in the routed cwd.
+ */
+function terminalLine(request: TerminalRequest, brain: BrainProcessInfo["env"]) {
+  const program = request.command
+    ? [request.command, ...(request.args ?? [])].map(shq).join(" ")
+    : '"${SHELL:-bash}" -l';
+
+  return `${SANDBOX_PATH}; cd -- ${shq(request.cwd)} && exec ${envPrefix(request.env, brain)}${program}`;
+}
+
+const DEFAULT_SSH_OPTIONS = ["-o", "BatchMode=yes"];

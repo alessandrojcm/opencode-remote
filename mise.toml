@@ -1,4 +1,5 @@
 [tools]
+ast-grep = "0.51.0"
 flyctl = "latest"
 fnox = "latest"
 node = "26.12.0"

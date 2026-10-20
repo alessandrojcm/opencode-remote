@@ -7,10 +7,11 @@
     "build": "vp run -r build",
     "dev": "vp run @remote-opencode/contracts#build && vp -C pwa dev",
     "check:versions": "node tooling/check-versions.ts",
-    "typecheck": "vp run -r typecheck && tsc -p tooling/tsconfig.json",
+    "typecheck": "vp run --filter '!remote-opencode' typecheck && tsc -p tooling/tsconfig.json && pnpm run lint:effect",
     "test": "vp test run",
     "check": "vp check",
     "lint": "vp lint",
+    "lint:effect": "node tooling/lint-effect.ts",
     "format": "vp fmt --write",
     "format:check": "vp fmt --check",
     "verify": "pnpm run check:versions && pnpm run build && pnpm run typecheck && pnpm run test && pnpm run check"

@@ -1,0 +1,14 @@
+# A node is exempt when it, or any declaration or statement containing it, sits directly
+# below a `// effect-boundary: <reason>` comment. The reason is required.
+id: effect-boundary
+language: TypeScript
+rule:
+  any:
+    - follows:
+        kind: comment
+        regex: ^//\s*effect-boundary:\s*\S
+    - inside:
+        stopBy: end
+        follows:
+          kind: comment
+          regex: ^//\s*effect-boundary:\s*\S

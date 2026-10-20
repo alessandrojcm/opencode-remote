@@ -1,0 +1,121 @@
+import { Config, Effect, FileSystem, Option, Redacted, Schema } from "effect";
+
+const AbsolutePath = Schema.String.check(Schema.isPattern(/^\//));
+
+const SandboxName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/));
+
+const Ssh = Schema.Struct({
+  command: Schema.optional(Schema.String),
+  host: Schema.optional(Schema.String),
+  options: Schema.optional(Schema.Array(Schema.String)),
+});
+
+/**
+ * How Project plugin directories reach the Sandboxes. `copy` (the default) mirrors them to each
+ * Sandbox; `none` is for a local fixture whose Sandboxes share the Brain's disk, so the
+ * directories are already in place.
+ */
+export const PluginMirrorMode = Schema.Literals(["copy", "none"]);
+
+export type PluginMirrorMode = typeof PluginMirrorMode.Type;
+
+/**
+ * Provisioned Sandbox routes. Until Project creation owns these records, a JSON file lists
+ * each Working copy prefix and its Sandbox, plus optional ssh settings per Sandbox.
+ */
+export const RoutesFile = Schema.Struct({
+  sandboxes: Schema.optional(
+    Schema.Record(SandboxName, Schema.Struct({ ssh: Schema.optional(Ssh) })),
+  ),
+  pluginMirror: Schema.optional(PluginMirrorMode),
+  routes: Schema.Array(Schema.Struct({ prefix: AbsolutePath, sandbox: SandboxName })),
+});
+
+export type RoutesFile = typeof RoutesFile.Type;
+
+/** A listen port; unlike `Config.Port`, 0 asks the OS for a free one (tests use it). */
+const ListenPort = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 65_535 }));
+
+export const ProjectRoutesFile = Schema.Record(Schema.String, SandboxName);
+
+/** The Brain's settings could not be read: a missing password or an unreadable routes file. */
+export class BrainConfigError extends Schema.TaggedError<BrainConfigError>()("BrainConfigError", {
+  reason: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message() {
+    return this.reason;
+  }
+}
+
+export interface BrainConfig {
+  readonly password: Redacted.Redacted<string>;
+  readonly hostname: string;
+  readonly port: number;
+  readonly routes: RoutesFile;
+}
+
+/** Reads and validates the routes file; no file means no routes. */
+export const readRoutesFile = Effect.fn("BrainConfig.readRoutesFile")(function* (
+  file: Option.Option<string>,
+) {
+  if (Option.isNone(file)) return { routes: [] } satisfies RoutesFile;
+
+  const fs = yield* FileSystem.FileSystem;
+
+  const text = yield* fs
+    .readFileString(file.value)
+    .pipe(
+      Effect.mapError(
+        (cause) => new BrainConfigError({ reason: `Cannot read routes file ${file.value}`, cause }),
+      ),
+    );
+
+  return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(RoutesFile))(text).pipe(
+    Effect.mapError(
+      (cause) => new BrainConfigError({ reason: `Invalid routes file ${file.value}`, cause }),
+    ),
+  );
+});
+
+const readPassword = Effect.gen(function* () {
+  const inline = yield* Config.option(Config.Redacted("BRAIN_PASSWORD"));
+
+  // The environment provider treats an empty variable as unset.
+  if (Option.isSome(inline)) return inline.value;
+
+  const file = yield* Config.option(Config.String("BRAIN_PASSWORD_FILE"));
+
+  if (Option.isNone(file))
+    return yield* new BrainConfigError({
+      reason: "BRAIN_PASSWORD or BRAIN_PASSWORD_FILE is required",
+    });
+
+  const fs = yield* FileSystem.FileSystem;
+
+  const password = yield* fs.readFileString(file.value).pipe(
+    Effect.map((text) => text.trim()),
+    Effect.mapError(
+      (cause) => new BrainConfigError({ reason: `Cannot read password file ${file.value}`, cause }),
+    ),
+  );
+
+  if (password === "")
+    return yield* new BrainConfigError({ reason: `Password file ${file.value} is empty` });
+
+  return Redacted.make(password);
+});
+
+/** The Brain's settings from its environment: password, listen address and routes file. */
+export const brainConfig: Effect.Effect<
+  BrainConfig,
+  BrainConfigError | Config.ConfigError,
+  FileSystem.FileSystem
+> = Effect.gen(function* () {
+  const password = yield* readPassword;
+  const hostname = yield* Config.String("BRAIN_HOSTNAME").pipe(Config.withDefault("127.0.0.1"));
+  const port = yield* Config.schema(ListenPort, "PORT").pipe(Config.withDefault(4096));
+  const routes = yield* readRoutesFile(yield* Config.option(Config.String("BRAIN_ROUTES")));
+
+  return { password, hostname, port, routes };
+});

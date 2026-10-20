@@ -26,6 +26,7 @@ export function checkVersions(root: string): string[] {
     "brain/package.json",
     "contracts/package.json",
     "sprites/package.json",
+    "sandbox/package.json",
   ].map(read);
 
   const errors: string[] = [];
@@ -67,8 +68,11 @@ export function checkVersions(root: string): string[] {
         errors.push(`${name} must be pinned exactly: ${version}`);
     }
 
-    if (dependency(manifest, "effect") !== dependency(rootManifest, "effect"))
-      errors.push("Effect must match in every workspace");
+    const workspaceEffect = dependency(manifest, "effect");
+
+    // The portable Sandbox package deliberately has no dependencies.
+    if (workspaceEffect !== undefined && workspaceEffect !== dependency(rootManifest, "effect"))
+      errors.push("Effect must match in every workspace that uses it");
   }
 
   const installedServer = read("brain/node_modules/@opencode/server/package.json");

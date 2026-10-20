@@ -1,0 +1,16 @@
+id: effect-no-map-in-layer
+language: TypeScript
+severity: error
+message: >-
+  Mutable Map built inside a Layer. Use RcMap or Cache for per-key resources and Ref/SynchronizedRef for state, so lifetimes follow the layer's scope.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  pattern: new Map($$$)
+  inside:
+    stopBy: end
+    kind: call_expression
+    has:
+      field: function
+      regex: ^Layer\.
+  not:
+    matches: effect-boundary

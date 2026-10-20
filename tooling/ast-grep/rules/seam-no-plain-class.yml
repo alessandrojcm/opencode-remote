@@ -1,0 +1,15 @@
+id: seam-no-plain-class
+language: TypeScript
+severity: error
+message: >-
+  Plain class in Effect code. Describe the capability as an interface, implement it in a Layer (Context.Service with `layer` plus an alternative such as `layerTest`), and keep state in Ref/RcMap. Schema classes, tagged errors and services are fine.
+note: docs/agents/effect-architecture.md#seams
+rule:
+  any:
+    - kind: class_declaration
+    - kind: abstract_class_declaration
+  not:
+    any:
+      - has:
+          kind: class_heritage
+      - matches: effect-boundary

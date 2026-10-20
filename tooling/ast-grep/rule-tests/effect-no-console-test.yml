@@ -1,0 +1,9 @@
+id: effect-no-console
+valid:
+  - |
+    yield* Effect.logWarning("watch failed", error);
+invalid:
+  - |
+    console.warn("watch failed", error);
+  - |
+    console.log(`Brain listening at ${url}`);

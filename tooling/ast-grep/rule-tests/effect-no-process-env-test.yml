@@ -1,0 +1,11 @@
+id: effect-no-process-env
+valid:
+  - |
+    const password = yield* Config.Redacted("BRAIN_PASSWORD");
+  - |
+    const env = { ...options.env };
+invalid:
+  - |
+    const port = process.env.PORT;
+  - |
+    readBrainConfig(process.env);

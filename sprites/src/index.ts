@@ -1,5 +1,5 @@
 import { ExecError, SpritesClient, type Sprite, type ExecResult } from "@fly/sprites";
-import { Context, Effect, Layer, Redacted, Schema } from "effect";
+import { Context, Effect, Layer, Redacted, Ref, Schema } from "effect";
 
 export type SpriteInfo = Pick<Sprite, "id" | "name" | "status" | "labels" | "url">;
 
@@ -21,7 +21,7 @@ export interface RestrictedCredential {
   readonly token: Redacted.Redacted<string>;
 }
 
-export function checkSpriteName(credential: RestrictedCredential, name: string) {
+export function checkSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
   return (credential.prefix === "brain-" || credential.prefix === "sbx-") &&
     name.startsWith(credential.prefix) &&
     /^(brain|sbx)-[a-z0-9-]+$/.test(name)
@@ -29,110 +29,206 @@ export function checkSpriteName(credential: RestrictedCredential, name: string) 
     : Effect.fail(new SpritesError({ reason: "prefix" }));
 }
 
-export interface SpritesSdk {
-  readonly get: (name: string) => Promise<SpriteInfo>;
-  readonly create: (name: string, labels: readonly string[]) => Promise<SpriteInfo>;
-  readonly destroy: (name: string) => Promise<void>;
-  readonly list: (prefix: string) => Promise<readonly SpriteInfo[]>;
+/**
+ * The Sprites platform, unrestricted: no prefix policy and no name checks. Upstream failures
+ * are `SpritesError`s with reason `upstream` and no upstream message or cause; a nonzero
+ * command exit is an `ExecResult`, not a failure.
+ */
+export interface SpritesSdkInterface {
+  readonly get: (name: string) => Effect.Effect<SpriteInfo, SpritesError>;
+  /** Creates a Sprite reachable only by organisation admins, with these labels. */
+  readonly create: (
+    name: string,
+    labels: readonly string[],
+  ) => Effect.Effect<SpriteInfo, SpritesError>;
+  readonly destroy: (name: string) => Effect.Effect<void, SpritesError>;
+  readonly list: (prefix: string) => Effect.Effect<readonly SpriteInfo[], SpritesError>;
   readonly exec: (
     name: string,
-    argv: readonly string[],
-    signal: AbortSignal,
-  ) => Promise<ExecResult>;
+    argv: readonly [string, ...string[]],
+  ) => Effect.Effect<ExecResult, SpritesError>;
 }
 
-interface SpritesOptions extends RestrictedCredential {
-  readonly sdk?: SpritesSdk;
+const upstream = () => new SpritesError({ reason: "upstream" });
+
+export interface SpritesSdkTestOptions {
+  /** Sprites that exist before the first call. */
+  readonly sprites?: Iterable<SpriteInfo>;
+  /** Command results for existing Sprites; without it every exec fails upstream. */
+  readonly exec?: (name: string, argv: readonly [string, ...string[]]) => ExecResult;
 }
 
-export function makeSprites(options: SpritesOptions) {
-  const client = new SpritesClient(Redacted.value(options.token));
+type Organisation = Readonly<Record<string, SpriteInfo>>;
 
-  const sdk: SpritesSdk = options.sdk ?? {
-    get: (name: string) => client.getSprite(name),
-    create: (name: string, labels: readonly string[]) =>
-      client.createSprite(name, {
-        labels: [...labels],
-        urlSettings: { auth: "sprite", privateAccess: "admins" },
-      }),
-    destroy: (name: string) => client.deleteSprite(name),
-    list: (prefix: string) => client.listAllSprites(prefix),
-    exec: async (name: string, argv: readonly string[], signal: AbortSignal) => {
-      try {
-        return await client
-          .sprite(name)
-          .execFile(argv[0]!, argv.slice(1), { signal, timeout: 30000 });
-      } catch (error) {
-        if (error instanceof ExecError) return error.result;
+export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>()(
+  "@remote-opencode/SpritesSdk",
+) {
+  /** `@fly/sprites` over the network with this token. Exec uses the Node WebSocket transport. */
+  static readonly layer = (token: Redacted.Redacted<string>) =>
+    Layer.sync(SpritesSdk, () => {
+      const client = new SpritesClient(Redacted.value(token));
 
-        throw error;
-      }
-    },
-  };
+      return SpritesSdk.of({
+        get: (name) => Effect.tryPromise({ try: () => client.getSprite(name), catch: upstream }),
+        create: (name, labels) =>
+          Effect.tryPromise({
+            try: () =>
+              client.createSprite(name, {
+                labels: [...labels],
+                urlSettings: { auth: "sprite", privateAccess: "admins" },
+              }),
+            catch: upstream,
+          }),
+        destroy: (name) =>
+          Effect.tryPromise({ try: () => client.deleteSprite(name), catch: upstream }),
+        list: (prefix) =>
+          Effect.tryPromise({ try: () => client.listAllSprites(prefix), catch: upstream }),
+        exec: (name, [file, ...args]) =>
+          Effect.tryPromise({
+            try: (signal) =>
+              client
+                .sprite(name)
+                .execFile(file, args, { signal, timeout: 30000 })
+                .catch((error) => {
+                  if (error instanceof ExecError) return error.result;
 
-  const guard = (name: string) => checkSpriteName(options, name);
-
-  const record = (name: string, run: () => Promise<SpriteInfo>) =>
-    Effect.gen(function* () {
-      yield* guard(name);
-
-      const info = yield* Effect.tryPromise({
-        try: run,
-        catch: () => new SpritesError({ reason: "upstream" }),
+                  throw error;
+                }),
+            catch: upstream,
+          }),
       });
-
-      if (info.name !== name) return yield* new SpritesError({ reason: "invalid" });
-
-      return spriteInfo(info);
     });
 
-  return {
-    get: (name: string) => record(name, () => sdk.get(name)),
-    create: (name: string, labels: readonly string[]) =>
-      record(name, () => sdk.create(name, labels)),
-    destroy: (name: string) =>
-      guard(name).pipe(
-        Effect.andThen(
-          Effect.tryPromise({
-            try: () => sdk.destroy(name),
-            catch: () => new SpritesError({ reason: "upstream" }),
-          }),
-        ),
-      ),
-    list: () =>
+  /** An in-memory organisation: Sprites live in a `Ref` for the Layer's lifetime. */
+  static readonly layerTest = (options: SpritesSdkTestOptions = {}) =>
+    Layer.effect(
+      SpritesSdk,
       Effect.gen(function* () {
-        // Validate even at runtime; a malformed injected prefix must not list the organisation.
-        yield* guard(`${options.prefix}probe`);
-
-        const data = yield* Effect.tryPromise({
-          try: () => sdk.list(options.prefix),
-          catch: () => new SpritesError({ reason: "upstream" }),
-        });
-
-        yield* Effect.forEach(data, (info) => guard(info.name));
-
-        return data.map(spriteInfo);
-      }),
-    exec: (name: string, argv: readonly string[]) =>
-      Effect.gen(function* () {
-        yield* guard(name);
-
-        const command = yield* Schema.decodeUnknownEffect(ExecCommand)(argv).pipe(
-          Effect.mapError(() => new SpritesError({ reason: "invalid" })),
+        const state = yield* Ref.make<Organisation>(
+          Object.fromEntries([...(options.sprites ?? [])].map((info) => [info.name, info])),
         );
 
-        if (!command[0]) return yield* new SpritesError({ reason: "invalid" });
+        const existing = (name: string) =>
+          Ref.get(state).pipe(
+            Effect.flatMap((sprites) =>
+              Object.hasOwn(sprites, name)
+                ? Effect.succeed(sprites[name]!)
+                : Effect.fail(upstream()),
+            ),
+          );
 
-        return yield* Effect.tryPromise({
-          try: (signal) => sdk.exec(name, command, signal),
-          catch: () => new SpritesError({ reason: "upstream" }),
+        return SpritesSdk.of({
+          get: existing,
+          create: (name, labels) =>
+            Ref.modify(state, (sprites): readonly [SpriteInfo | undefined, Organisation] => {
+              if (Object.hasOwn(sprites, name)) return [undefined, sprites];
+
+              const info: SpriteInfo = {
+                id: `test-${name}`,
+                name,
+                status: "cold",
+                labels: [...labels],
+              };
+
+              return [info, { ...sprites, [name]: info }];
+            }).pipe(
+              Effect.flatMap((info) => (info ? Effect.succeed(info) : Effect.fail(upstream()))),
+            ),
+          destroy: (name) =>
+            existing(name).pipe(
+              Effect.andThen(
+                Ref.update(state, (sprites) =>
+                  Object.fromEntries(Object.entries(sprites).filter(([key]) => key !== name)),
+                ),
+              ),
+            ),
+          list: (prefix) =>
+            Ref.get(state).pipe(
+              Effect.map((sprites) =>
+                Object.values(sprites).filter((info) => info.name.startsWith(prefix)),
+              ),
+            ),
+          exec: (name, argv) =>
+            existing(name).pipe(
+              Effect.flatMap(() =>
+                options.exec ? Effect.succeed(options.exec(name, argv)) : Effect.fail(upstream()),
+              ),
+            ),
         });
       }),
-  };
+    );
 }
 
-export class Sprites extends Context.Service<Sprites, ReturnType<typeof makeSprites>>()(
+/**
+ * Sprites restricted to one credential's prefix. Every named operation checks the name
+ * before reaching the platform; list rejects results outside the prefix.
+ */
+export interface SpritesInterface {
+  readonly get: (name: string) => Effect.Effect<SpriteInfo, SpritesError>;
+  readonly create: (
+    name: string,
+    labels: readonly string[],
+  ) => Effect.Effect<SpriteInfo, SpritesError>;
+  readonly destroy: (name: string) => Effect.Effect<void, SpritesError>;
+  readonly list: () => Effect.Effect<readonly SpriteInfo[], SpritesError>;
+  readonly exec: (name: string, argv: readonly string[]) => Effect.Effect<ExecResult, SpritesError>;
+}
+
+export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
   "@remote-opencode/Sprites",
 ) {
-  static layer = (options: SpritesOptions) => Layer.succeed(Sprites, makeSprites(options));
+  /** Sprites over whichever `SpritesSdk` is provided. */
+  static readonly layerWithSdk = (policy: Pick<RestrictedCredential, "prefix">) =>
+    Layer.effect(
+      Sprites,
+      Effect.gen(function* () {
+        const sdk = yield* SpritesSdk;
+
+        const guard = (name: string) => checkSpriteName(policy, name);
+
+        const record = (name: string, run: Effect.Effect<SpriteInfo, SpritesError>) =>
+          Effect.gen(function* () {
+            yield* guard(name);
+
+            const info = yield* run;
+
+            if (info.name !== name) return yield* new SpritesError({ reason: "invalid" });
+
+            return spriteInfo(info);
+          });
+
+        return Sprites.of({
+          get: (name) => record(name, sdk.get(name)),
+          create: (name, labels) => record(name, sdk.create(name, labels)),
+          destroy: (name) => guard(name).pipe(Effect.andThen(sdk.destroy(name))),
+          list: () =>
+            Effect.gen(function* () {
+              // Validate even at runtime; a malformed prefix must not list the organisation.
+              yield* guard(`${policy.prefix}probe`);
+
+              const data = yield* sdk.list(policy.prefix);
+
+              yield* Effect.forEach(data, (info) => guard(info.name));
+
+              return data.map(spriteInfo);
+            }),
+          exec: (name, argv) =>
+            Effect.gen(function* () {
+              yield* guard(name);
+
+              const command = yield* Schema.decodeUnknownEffect(ExecCommand)(argv).pipe(
+                Effect.mapError(() => new SpritesError({ reason: "invalid" })),
+              );
+
+              if (!command[0]) return yield* new SpritesError({ reason: "invalid" });
+
+              return yield* sdk.exec(name, command);
+            }),
+        });
+      }),
+    );
+
+  /** Production: the credential's prefix over `@fly/sprites` with its token. */
+  static readonly layer = (credential: RestrictedCredential) =>
+    Sprites.layerWithSdk(credential).pipe(Layer.provide(SpritesSdk.layer(credential.token)));
 }

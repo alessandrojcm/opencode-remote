@@ -1,0 +1,15 @@
+id: effect-no-timers
+valid:
+  - |
+    yield* Effect.sleep("1 second");
+  - |
+    yield* work.pipe(Effect.timeout("5 seconds"));
+invalid:
+  - |
+    setTimeout(() => done(), 100);
+  - |
+    const timer = setInterval(poll, 1000);
+  - |
+    globalThis.setTimeout(retry, 10);
+  - |
+    queueMicrotask(flush);

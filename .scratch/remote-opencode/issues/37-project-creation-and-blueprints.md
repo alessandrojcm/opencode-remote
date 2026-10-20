@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 27, 32, 36
+Blocked by: 27, 32, 36, 53
 Slice: C
 Spec: [§4, §5](../spec.md#4-projects-and-sandbox-lifecycle)
 

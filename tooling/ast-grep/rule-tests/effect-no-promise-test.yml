@@ -1,0 +1,46 @@
+id: effect-no-promise
+valid:
+  - |
+    const read = Effect.tryPromise({ try: () => client.get(url), catch: toError });
+  - |
+    type Pending = Promise<void>;
+  - |
+    const f = function* () { yield* work; };
+  - |
+    // effect-boundary: the plugin Sandbox module's Backend contract is Promise-based
+    export function backend() {
+      return { read: async (file) => run(files.readFile(file)) };
+    }
+  - |
+    const socket = yield* Effect.tryPromise({
+      try: async (signal) => {
+        const response = await fetch(url, { signal });
+        return response.webSocket;
+      },
+      catch: () => new UpstreamError(),
+    });
+invalid:
+  - |
+    const p = new Promise((resolve) => resolve(1));
+  - |
+    await Promise.all(tasks);
+  - |
+    Promise.resolve(1);
+  - |
+    handle.then((process) => process.kill());
+  - |
+    async function load() {}
+  - |
+    export async function load() {}
+  - |
+    const load = async () => {};
+  - |
+    const load = async function () {};
+  - |
+    class Loader {
+      static async load() {}
+    }
+  - |
+    const handler = {
+      async fetch(request) { return new Response(); },
+    };

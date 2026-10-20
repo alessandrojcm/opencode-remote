@@ -1,0 +1,11 @@
+# Code inside Effect.tryPromise / Effect.promise / Effect.try: the one place third-party Promise
+# or throwing code is wrapped. Keep the wrapped body to the third-party call itself.
+id: effect-wrapped
+language: TypeScript
+rule:
+  inside:
+    stopBy: end
+    kind: call_expression
+    has:
+      field: function
+      regex: ^Effect\.(tryPromise|promise|try)$

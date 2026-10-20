@@ -4,6 +4,7 @@ packages:
   - brain
   - contracts
   - sprites
+  - sandbox
 
 allowBuilds:
   "@parcel/watcher": true

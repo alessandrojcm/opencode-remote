@@ -14,6 +14,14 @@ allowlisted requests to the Brain's private Sprite URL.
   paths do not fall back to the application shell.
 - Executes handler, authentication and deep-link tests inside workerd.
 
+`src/index.ts` is an Effect `HttpRouter` app turned into a web handler once per
+isolate with `HttpRouter.toWebHandler`. Workers only pass `env` to each `fetch`,
+so the `export default { fetch }` adapter (the file's one `effect-boundary`)
+provides it per request as the `WorkerEnv` service in the handler's context.
+Routes read bindings from `WorkerEnv`, not `process.env`. A missing or malformed
+local JWT configuration is a tagged error mapped to 503; a failed verification
+maps to 401.
+
 This is not production Cloudflare Access integration. There is no Brain proxy,
 OAuth callback, Preview routing, move/rebuild orchestration or deployment yet.
 
@@ -27,7 +35,8 @@ definitions. No product route or secret binding is enabled by this foundation.
 
 The build/test configs share the SDK metadata alias. See the
 [Sprites transport instructions](../sprites/README.md) before using exec:
-workerd must use `openSpriteExec`, not the Node SDK's WebSocket constructor.
+workerd must use the `SpriteExec` service, not the Node SDK's WebSocket
+constructor.
 
 ## Responsibilities and boundaries
 

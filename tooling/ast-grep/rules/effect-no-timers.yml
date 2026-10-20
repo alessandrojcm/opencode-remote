@@ -1,0 +1,13 @@
+id: effect-no-timers
+language: TypeScript
+severity: error
+message: >-
+  Timer callback in Effect code. Use Effect.sleep, Effect.timeout, Schedule or Effect.repeat so the work is interruptible and testable with TestClock.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: ^(globalThis\.)?(setTimeout|setInterval|setImmediate|queueMicrotask)$
+  not:
+    matches: effect-boundary

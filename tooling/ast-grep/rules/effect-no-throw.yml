@@ -1,0 +1,12 @@
+id: effect-no-throw
+language: TypeScript
+severity: error
+message: >-
+  throw in Effect code. Fail with a Schema.TaggedError (`return yield* new MyError(...)`), or mark a real boundary with `// effect-boundary: <reason>`.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  kind: throw_statement
+  not:
+    any:
+      - matches: effect-boundary
+      - matches: effect-wrapped

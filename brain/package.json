@@ -7,12 +7,21 @@
     "build": "vp pack",
     "dev": "node --watch src/index.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vp test run"
+    "test": "vp test run",
+    "test:live": "vp test run --config test/live/vite.config.ts"
   },
   "dependencies": {
+    "@effect/platform-node": "4.0.1",
+    "@opencode/core": "2.0.32",
+    "@opencode/plugin": "2.0.32",
+    "@opencode/schema": "2.0.32",
     "@opencode/server": "2.0.32",
+    "@opencode/util": "2.0.32",
     "@remote-opencode/contracts": "workspace:*",
+    "@remote-opencode/sandbox": "workspace:*",
     "@remote-opencode/sprites": "workspace:*",
-    "effect": "4.0.1"
+    "effect": "4.0.1",
+    "glob": "13.0.5",
+    "typescript": "6.0.3"
   }
 }

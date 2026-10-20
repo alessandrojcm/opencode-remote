@@ -34,6 +34,7 @@ function withVersionFixture(run: (root: string) => void) {
       "brain/package.json",
       "contracts/package.json",
       "sprites/package.json",
+      "sandbox/package.json",
       "brain/node_modules/@opencode/server/package.json",
       "pwa/node_modules/@opencode/client/package.json",
       "node_modules/vite-plus/package.json",

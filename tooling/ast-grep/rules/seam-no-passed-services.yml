@@ -1,0 +1,53 @@
+id: seam-no-passed-services
+language: TypeScript
+severity: error
+message: >-
+  Service passed as a function argument. Build the implementation inside the service's Layer, and let helpers `yield*` the services they need so the dependency shows in their requirements type; callers then swap implementations by providing another Layer.
+note: docs/agents/effect-architecture.md#seams
+# A service is a value yielded from a tag (`yield* SandboxRouter`, `yield* FileSystem.FileSystem`);
+# `yield* Config.String(...)` or `yield* handle.exitCode` are plain values. The rule matches the
+# argument, so a service in any position or in an object argument is found.
+rule:
+  all:
+    - any:
+        - all:
+            - any:
+                - kind: identifier
+                - kind: shorthand_property_identifier
+            - pattern: $SERVICE
+            - any:
+                - inside: { kind: arguments, inside: { matches: function-call } }
+                - inside:
+                    kind: object
+                    inside: { kind: arguments, inside: { matches: function-call } }
+                - inside:
+                    kind: pair
+                    field: value
+                    inside:
+                      kind: object
+                      inside: { kind: arguments, inside: { matches: function-call } }
+            - inside:
+                stopBy: end
+                any:
+                  - kind: generator_function
+                  - kind: generator_function_declaration
+                  - kind: method_definition
+                has:
+                  stopBy: end
+                  pattern: const $SERVICE = yield* $TAG
+        - all:
+            - pattern: yield* $TAG
+            - inside: { kind: arguments, inside: { matches: function-call } }
+    - not:
+        matches: effect-boundary
+constraints:
+  TAG:
+    regex: (^|\.)[A-Z][A-Za-z0-9]*$
+utils:
+  # A plain function call; method calls such as `Layer.succeed(Tag, impl)` or
+  # `Watcher.Native.of(...)` are how services are provided and are not matched.
+  function-call:
+    kind: call_expression
+    has:
+      field: function
+      kind: identifier

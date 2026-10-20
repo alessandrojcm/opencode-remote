@@ -2,7 +2,7 @@
 
 Source: [initial spec](spec.md), especially [delivery slices](spec.md#10-proposed-delivery-slices-and-acceptance).
 
-Tickets 01–25 are the existing wayfinding/research record. Tickets 26–49 below are delivery work, not claims that the spikes shipped; ticket 26 is resolved and the rest remain open. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
+Tickets 01–25 are the existing wayfinding/research record. Tickets 26–54 below are delivery work, not claims that the spikes shipped; tickets 26, 30, 31, 50 and 51 are resolved and the rest remain open. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
 
 ## A. Foundation and routed Brain
 
@@ -11,7 +11,12 @@ Tickets 01–25 are the existing wayfinding/research record. Tickets 26–49 bel
 | [26 — Scaffold the project, toolchain and CI](issues/26-product-toolchain.md) | None |
 | [30 — Sprites and RPC foundations](issues/30-sprites-and-rpc-foundation.md) | 26 |
 | [31 — Routed Brain runtime and Sandbox API](issues/31-routed-brain-runtime.md) | 30 |
+| [50 — Effect architecture conformance](issues/50-effect-architecture-conformance.md) | None; ticket 31 resolves only after its Brain part lands |
+| [51 — Worker Effect conformance](issues/51-worker-effect-conformance.md) | None; finishes ticket 50 and unblocks a green `verify` |
 | [32 — Brain plugins, Tasks and crash cleanup](issues/32-brain-plugins-and-task-continuity.md) | 31 |
+| [52 — Publish the fs agent as a pinned npm package](issues/52-publish-fs-agent-package.md) | 31 |
+| [53 — Install and launch the pinned fs agent through `SandboxFsAgent`](issues/53-sandbox-fs-agent-install-and-launch.md) | 52 |
+| [54 — Make the Sandbox provider swappable](issues/54-swappable-sandbox-provider.md) (low priority) | 31 |
 
 ## B. Signed-in Session vertical slice
 
@@ -29,7 +34,7 @@ Use provisioned Project fixtures to prove this slice before the Project creation
 |---|---|
 | [27 — Decide Blueprint/setup contract](issues/27-blueprint-contract.md) | None |
 | [36 — Config repos, Secrets and rollback](issues/36-config-repos-and-secrets.md) | 33 |
-| [37 — Project creation and Blueprint builds](issues/37-project-creation-and-blueprints.md) | 27, 32, 36 |
+| [37 — Project creation and Blueprint builds](issues/37-project-creation-and-blueprints.md) | 27, 32, 36, 53 |
 | [38 — Safe Reset and removal](issues/38-safe-reset-and-removal.md) | 37 |
 | [39 — Projects, onboarding and Settings UI](issues/39-projects-onboarding-and-settings-ui.md) | 35, 38 |
 | [40 — Provider and MCP logins](issues/40-provider-and-mcp-logins.md) | 39 |

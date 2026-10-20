@@ -1,0 +1,11 @@
+id: effect-no-console
+language: TypeScript
+severity: error
+message: >-
+  console in Effect code. Use Effect.log, Effect.logWarning or Effect.logError so logs carry the fiber's annotations and spans.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  kind: member_expression
+  pattern: console.$METHOD
+  not:
+    matches: effect-boundary

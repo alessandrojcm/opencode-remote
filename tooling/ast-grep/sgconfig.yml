@@ -1,0 +1,8 @@
+# Effect and seam rules for the Effect workspaces' src/ (paths are in the root
+# `lint:effect` script). Policy and the boundary marker: docs/agents/effect-architecture.md.
+ruleDirs:
+  - rules
+utilDirs:
+  - utils
+testConfigs:
+  - testDir: rule-tests

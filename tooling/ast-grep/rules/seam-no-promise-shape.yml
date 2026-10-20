@@ -1,0 +1,27 @@
+id: seam-no-promise-shape
+language: TypeScript
+severity: error
+message: >-
+  Promise in a type declared beside an Effect service. Service interfaces return Effect or Stream; convert to Promises only in a marked boundary adapter.
+note: docs/agents/effect-architecture.md#seams
+rule:
+  kind: generic_type
+  has:
+    kind: type_identifier
+    regex: ^(Promise|PromiseLike)$
+  any:
+    - inside:
+        stopBy: end
+        any:
+          - kind: interface_declaration
+          - kind: type_alias_declaration
+          - kind: class_heritage
+  inside:
+    stopBy: end
+    kind: program
+    has:
+      stopBy: end
+      kind: member_expression
+      pattern: Context.Service
+  not:
+    matches: effect-boundary

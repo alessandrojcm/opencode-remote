@@ -1,0 +1,22 @@
+id: effect-no-run
+valid:
+  - |
+    const fiber = yield* Effect.forkScoped(work);
+  - |
+    const exit = yield* Effect.exit(work);
+  - |
+    // effect-boundary: OpenCode's NativeInterface.unsubscribe returns a Promise
+    function unsubscribe() {
+      return Effect.runPromiseWith(services)(Fiber.interrupt(fiber));
+    }
+invalid:
+  - |
+    Effect.runPromise(work);
+  - |
+    Effect.runSync(Scope.make());
+  - |
+    void Effect.runFork(cleanup);
+  - |
+    handle.then(Effect.runPromise);
+  - |
+    Effect.runPromiseWith(services)(work);

@@ -1,0 +1,14 @@
+id: effect-no-sync-schema
+language: TypeScript
+severity: error
+message: >-
+  Synchronous Schema codec throws instead of failing the Effect. Use Schema.decodeUnknownEffect / encodeEffect inside Effect code, or Schema.decodeUnknownOption / Schema.is when absence is the answer.
+note: docs/agents/effect-architecture.md#effect-throughout
+rule:
+  kind: member_expression
+  pattern: Schema.$CODEC
+  not:
+    matches: effect-boundary
+constraints:
+  CODEC:
+    regex: Sync$

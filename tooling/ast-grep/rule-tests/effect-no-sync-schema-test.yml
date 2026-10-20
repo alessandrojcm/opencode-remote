@@ -1,0 +1,13 @@
+id: effect-no-sync-schema
+valid:
+  - |
+    const routes = yield* Schema.decodeUnknownEffect(RoutesFile)(json);
+  - |
+    const found = Schema.decodeUnknownOption(Errno)(cause);
+  - |
+    const ok = Schema.is(Health)(value);
+invalid:
+  - |
+    const routes = Schema.decodeUnknownSync(RoutesFile)(json);
+  - |
+    const body = Schema.encodeSync(Health)(value);
