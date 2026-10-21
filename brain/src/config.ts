@@ -1,4 +1,6 @@
+import { brainDirectory } from "@remote-opencode/contracts";
 import { Config, Effect, FileSystem, Option, Redacted, Schema } from "effect";
+import { SPRITE_API_SOCKET } from "./holds/sprite-tasks.ts";
 
 const AbsolutePath = Schema.String.check(Schema.isPattern(/^\//));
 
@@ -53,6 +55,14 @@ export interface BrainConfig {
   readonly hostname: string;
   readonly port: number;
   readonly routes: RoutesFile;
+  /** The Control plane's RPC Location (`/srv/brain`), booted before the Brain reports ready. */
+  readonly brainDirectory: string;
+  /** Where Brain plugin files are; by default beside the server (`findPluginDirectory`). */
+  readonly pluginDirectory: Option.Option<string>;
+  /** `off` lets config remove guarded Brain plugins: a debugging escape hatch, never config. */
+  readonly pluginGuard: "on" | "off";
+  /** The Sprite runtime's API socket for Task holds; none off a Sprite. */
+  readonly spriteApi: Option.Option<string>;
 }
 
 /** Reads and validates the routes file; no file means no routes. */
@@ -106,6 +116,22 @@ const readPassword = Effect.gen(function* () {
   return Redacted.make(password);
 });
 
+/**
+ * `BRAIN_SPRITE_API`: a socket path, or `none`. Unset means the runtime's own socket when this
+ * process runs on a Sprite (the socket exists), otherwise none.
+ */
+const spriteApi = Effect.gen(function* () {
+  const configured = yield* Config.option(Config.String("BRAIN_SPRITE_API"));
+
+  if (Option.isSome(configured))
+    return configured.value === "none" ? Option.none() : Option.some(configured.value);
+
+  const fs = yield* FileSystem.FileSystem;
+  const onSprite = yield* fs.exists(SPRITE_API_SOCKET).pipe(Effect.orElseSucceed(() => false));
+
+  return onSprite ? Option.some(SPRITE_API_SOCKET) : Option.none();
+});
+
 /** The Brain's settings from its environment: password, listen address and routes file. */
 export const brainConfig: Effect.Effect<
   BrainConfig,
@@ -117,5 +143,27 @@ export const brainConfig: Effect.Effect<
   const port = yield* Config.schema(ListenPort, "PORT").pipe(Config.withDefault(4096));
   const routes = yield* readRoutesFile(yield* Config.option(Config.String("BRAIN_ROUTES")));
 
-  return { password, hostname, port, routes };
+  const directory = yield* Config.schema(AbsolutePath, "BRAIN_DIRECTORY").pipe(
+    Config.withDefault(brainDirectory),
+  );
+
+  const pluginDirectory = yield* Config.option(
+    Config.schema(AbsolutePath, "BRAIN_PLUGIN_DIRECTORY"),
+  );
+
+  const pluginGuard = yield* Config.schema(
+    Schema.Literals(["on", "off"]),
+    "BRAIN_PLUGIN_GUARD",
+  ).pipe(Config.withDefault("on" as const));
+
+  return {
+    password,
+    hostname,
+    port,
+    routes,
+    brainDirectory: directory,
+    pluginDirectory,
+    pluginGuard,
+    spriteApi: yield* spriteApi,
+  };
 });

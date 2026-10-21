@@ -77,6 +77,18 @@ export function checkVersions(root: string): string[] {
 
   const installedServer = read("brain/node_modules/@opencode/server/package.json");
 
+  // The Brain reports its pin as the OpenCode version (`OPENCODE_VERSION`), so the install must match.
+  const InstalledVersion = Schema.Struct({ version: Schema.String });
+
+  const installedVersion = Schema.decodeUnknownSync(InstalledVersion)(
+    JSON.parse(
+      readFileSync(resolve(root, "brain/node_modules/@opencode/server/package.json"), "utf8"),
+    ),
+  ).version;
+
+  if (installedVersion !== server)
+    errors.push(`Installed @opencode/server ${installedVersion} does not match the pin ${server}`);
+
   const installedClient = read("pwa/node_modules/@opencode/client/package.json");
 
   const effect = dependency(rootManifest, "effect");

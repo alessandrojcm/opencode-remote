@@ -16,7 +16,7 @@
     "typecheck:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch --fail-on-warnings"
   },
   "dependencies": {
-    "@opencode/client": "2.0.32",
+    "@opencode/client": "2.1.2",
     "@remote-opencode/contracts": "workspace:*",
     "effect": "4.0.1",
     "svelte": "5.57.2"

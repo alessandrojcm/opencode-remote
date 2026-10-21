@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import {
+  Config,
   ConfigProvider,
   Context,
   Effect,
@@ -228,7 +229,16 @@ export interface BrainProcessInfo {
   readonly bootId: string;
   /** The Brain's own environment; only variables a caller changed are sent to a Sandbox. */
   readonly env: Readonly<Record<string, string | undefined>>;
+  /**
+   * Where Sandbox processes record their pids, on the Sandbox (`/tmp/oc-spawn`). Only a local
+   * fixture whose "Sandboxes" share one disk with other Brains sets another
+   * (`BRAIN_PID_DIRECTORY`), so its crash sweep cannot reach their processes.
+   */
+  readonly pidDirectory: string;
 }
+
+/** The Sandbox-side pid directory unless `BRAIN_PID_DIRECTORY` says otherwise. */
+export const DEFAULT_PID_DIRECTORY = "/tmp/oc-spawn";
 
 /** Every variable the configuration provider (by default the process environment) holds. */
 const providerEnvironment = Effect.gen(function* () {
@@ -268,13 +278,20 @@ export class BrainProcess extends Context.Service<BrainProcess, BrainProcessInfo
     Effect.gen(function* () {
       const env = yield* providerEnvironment.pipe(Effect.orDie);
 
-      return BrainProcess.of({ bootId: randomUUID().slice(0, 8), env });
+      const pidDirectory = yield* Config.String("BRAIN_PID_DIRECTORY").pipe(
+        Config.withDefault(DEFAULT_PID_DIRECTORY),
+        Effect.orDie,
+      );
+
+      return BrainProcess.of({ bootId: randomUUID().slice(0, 8), env, pidDirectory });
     }),
   );
 
   /** Fixed values, so tests can predict pid files and environment forwarding. */
-  static readonly layerTest = (info: BrainProcessInfo) =>
-    Layer.succeed(BrainProcess, BrainProcess.of(info));
+  static readonly layerTest = (
+    info: Omit<BrainProcessInfo, "pidDirectory"> & { readonly pidDirectory?: string },
+  ) =>
+    Layer.succeed(BrainProcess, BrainProcess.of({ pidDirectory: DEFAULT_PID_DIRECTORY, ...info }));
 }
 
 const SKIPPED_ENV = new Set([

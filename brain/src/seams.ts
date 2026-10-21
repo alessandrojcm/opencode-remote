@@ -3,6 +3,7 @@ import { NodeFileSystem } from "@effect/platform-node";
 import { Context, Effect, Layer } from "effect";
 import type { LayerNode } from "@opencode/util/effect/layer-node";
 import type { RoutesFile } from "./config.ts";
+import { BrainPluginGuard, type BrainPluginGuardInterface } from "./brain-plugins/guard.ts";
 import { PluginGuard, type PluginWarnings } from "./plugins/guard.ts";
 import { PluginMirror } from "./plugins/mirror.ts";
 import { routedPluginSourceReplacement } from "./plugins/source.ts";
@@ -18,6 +19,8 @@ import {
   RoutedSpawner,
   routedSpawnerReplacement,
   SandboxSpawners,
+  SandboxSweepError,
+  sweepEarlierBoots,
 } from "./routing/spawner.ts";
 import { BrainProcess, SandboxTransports } from "./routing/transport.ts";
 import { routedWatcherReplacement } from "./routing/watcher.ts";
@@ -28,11 +31,20 @@ export interface SeamOptions {
   readonly stateDirectory: string;
   /** The Sandbox file backend; production uses `agentFileBackend`. */
   readonly files: Layer.Layer<SandboxFileBackend, never, SandboxTransports>;
+  /** Whether config removes may switch off guarded Brain plugins (the debugging escape hatch). */
+  readonly brainPluginGuard?: "on" | "off";
 }
 
 export interface RoutedSeams {
   readonly router: Router;
   readonly guard: PluginWarnings;
+  /** Shared with the Brain plugin loader, which records what it registers. */
+  readonly brainPlugins: BrainPluginGuardInterface;
+  /**
+   * Stops what earlier Brain boots left running on every configured Sandbox
+   * (`sweepEarlierBoots`); a Sandbox that cannot be swept is logged, not fatal.
+   */
+  readonly sweepSandboxes: Effect.Effect<void>;
   /** The OpenCode layer-node replacements for `createRoutes`. */
   readonly replacements: LayerNode.Replacements;
 }
@@ -63,6 +75,7 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
         ),
       ),
       PluginGuard.layer,
+      options.brainPluginGuard === "off" ? BrainPluginGuard.layerOff : BrainPluginGuard.layer,
     ).pipe(Layer.provideMerge(platform));
 
     const services = Layer.mergeAll(RoutedSpawner.layer, SandboxModuleLive, mirror).pipe(
@@ -74,9 +87,45 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
     return Layer.effect(
       Seams,
       Effect.gen(function* () {
+        const sweepContext = yield* Effect.context<SandboxTransports | BrainProcess>();
+
+        const names = [
+          ...new Set([
+            ...Object.keys(sandboxes),
+            ...options.routes.routes.map((route) => route.sandbox),
+          ]),
+        ];
+
+        const sweepSandboxes = Effect.forEach(
+          names,
+          (sandbox) =>
+            sweepEarlierBoots(sandbox).pipe(
+              Effect.timeoutOrElse({
+                duration: "1 minute",
+                orElse: () =>
+                  Effect.fail(
+                    new SandboxSweepError({ sandbox, detail: "timed out after 1 minute" }),
+                  ),
+              }),
+              Effect.tap((killed) =>
+                Effect.logInfo("swept earlier boots' Sandbox processes", { sandbox, killed }),
+              ),
+              Effect.catch((error) =>
+                Effect.logWarning(
+                  "could not sweep a Sandbox; commands an earlier boot left there may still run",
+                  { sandbox, error: error.message },
+                ),
+              ),
+              Effect.provide(sweepContext),
+            ),
+          { concurrency: "unbounded", discard: true },
+        );
+
         return Seams.of({
+          sweepSandboxes,
           router: yield* SandboxRouter,
           guard: yield* PluginGuard,
+          brainPlugins: yield* BrainPluginGuard,
           replacements: [
             yield* routedSpawnerReplacement,
             yield* routedFSUtilReplacement,

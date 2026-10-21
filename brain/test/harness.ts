@@ -13,11 +13,22 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Schema } from "effect";
 import { createFakeSsh, type FakeSsh } from "./fake-ssh.ts";
+import { fakeTasksApi } from "./fake-tasks-api.ts";
 
 export interface Harness {
   readonly root: string;
   readonly projects: { readonly a: string; readonly b: string };
   readonly fake: FakeSsh;
+  /** The Brain's RPC Location (stands in for `/srv/brain`). */
+  readonly brainDirectory: string;
+  /** Where the fake Sandboxes' processes record their pids. */
+  readonly pidDirectory: string;
+  /** The fake Sprite Tasks API the Brain holds Tasks on. */
+  readonly tasks: ReturnType<typeof fakeTasksApi>;
+  /** Signals the running Brain process. */
+  readonly signal: (signal: NodeJS.Signals) => void;
+  /** Kills the Brain with SIGKILL (a crash) and boots it again on the same directories. */
+  readonly crash: () => Promise<void>;
   readonly url: () => string;
   readonly output: () => string;
   readonly request: (
@@ -61,13 +72,18 @@ function makeProject(root: string, name: string) {
  * on PATH. Nothing from the User's own OpenCode configuration or data is used.
  */
 export async function startHarness(
-  setup: (projects: { a: string; b: string }) => void = () => {},
+  setup: (projects: { a: string; b: string; root: string }) => void = () => {},
+  options: { readonly env?: Readonly<Record<string, string>> } = {},
 ): Promise<Harness> {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "brain-31-")));
   const fake = createFakeSsh();
   const projects = { a: makeProject(root, "a"), b: makeProject(root, "b") };
+  const brainDirectory = path.join(root, "srv", "brain");
+  const pidDirectory = path.join(root, "pids");
+  const tasks = fakeTasksApi(path.join(root, "sprite-api.sock"));
 
-  setup(projects);
+  await tasks.listen();
+  setup({ ...projects, root });
 
   const routes = path.join(root, "routes.json");
 
@@ -107,7 +123,11 @@ export async function startHarness(
           SHELL: "/bin/sh",
           BRAIN_PASSWORD: PASSWORD,
           BRAIN_ROUTES: routes,
+          BRAIN_DIRECTORY: brainDirectory,
+          BRAIN_PID_DIRECTORY: pidDirectory,
+          BRAIN_SPRITE_API: path.join(root, "sprite-api.sock"),
           PORT: "0",
+          ...options.env,
         },
         stdio: ["ignore", "pipe", "pipe"],
       },
@@ -141,11 +161,11 @@ export async function startHarness(
     });
   };
 
-  const halt = async () => {
+  const halt = async (signal: NodeJS.Signals = "SIGTERM") => {
     if (child && child.exitCode === null) {
       const exited = once(child, "exit");
 
-      child.kill("SIGTERM");
+      child.kill(signal);
       await exited;
     }
   };
@@ -158,6 +178,14 @@ export async function startHarness(
     root,
     projects,
     fake,
+    brainDirectory,
+    pidDirectory,
+    tasks,
+    signal: (signal) => child?.kill(signal),
+    crash: async () => {
+      await halt("SIGKILL");
+      url = await boot();
+    },
     url: () => url,
     output: () => output,
     request: async (method, pathname, options = {}) => {
@@ -191,6 +219,7 @@ export async function startHarness(
     },
     stop: async () => {
       await halt();
+      await tasks.close();
 
       if (existsSync(root)) rmSync(root, { recursive: true, force: true });
     },

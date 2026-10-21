@@ -6,6 +6,7 @@ import { ConfigPluginSource } from "@opencode/core/config/plugin/source";
 import { Location } from "@opencode/core/location";
 import type { Entry } from "@opencode/schema/config";
 import { SandboxRouter, sandboxIn, type Route } from "../routing/router.ts";
+import { BrainPluginGuard, guardOperations } from "../brain-plugins/guard.ts";
 import { PluginGuard } from "./guard.ts";
 import { PluginMirror } from "./mirror.ts";
 
@@ -62,13 +63,15 @@ export function pluginRoots(
 /**
  * Decorates `ConfigPluginSource.node`. Before the supervisor reads plugin operations (every
  * activation and reload), the Project's plugin-loading directories are mirrored to the Brain,
- * then every absolute plugin target is scanned for direct host I/O. Discovery itself still
+ * config removes are kept from switching off guarded Brain plugins (`guardOperations`), then
+ * every absolute plugin target is scanned for direct host I/O. Discovery itself still
  * reads the Sandbox through the routed FSUtil; only the loader sees the mirror.
  */
 export const routedPluginSourceReplacement = Effect.gen(function* () {
   const router = yield* SandboxRouter;
   const mirror = yield* PluginMirror;
   const guard = yield* PluginGuard;
+  const brainPlugins = yield* BrainPluginGuard;
 
   const refreshMirror = (root: string) =>
     mirror
@@ -109,10 +112,20 @@ export const routedPluginSourceReplacement = Effect.gen(function* () {
                 { discard: true },
               );
 
+            const guarded = Effect.fn("RoutedPluginSource.guarded")(function* (
+              operations: readonly ConfigPluginSource.Operation[],
+            ) {
+              return guardOperations(operations, yield* brainPlugins.guarded);
+            });
+
             return ConfigPluginSource.Service.of({
               ...source,
               operations: () =>
-                refresh().pipe(Effect.andThen(source.operations()), Effect.tap(check)),
+                refresh().pipe(
+                  Effect.andThen(source.operations()),
+                  Effect.flatMap(guarded),
+                  Effect.tap(check),
+                ),
             });
           }),
         ).pipe(Layer.provide(layer)) as never,

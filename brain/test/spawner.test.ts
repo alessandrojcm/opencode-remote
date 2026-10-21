@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
@@ -12,13 +22,17 @@ import { LocalFileBackend } from "../src/files/local.ts";
 import { ProjectRouteStore, SandboxRouter } from "../src/routing/router.ts";
 import {
   BrainSpawner,
-  PID_DIRECTORY,
   processLine,
   RoutedSpawner,
   SandboxSpawners,
+  sweepEarlierBoots,
   type SpawnerService,
 } from "../src/routing/spawner.ts";
-import { BrainProcess, SandboxTransports } from "../src/routing/transport.ts";
+import {
+  BrainProcess,
+  DEFAULT_PID_DIRECTORY as PID_DIRECTORY,
+  SandboxTransports,
+} from "../src/routing/transport.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "spawner-")));
 
@@ -177,7 +191,7 @@ describe("SandboxSpawners: transport specifics", () => {
       { SAME: "1" },
     );
 
-    expect(line).toContain(`echo $$ > ${PID_DIRECTORY}/id-1`);
+    expect(line).toContain(`echo "$$ $s" > '${PID_DIRECTORY}'/id-1`);
     expect(line).toContain(`cd -- '/p/a b' || exit 127`);
     expect(line).toContain(`exec env NEW_VAR='x y' 'printf' '%s' 'it'\\''s'`);
   });
@@ -289,5 +303,113 @@ describe("SandboxSpawners: kills over OpenSSH", () => {
     );
 
     expect(code).toBe(255);
+  });
+});
+
+describe("sweepEarlierBoots", () => {
+  const pids = path.join(root, "pids");
+
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /** Starts a command exactly as an earlier boot's transport would, then forgets it. */
+  const leftRunning = (id: string, script: string) => {
+    const child = spawn(
+      "sh",
+      ["-c", processLine(ChildProcess.make("sh", ["-c", script]), id, {}, pids)],
+      { detached: true, stdio: "ignore" },
+    );
+
+    child.unref();
+
+    return child.pid ?? 0;
+  };
+
+  const sweep = (bootId: string) =>
+    Effect.runPromise(
+      sweepEarlierBoots("sbx-a").pipe(
+        Effect.provide(
+          SandboxTransports.layerLocal.pipe(
+            Layer.provideMerge(
+              Layer.mergeAll(
+                BrainSpawner.layer,
+                BrainProcess.layerTest({ bootId, env: {}, pidDirectory: pids }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+  const waitFor = async (check: () => boolean) => {
+    for (let attempt = 0; attempt < 100 && !check(); attempt++)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+  };
+
+  test("kills every earlier boot's process session and keeps this boot's", async () => {
+    mkdirSync(pids, { recursive: true });
+
+    const marker = path.join(root, "grandchild");
+    const old = leftRunning("old-1", `sleep 30 & echo $! > ${marker}; wait`);
+    const current = leftRunning("new-1", "sleep 30");
+
+    await waitFor(
+      () =>
+        existsSync(marker) && readdirSync(pids).length === 2 && readFileSync(marker, "utf8") !== "",
+    );
+
+    const grandchild = Number(readFileSync(marker, "utf8").trim());
+
+    // A finished process whose file the crash left behind.
+    writeFileSync(path.join(pids, "old-2"), "999999 1\n");
+
+    expect(await sweep("new")).toBe(1);
+    await waitFor(() => !alive(old) && !alive(grandchild));
+
+    expect(alive(old)).toBe(false);
+    expect(alive(grandchild)).toBe(false);
+    expect(alive(current)).toBe(true);
+    expect(readdirSync(pids)).toEqual(["new-1"]);
+
+    process.kill(-current, "SIGKILL");
+  });
+
+  test("does not kill a process that reused a recorded pid", async () => {
+    mkdirSync(pids, { recursive: true });
+
+    const unrelated = spawn("sleep", ["30"], { detached: true, stdio: "ignore" });
+
+    unrelated.unref();
+
+    const pid = unrelated.pid ?? 0;
+
+    // Recorded with a start time the live process does not have.
+    writeFileSync(path.join(pids, "old-3"), `${pid} 1\n`);
+
+    const killed = await sweep("new");
+
+    // Without procfs there is no start time to compare, so the recorded pid is trusted.
+    const procfs = existsSync("/proc/self/stat");
+
+    expect(killed).toBe(procfs ? 0 : 1);
+    expect(existsSync(path.join(pids, "old-3"))).toBe(false);
+
+    if (procfs) {
+      expect(alive(pid)).toBe(true);
+      process.kill(pid, "SIGKILL");
+    }
+  });
+
+  test("a Sandbox without a pid directory has nothing to sweep", async () => {
+    rmSync(pids, { recursive: true, force: true });
+
+    expect(await sweep("new")).toBe(0);
   });
 });

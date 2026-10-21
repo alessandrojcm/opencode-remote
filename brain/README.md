@@ -12,19 +12,28 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
   mise exec -- node brain/dist/index.mjs
 ```
 
-| Variable                                 | Meaning                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------ |
-| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                      |
-| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed. |
-| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.      |
-| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.         |
+| Variable                                 | Meaning                                                                                   |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                 |
+| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.            |
+| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                 |
+| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                    |
+| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                 |
+| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`). |
+| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.            |
+| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                  |
+| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.            |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).
 
 `GET /healthz` is unauthenticated; every other path is OpenCode's own API behind the password.
-The server prints `Brain listening at <url>` once routes are built, then resumes Sessions whose
-execution claim was never released (OpenCode's restart continuity).
+Boot order (`startBrain`): build routes; register the Brain plugins, `brain.task` first; sweep
+every configured Sandbox of commands an earlier boot left running; listen; boot `BRAIN_DIRECTORY`
+through the API and wait until its guarded Brain plugins have activated; resume Sessions whose
+execution claim was never released (OpenCode's restart continuity). `Brain listening at <url>` is
+printed after all of that, so it means ready. `/srv/brain` must be writable by the Brain's user
+(base setup), or boot fails.
 
 ```json
 {
@@ -43,6 +52,59 @@ local fixture whose Sandboxes share the Brain's disk: the composition root then 
 `PluginMirror.layerNoop` instead of copying (mirroring a directory onto itself retriggers its
 watches). The default is `"copy"`. Settings are read with Effect `Config` (`brainConfig` in
 `src/config.ts`); a missing password or bad routes file fails with `BrainConfigError`.
+
+## Brain plugins, holds and crash cleanup
+
+Brain plugins (`src/brain-plugins/`) are ordinary Effect plugins registered with OpenCode's
+`SdkPlugins.register`, so they reach every Location without a Config repo. Each ships as its own
+file in `dist/brain-plugins/` (one `pack` build per plugin in `vite.config.ts`, so no shared
+chunks land there) exporting `serverVersion` and a default `Plugin`. `BrainPlugins` imports every
+file, cache-busted by content hash, and refuses one that fails to import, exports no `brain.*`
+plugin, or has a `serverVersion` other than `BRAIN_HOST_VERSION` (`host.ts`; bump it when
+`BrainHostInterface` changes). A refused file never registers, so the running version stays.
+Unchanged files are not registered again: re-registering restarts that plugin and every plugin
+after it in every Location. `SIGHUP` (forwarded by the Service wrapper) reloads; a release path
+that triggers it is ticket 47's. A setup that fails is OpenCode's: it re-runs the previous
+version and `/api/plugin` reports the plugin `failed` until a good release.
+
+Setups get `BrainHost` from context: the Brain directory, the process's executing Sessions (the
+plugin API has no list) and `TaskHolds`. The host lives in the server, so whatever a plugin keeps
+there survives its reload.
+
+**Guard.** `BrainPluginGuard` records registered IDs that are in `GUARDED_BRAIN_PLUGINS`
+(`brain.task`, `brain.lifecycle`, `brain.oauth`, `brain.secrets`, `brain.backup`). The routed
+`ConfigPluginSource` appends `add <id>` for each of them that a config `remove` matched, after
+all config operations (`guardOperations`), so `-*` still removes everything else the User meant.
+Only registered IDs are added back, so optional backup coordination is required only when present;
+`brain.reset-tool` is never guarded.
+
+**Holds.** `TaskHolds` (`src/holds/`) is the one place that holds the Brain awake. Each owner
+(`{kind, id}`: `turn`/Session ID, `lifecycle`, `oauth`, `push`, …) gets its own Sprite Task
+`brain-<kind>-<id>` (plus a hash when the ID needs escaping), held until a deadline the owner renews (`acquire … { for }`), released by
+`release`, or dropped as abandoned once the deadline passes. A one-minute heartbeat refreshes each
+Task with a 5-minute expiry capped at the hold's deadline, so a dead Brain frees the Sprite within
+5 minutes. `SpriteTasks` is the Tasks API seam (`layer` over the socket, `layerMemory`,
+`layerNone` off a Sprite). `brain.task` (only its instance at `BRAIN_DIRECTORY` acts) acquires a
+turn's hold on `session.execution.started`, releases it when the execution ends, and every minute
+reconciles with the executing Sessions; on setup it rebuilds them, so a reload or a restart
+re-acquires the same Task name (an upsert) without releasing it first. Nothing releases holds on
+plugin unload. Its RPC `brain.task/holds` (`BrainTaskRpc` in contracts) lists every live hold.
+
+**Crash cleanup.** Every Sandbox pid file is `<pid> <start time>` named `<bootId>-<uuid>`. Before
+anything can start a turn, the boot runs `sweepLine` on each configured Sandbox, killing the
+process session of every earlier boot's file whose pid still has the recorded start time (a reused
+pid is left alone), so a resumed turn never runs beside the command it interrupted. A Sandbox that
+cannot be swept within a minute is logged and skipped. On a Sprite, run the Brain through
+`bin/brain-service` (the Service command): when the server exits for any reason it kills every
+process still carrying its run's `BRAIN_SERVICE_RUN` (ssh clients, the ControlMaster and its
+`sprite proxy`), so the runtime can restart the Service at once.
+
+**Not exactly once.** The sweep stops _overlap_, not repetition. A tool call interrupted by a
+crash may already have had side effects (a push, a migration, a deploy), and the resumed turn may
+run it again or not, depending on the model. Kills are `SIGKILL`, so a command gets no chance to
+clean up. Commands on a Sandbox the boot could not reach are not stopped. Holds are best effort
+too: a Tasks API failure is retried on the next heartbeat, and a Brain that dies leaves its
+Tasks to expire.
 
 ## How routing works
 
@@ -108,6 +170,11 @@ Each seam has one contract suite run against every Layer: `transport.test.ts`
 `mirror.test.ts` (`layer`/`layerNoop`), `plugins.test.ts` (`PluginGuard.layer`/`layerTest`),
 `routing.test.ts` (`SandboxRouter` over both `ProjectRouteStore` Layers) and
 `sandbox-files.test.ts`. Tests provide Layers; they do not call constructors.
+`brain-host.test.ts` boots the emitted Brain with a fake Sprite Tasks API (`fake-tasks-api.ts`)
+and a fake OpenAI-compatible model (`fake-model.ts`, so real turns and `shell` tool calls run
+offline): control RPC before any Project, the guard under global `-*` and Project `-brain.*`,
+reload failures, a mid-turn `brain.task` reload and a SIGKILL mid-command with the sweep. The
+Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only.
 `test/fake-ssh.ts` is an `ssh` (passed as `SandboxTransports.layer(() => ({ command }))`, or on
 `PATH` for the emitted Brain) that records each host and remote line, then runs the line locally.
 Only the ssh transport's own tests and the emitted-Brain integration use it. `test/brain.test.ts` boots the emitted Brain with two git Projects routed to
@@ -129,9 +196,18 @@ The ticket 31 live run (`.scratch/remote-opencode/issues/31-routed-brain-runtime
 records the rest of the real-Sprite checks. OpenSSH exits 255 when the remote command dies by a
 signal; the Sandbox spawner turns that into the stock `KilledBySignal` failure after its own kill.
 
-## OpenCode 2.0.32 internals audit
+## OpenCode internals audit
 
-Re-check all of this before adopting another OpenCode release.
+Re-check all of this before adopting another OpenCode release. The pin lives only in
+`brain/package.json` (`@opencode/server`, with the other `@opencode/*` pins kept equal by
+`tooling/check-versions.ts`); `OPENCODE_VERSION` and `BRAIN_HOST_VERSION` are derived from it at
+build time, so bumping the pin also makes the loader refuse Brain plugin files built for the old
+release.
+
+Last audited at 2.1.2 against 2.0.32: typecheck and the full Brain suite pass; the set of core,
+server, util and plugin source modules importing `fs`/`child_process` is unchanged; the
+supervisor's `resolve` is unchanged apart from minifier renames; the snapshot/worktree path
+shapes and `FSUtil`'s single `readDirectoryEntries` bypass are unchanged.
 
 - **Entry points:** `@opencode/server/routes` `createRoutes(options, urls, replacements)`;
   `SessionRestart.Service.resumeSuspendedSessions`; `NodeHttpServer.make` as `ServerProcess` uses it.
@@ -142,6 +218,12 @@ Re-check all of this before adopting another OpenCode release.
   (`resolve`); `Pty.node.mapLayer`; `PersistentPty.node.mapLayer` (new since 2.0.29: Session
   terminals through the `opencode-pty` daemon); `ConfigPluginSource.node.mapLayer`; `Location.Service`;
   `Config.Service.entries`; `Host.resolve`; `LayerNode.compile`; `makeLocationNode`; `Global.Path`.
+- **Brain plugins:** `SdkPlugins.Service.register` (re-registering an ID keeps its place and
+  restarts it and every later plugin); `Session.Service.active`; the supervisor's `resolve`
+  selector rule (copied as `selects` in `brain-plugins/guard.ts`) and its "`add` of a known ID
+  re-enables it"; the registry re-running the previous version when a setup fails; the
+  `session.execution.{started,succeeded,failed,interrupted}` events reaching the `BRAIN_DIRECTORY`
+  instance from every Location.
 - **Untyped assumptions:** `FSUtil.layer` bypasses its FileSystem only in `readDirectoryEntries`,
   `scan` and `globUp`; `glob` stays at FSUtil's version (13.0.5, bundled into the agent), and any
   other backend's `scan` must match it; git

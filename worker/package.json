@@ -10,7 +10,7 @@
     "test": "vp test run --config vitest.config.ts"
   },
   "dependencies": {
-    "@opencode/client": "2.0.32",
+    "@opencode/client": "2.1.2",
     "@remote-opencode/contracts": "workspace:*",
     "@remote-opencode/sprites": "workspace:*",
     "effect": "4.0.1",

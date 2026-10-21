@@ -1,6 +1,7 @@
 import { ServerFetch } from "@opencode/server/fetch";
 import { Effect } from "effect";
 import { resolve } from "node:path";
+import { OPENCODE_VERSION } from "../src/brain-plugins/host.ts";
 
 // Isolated, authenticated compatibility probe; not the product Brain boot path.
 const root = process.env.NODE_EMBEDDED_SMOKE_ROOT;
@@ -23,7 +24,7 @@ await Effect.runPromise(
         fs: { fff: false, filewatcher: false },
         events: { persist: false },
         pty: { root: resolve(root, "pty") },
-        app: { name: "node-embedding-smoke", version: "2.0.32" },
+        app: { name: "node-embedding-smoke", version: OPENCODE_VERSION },
       });
 
       yield* Effect.promise(async () => {

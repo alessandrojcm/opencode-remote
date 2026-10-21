@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# The Brain's Sprite Service entrypoint: runs the server, then kills whatever it left behind.
+#
+# The Sprite runtime restarts a crashed Service only after every process it started has exited,
+# daemonised ones included. The server's ssh clients run in their own sessions, and the ssh
+# ControlMaster and its `sprite proxy` ProxyCommand daemonise, so a group kill misses them and a
+# crashed Brain would not come back until the Sandbox command it was running ended (ticket 24).
+# Every process the server starts inherits BRAIN_SERVICE_RUN; when the server exits, for any
+# reason, this script kills every process that still carries this run's value (Linux procfs).
+#
+# Usage: brain-service [server arguments]. BRAIN_ENTRY overrides the server (dist/index.mjs).
+# Signals (TERM, INT, HUP) are forwarded to the server; HUP reloads the Brain plugins.
+set -u
+
+here=$(cd "$(dirname "$0")/.." && pwd)
+entry=${BRAIN_ENTRY:-$here/dist/index.mjs}
+run="$$-$(date +%s)-$RANDOM"
+
+BRAIN_SERVICE_RUN=$run node "$entry" "$@" &
+server=$!
+
+for signal in TERM INT HUP; do
+  # shellcheck disable=SC2064 # expand now: each trap forwards its own signal
+  trap "kill -$signal $server 2>/dev/null" "$signal"
+done
+
+# A trapped signal interrupts `wait`; keep waiting until the server itself is gone.
+while :; do
+  wait "$server"
+  status=$?
+  kill -0 "$server" 2>/dev/null || break
+done
+
+trap - TERM INT HUP
+
+if [ -d /proc/self ]; then
+  killed=0
+
+  for dir in /proc/[0-9]*; do
+    pid=${dir#/proc/}
+    [ "$pid" = "$$" ] && continue
+
+    if tr '\0' '\n' <"$dir/environ" 2>/dev/null | grep -qx "BRAIN_SERVICE_RUN=$run"; then
+      kill -KILL "$pid" 2>/dev/null && killed=$((killed + 1))
+    fi
+  done
+
+  echo "brain-service: server exited ($status); killed $killed leftover process(es)" >&2
+else
+  echo "brain-service: server exited ($status); no procfs, leftover processes not checked" >&2
+fi
+
+exit "$status"

@@ -16,6 +16,14 @@ export default defineConfig({
       deps: { alwaysBundle: [/./], onlyBundle: false },
       clean: false,
     },
+    // Brain plugins ship as their own files beside the server, so a release can hot-reload them.
+    // One build per plugin: shared chunks would land in the plugin directory as non-plugins.
+    {
+      entry: { "brain-plugins/task": "src/brain-plugins/plugins/task.ts" },
+      platform: "node",
+      dts: false,
+      clean: false,
+    },
   ],
   test: { name: "brain", include: ["test/**/*.test.ts"], testTimeout: 30000 },
 });

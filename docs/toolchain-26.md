@@ -39,7 +39,7 @@ with pnpm; no global Bun installation was removed.
 | SvelteKit / Svelte / adapter-static | 3.1.0 / 5.57.2 / 4.0.0 |
 | Cloudflare Vite / Vitest plugins | 1.64.0 / 1.4.4 |
 | Wrangler | 4.151.1 |
-| OpenCode server / client | 2.0.32 / 2.0.32 |
+| OpenCode server / client | 2.1.2 / 2.1.2 |
 | Effect / platform-node | 4.0.1 / 4.0.1 |
 | Alchemy | 2.0.0-beta.83 |
 | TypeScript | 6.0.3 |
@@ -68,7 +68,7 @@ dependency/peer version, verified against installed metadata.
 - A separate Node process embeds `@opencode/server/fetch` against a temporary
   database with network model fetches disabled and isolated HOME/XDG directories.
   It creates its SQLite database, rejects an unauthenticated request with 401,
-  serves authenticated `/api/info` with 200/version 2.0.32 and closes its Effect
+  serves authenticated `/api/info` with 200 and the pinned version, and closes its Effect
   scope. This verifies Node embedding, not the later routed Brain implementation.
 - The version-checker test changes the client version in an isolated fixture
   and asserts the CLI used by CI exits 1 with a mismatch diagnostic.

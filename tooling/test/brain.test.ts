@@ -13,6 +13,8 @@ test("the built Brain starts and serves requests on Node", async () => {
       ...process.env,
       PORT: "0",
       BRAIN_PASSWORD: "tooling-smoke",
+      // The default, /srv/brain, needs base setup; off a Brain it is an isolated directory.
+      BRAIN_DIRECTORY: resolve(root, "srv", "brain"),
       HOME: root,
       XDG_CONFIG_HOME: resolve(root, "config"),
       XDG_DATA_HOME: resolve(root, "data"),
