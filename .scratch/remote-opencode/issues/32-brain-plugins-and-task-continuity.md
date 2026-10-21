@@ -1,7 +1,7 @@
 # Implement Brain plugin hosting, Task continuity and crash cleanup
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 31
 Slice: A
 Spec: [§2, §6](../spec.md#2-architecture-and-ownership)
@@ -31,7 +31,7 @@ Reliable product plugin registration and shared active-work hold ownership acros
 
 ## Implementation
 
-2026-10-21, uncommitted on top of `task/31-routed-brain` (the User asked for no commit). Details are in [brain/README.md](../../../brain/README.md#brain-plugins-holds-and-crash-cleanup).
+2026-10-21, committed as `b2da968` on `task/32-brain-plugins`, stacked above `task/31-routed-brain`. Details are in [brain/README.md](../../../brain/README.md#brain-plugins-holds-and-crash-cleanup).
 
 - **Hosting.** `brain/src/brain-plugins/`: `BrainPlugins` loads every file in `dist/brain-plugins/` (one `pack` build per plugin), checks `serverVersion` against `BRAIN_HOST_VERSION` and the export shape with Schema, registers new or changed files through `SdkPlugins.register` with `brain.task` first, and gives each setup `BrainHost` (Brain directory, `Session.Service.active`, `TaskHolds`). A refused file never registers; `SIGHUP` reloads (the Service wrapper forwards it). `BRAIN_DIRECTORY` (default `/srv/brain`) is created and booted through the API before `Brain listening` is logged; the boot waits for the guarded plugins to activate there.
 - **Guard.** `guardOperations` appends `add <id>` after config operations for each registered guarded ID a remove matched. Only registered IDs are guarded, so `brain.backup` is required only when present; `brain.reset-tool` stays removable. `BRAIN_PLUGIN_GUARD=off` is the escape hatch.
@@ -49,3 +49,7 @@ The Service restart on a real Sprite after a crash (ssh ControlMaster plus `spri
 ### Known limits
 
 The sweep prevents overlap, not repetition: an interrupted tool call's side effects may already have happened, and the resumed turn may run it again. A Sandbox the boot cannot sweep within a minute is logged and skipped, so its old commands may keep running. Holds other than turns are rebuilt by their own plugins (none exist yet).
+
+## Answer
+
+2026-10-21: resolved at the User's request with the implementation already committed on `task/32-brain-plugins`. Local evidence is recorded above. The two live-Sprite acceptance checks remain unverified, not passed; no additional Sprites were provisioned for closure. This resolves ticket 33's dependency on 32.
