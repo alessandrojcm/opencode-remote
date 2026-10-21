@@ -1,5 +1,5 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "types": ["node"], "lib": ["ES2023", "DOM"] },
-  "include": ["**/*.ts", "../vite.config.ts"]
+  "include": ["**/*.ts", "../alchemy.run.ts", "../infra/**/*.ts", "../vite.config.ts"]
 }

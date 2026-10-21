@@ -7,6 +7,8 @@
     "build": "vp run -r build",
     "dev": "vp run @remote-opencode/contracts#build && vp -C pwa dev",
     "check:versions": "node tooling/check-versions.ts",
+    "infra:plan": "pnpm run build && pnpm exec alchemy plan --stage production",
+    "infra:deploy": "pnpm run build && pnpm exec alchemy deploy --stage production",
     "typecheck": "vp run --filter '!remote-opencode' typecheck && tsc -p tooling/tsconfig.json && pnpm run lint:effect",
     "test": "vp test run",
     "check": "vp check",

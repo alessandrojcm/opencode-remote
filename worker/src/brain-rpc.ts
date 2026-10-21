@@ -86,7 +86,7 @@ const clientFor =
   };
 
 /** The Brain's private Sprite URL: https, `*.sprites.app`, nothing but an origin. */
-const brainOrigin = (value: string): URL | undefined => {
+export const brainOrigin = (value: string): URL | undefined => {
   const origin = URL.parse(value);
 
   return origin &&

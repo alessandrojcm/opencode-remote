@@ -11,5 +11,10 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*", "/auth/*", "/oauth/*"],
   },
-  "observability": { "enabled": true, "traces": { "enabled": true } },
+  // Outbound URLs contain OpenCode's auth_token. Do not persist automatic URL traces.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "invocation_logs": false },
+    "traces": { "enabled": false },
+  },
 }

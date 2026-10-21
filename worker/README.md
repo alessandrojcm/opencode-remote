@@ -1,58 +1,72 @@
 # Gateway Worker
 
-`@remote-opencode/worker` is the Cloudflare gateway and static asset host. It runs
-in workerd, serving the built [PWA](../pwa/README.md) and eventually forwarding
-allowlisted requests to the Brain's private Sprite URL.
+The Control plane serves the public static PWA and relays authenticated,
+allowlisted requests to the Brain's private Sprite URL. The runtime is an
+Effect `HttpRouter` with request-scoped `WorkerEnv` bindings; Pty upgrades use
+plain `fetch` and return the native WebSocket response without terminating or
+buffering its frames.
 
-## Current implementation
+## Authentication and public boundaries
 
-- Serves static assets and SPA deep links through the `ASSETS` binding.
-- Provides `/api/healthz`, a local signed-JWT compatibility probe. It returns
-  503 without configuration, 401 for an invalid token, and a shared health
-  response for a valid token.
-- Returns 404 for other requests under `/api/`, `/auth/` and `/oauth/`; these
-  paths do not fall back to the application shell.
-- Executes handler, authentication and deep-link tests inside workerd.
+- `/api/healthz`, `/api/oc/*`, `/api/brain/*` and `/auth/login` verify
+  `Cf-Access-Jwt-Assertion`. Production uses the Access team's public RSA keys,
+  RS256, the application audience, issuer and required expiry. Missing/invalid
+  assertions return 401; unavailable configuration or keys return 503.
+- The PWA must send `X-Requested-With` on fetches so Access itself returns 401
+  on expiry instead of redirecting to login HTML. SSE uses `fetch`, not
+  `EventSource`. Mutations require a same-origin `Origin` or the fetch marker;
+  WebSocket handshakes require a same-origin `Origin`.
+- `/auth/login?returnTo=<relative destination>` redirects back after Access
+  sign-in. External URLs and reserved namespaces are not return destinations.
+- Static assets and SPA deep links are public. Unknown API/auth/OAuth paths,
+  including reserved roots and alternate spellings, never become API proxies.
+  The public MCP callback remains an explicit 404 until ticket 40 implements
+  pending-state validation. No private data or credentials are embedded in the
+  shell; no private/offline service-worker cache is introduced here.
+- Every protected response is `Cache-Control: no-store`. Browser cookies,
+  assertion headers and caller-supplied credentials never reach the Brain.
 
-`src/index.ts` is an Effect `HttpRouter` app turned into a web handler once per
-isolate with `HttpRouter.toWebHandler`. Workers only pass `env` to each `fetch`,
-so the `export default { fetch }` adapter (the file's one `effect-boundary`)
-provides it per request as the `WorkerEnv` service in the handler's context.
-Routes read bindings from `WorkerEnv`, not `process.env`. A missing or malformed
-local JWT configuration is a tagged error mapped to 503; a failed verification
-maps to 401.
+## Relay contract
 
-This is not production Cloudflare Access integration. There is no Brain proxy,
-OAuth callback, Preview routing, move/rebuild orchestration or deployment yet.
+Set `@opencode/client`'s base URL to `/api/oc`: its `/api/session` operation
+becomes `/api/oc/api/session`. The hand-written policy is
+[`src/gateway-policy.ts`](src/gateway-policy.ts), not the client/RPC schema.
+It admits the initial Session slice: Project discovery, model/agent selection,
+Session creation/read/prompt/interrupt, messages, permission/form replies,
+Files/Changes/revert, Project shell and transient Pty operations.
+Prompt attachments are limited to inline data or canonical `file:` URIs inside
+the selected Working copy; a file mention cannot read the Brain's local disk.
 
-Ticket 30 adds unexposed server-side foundations: `BrainRpc` uses the pinned
-OpenCode Effect client, fixes control calls at `/srv/brain`, and keeps Project
-arguments explicit. Sprite URL Bearer auth and OpenCode's base64
-`opencode:<password>` `auth_token` are separate. Redirects are not followed, and
-errors discard upstream URLs/messages so neither credential reaches a caller.
-The future gateway allowlist must remain hand-written, not generated from RPC
-definitions. No product route or secret binding is enabled by this foundation.
+All Project/Session operations require one `location[directory]` query value,
+including operations for which the upstream client does not normally send it.
+The PWA's fetch adapter must add this selected Working copy directory. The
+Brain's private `brain.gateway/authorize` RPC checks its current Sandbox routes
+and, for Session operations, that Session's exact authoritative Location. There
+is no Worker-owned Project registry. Session listing is also constrained to
+that directory. Session creation cannot inherit or substitute a Brain Location;
+Pty creation permits only the Sandbox's default shell, not an arbitrary
+executable, argv or environment. Existing Ptys must have that logical cwd.
 
-The build/test configs share the SDK metadata alias. See the
-[Sprites transport instructions](../sprites/README.md) before using exec:
-workerd must use the `SpriteExec` service, not the Node SDK's WebSocket
-constructor.
+Only `POST /api/brain/brain.task/holds` exposes a Brain plugin method. It takes
+`{"input":{}}` and is fixed to `/srv/brain`. `brain.gateway/authorize` itself is
+internal, not browser-callable. Configuration/credential/admin APIs, arbitrary
+RPC, pairing, Session relocation and persistent-Pty administration are denied.
+Tickets 36–46 must add their named methods deliberately when implemented.
 
-## Responsibilities and boundaries
+`BrainRelay` and `BrainRpc` add the restricted Sprite bearer and OpenCode's
+base64 `opencode:<password>` `auth_token` server-side. Redirects are never
+followed. Errors discard authenticated URLs and upstream messages/headers;
+successful responses copy only the content type and stream the body. SSE
+cancellation closes its upstream body. The relay is stateless: a client can
+retry after a transient Brain failure; it does not replay mutations or promise
+that a transient Pty process survives a Brain restart.
 
-The Worker will enforce sign-in and the explicit proxy allowlist, retain gateway
-credentials, and handle operations that must work while the Brain is absent.
-It must not become a second source of truth for Projects, Sessions, Secrets or
-other product records; those belong to the Brain.
-
-SvelteKit owns the frontend build. The Vite config exposes `../pwa/build` as
-`publicDir`, since the Cloudflare plugin does not use the input Wrangler
-`assets.directory` for its client build. Preserve that wiring. The Vite Task
-`build` depends on the PWA build; it is not a package.json build script.
+Automatic URL-bearing traces/invocation logs are deliberately disabled because
+Cloudflare's fetch spans include `url.full`/`url.query`, which would retain the
+OpenCode password. Do not log authenticated URLs, raw errors, headers or bodies.
+See [production provisioning](../infra/README.md) for the Alchemy plan and inputs.
 
 ## Local commands
-
-Run from the repository root after the [initial setup](../README.md#setup):
 
 ```sh
 mise exec -- pnpm run build
@@ -60,18 +74,30 @@ cp worker/.dev.vars.example worker/.dev.vars
 mise exec -- pnpm --filter @remote-opencode/worker dev --port 8787
 ```
 
-The example configuration contains a deliberately public **test-only** JWT key.
-Never trust it in production. See the root
-[authentication probe instructions](../README.md#local-authentication-probe) for
-making signed requests. The development server serves the built PWA, not its
-live Svelte source.
+The example contains a deliberately public **test-only** Ed25519 key. It is
+accepted only with `GATEWAY_MODE=local` on a loopback hostname; production ignores
+all `LOCAL_JWT_*` bindings. There is no authentication-disabled mode.
 
 ```sh
-mise exec -- pnpm exec vp run @remote-opencode/worker#build
+TOKEN=$(mise exec -- node tooling/test/token.ts)
+curl -H "Cf-Access-Jwt-Assertion: $TOKEN" http://localhost:8787/api/healthz
 mise exec -- pnpm --filter @remote-opencode/worker typecheck
 mise exec -- pnpm --filter @remote-opencode/worker test
 ```
 
-Typechecking regenerates the ignored `worker-configuration.d.ts` from Wrangler
-configuration. Run root `pnpm run verify` for the complete pipeline. No command
-above deploys resources; deployment infrastructure belongs to ticket 33.
+To exercise the relay, add `BRAIN_ORIGIN`, `BRAIN_SPRITE_TOKEN` and
+`BRAIN_PASSWORD` to the ignored local `.dev.vars` using your secret provider.
+That Brain must run this repository's emitted server and `brain.gateway` plugin,
+not stock `opencode serve`, and have a provisioned routed Project/Sandbox.
+
+The tests run in workerd with real JWT verification and replace transport at
+`FetchHttpClient.Fetch`, not by mocking internal modules. They prove SSE
+stream/cancellation, Pty frame forwarding, route/scope rejection and credential
+handling. Actual Cloudflare Access sign-in, real-zone deployment, real-Sprite
+SSE/Pty and restart recovery still need the production checks listed in ticket 33.
+
+SvelteKit owns the frontend build. Preserve `publicDir: "../pwa/build"` in the
+Worker Vite config: the Cloudflare plugin does not consume Wrangler's input
+`assets.directory` for its client build. The Sprites metadata alias is shared
+by build/test; use `SpriteExec`, not the SDK's Node WebSocket transport, for
+future dedicated Control plane exec operations ([Sprites](../sprites/README.md)).

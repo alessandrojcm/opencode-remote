@@ -1,12 +1,114 @@
-# Cloudflare infrastructure
+# Production Cloudflare infrastructure
 
-Alchemy is pinned at the workspace root (`2.0.0-beta.83`). Its Node platform
-dependency is pinned alongside Effect. Use the local CLI:
+Alchemy is pinned at the workspace root (`2.0.0-beta.83`) and Node/pnpm are
+pinned by mise. This directory owns the production-only Alchemy stack in
+[`../alchemy.run.ts`](../alchemy.run.ts): the gateway Worker and PWA static
+assets, its custom domain, Access identity providers/policies/application, and
+Worker bindings. Sprites are runtime infrastructure and are not managed by
+Alchemy.
+
+There is deliberately no staging Alchemy stack. The stack refuses any stage
+other than `production`; do not add a stage to get a preview environment. Local
+gateway development uses the existing Worker Vite setup, which continues to
+verify signed local JWTs. It does not use `alchemy dev` to bypass production
+Access/JWT verification.
+
+## Provisioning inputs
+
+Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill
+these values. Use `fnox` or another secret provider instead of `.env` if that
+is your established local workflow. Never commit the populated file.
+
+| Input                                                    | Source / handling                                                                                                                                                                                                                                                   |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare credentials                                   | Prefer `mise exec -- pnpm exec alchemy profile edit --add Cloudflare`. The Cloudflare profile stores deployment credentials locally. CI uses `CLOUDFLARE_ACCOUNT_ID` plus `CLOUDFLARE_API_TOKEN`.                                                                   |
+| `CLOUDFLARE_ZONE_ID`                                     | The ID of the already-existing `alessandrojcm.dev` zone in the same Cloudflare account/profile. Alchemy attaches the Worker custom domain to this exact zone; the stack does not create or adopt a Zone resource.                                                   |
+| `ACCESS_TEAM_DOMAIN`                                     | Read the current Zero Trust team auth domain in Cloudflare, e.g. `team-name.cloudflareaccess.com`. Do not assume the historical `spring-surf-cc23` value is still active.                                                                                           |
+| `ACCESS_ORGANIZATION_NAME`                               | Read the current Zero Trust Organization display name before deploying. The singleton Organization provider otherwise defaults its desired name to the team domain. Supply the current value to preserve it while setting the global session lifetime.              |
+| `ACCESS_OWNER_EMAIL`                                     | The one exact email allowed by both login policies. No wildcard/domain-wide access is granted.                                                                                                                                                                      |
+| `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value. |
+| `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                   |
+| `BRAIN_SPRITE_TOKEN`, `BRAIN_PASSWORD`                   | Restricted Brain Sprite bearer token and OpenCode password. They are redacted Worker secret bindings and are never stack outputs.                                                                                                                                   |
+
+Before the first apply, confirm the Alchemy profile's active account ID and
+that it owns both the supplied zone and the Access Organization. Do not rely on
+historical account identifiers. The Access Organization is an account
+singleton that Alchemy adopts on first reconciliation, so this is a
+read-before-write step: read the current Organization name/team domain and
+inspect the generated plan before allowing the stack to update the global
+one-month session setting. Alchemy's Organization resource updates only
+declared values; omitted settings are not managed. The explicit current name
+prevents an unintended display-name change.
+The GitHub IdP is named `OpenCode GitHub` to avoid taking over an unrelated
+account-wide `GitHub` integration. PIN is an account singleton: inspect the plan
+for reuse/rename of an existing PIN provider before applying it.
+
+The GitHub IdP client credentials and Brain credentials are independent of the
+Cloudflare API token. Do not put Cloudflare API credentials in Worker bindings.
+The pinned IdP provider requires a plain-string OAuth client secret in its
+private deployment props/state. Treat Alchemy state and detailed property
+plans as secret-bearing; do not paste `--detailed` output or publish it to CI
+logs. Brain credentials remain redacted Worker secret bindings.
+
+## Commands
+
+Build the PWA/Worker output first; Alchemy uploads the already-built files from
+`worker/dist/client` and `worker/dist/remote_opencode/index.js`:
 
 ```sh
-mise exec -- pnpm exec alchemy --help
+mise exec -- pnpm run build
+mise exec -- pnpm run infra:plan
+mise exec -- pnpm run infra:deploy
 ```
 
-Ticket 33 owns the actual stack: Worker, static assets, domain, Access and secrets.
-Ticket 26 does not create a deployable stack or provision resources. Sprites are
-runtime infrastructure and must not be managed by Alchemy.
+`infra:plan` does not apply the declared product resources, but the Cloudflare
+state backend can prompt to bootstrap/upgrade its shared state Worker, or resume
+an unfinished bootstrap. Treat those as real infrastructure changes and review
+them separately; do not accept an unexpected state-store apply as a "read-only"
+probe. Review the
+Access Organization session/name change, custom domain, Access path
+destinations, and `workers.dev` disablement in its output before deployment.
+`infra:deploy` is the only deployment command documented here and always uses
+the `production` stage. Both commands use the active Alchemy Cloudflare profile
+and the local `.env` / configured secret provider.
+
+For local gateway development and signed test JWTs, use the Worker's existing
+dev server rather than Alchemy:
+
+```sh
+mise exec -- pnpm --filter @remote-opencode/worker dev
+```
+
+The Worker bundle's Access audience/team-domain bindings come from the actual
+Access Application and Organization resource outputs; the Organization's
+team auth domain is rendered as the `https://` issuer expected by the Worker.
+One Access Application
+protects only `/api/*` and `/auth/login`; the static shell and `/oauth/*`
+callback path remain outside Access. `/oauth/callback` remains reserved for
+ticket 40 and is not implemented by this infrastructure slice. The Worker
+still must enforce JWT verification and return fetch-friendly `401` responses
+on expired sessions; infrastructure does not replace that runtime check.
+
+The static asset configuration keeps SPA deep-link fallback, matching the
+existing Wrangler config, while `/api/*`, `/auth/*` and `/oauth/*` run through
+the Worker first so fallback HTML cannot answer gateway or callback requests.
+Automatic fetch tracing is disabled intentionally: Cloudflare's documented
+`url.full`/`url.query` span attributes would retain OpenCode's `auth_token`.
+Logs remain enabled, but automatic invocation logs are off too. The gateway
+does not log request URLs, headers, bodies, or upstream error messages. Do not
+enable URL-bearing observability until that credential path can be redacted.
+Alchemy `2.0.0-beta.83` cannot plan Access `allowedIdps` when their values are
+outputs of IdP resources (it coerces the output array to `.name`). The app
+therefore leaves the chooser's account-level IdP list unmanaged; its two
+reusable allow policies require the exact owner email **and** the matching
+GitHub/PIN login-method ID. Other IdPs may appear in the login chooser but do
+not satisfy either allow policy and cannot authorize a request. The resource
+plan test guards these conditions. Revisit `allowedIdps` after the pinned
+Alchemy version can plan that output array.
+
+The resource-plan test builds a scratch Alchemy plan from these same resource
+declarations and never applies it:
+
+```sh
+mise exec -- pnpm exec vp test run tooling/test/infra.test.ts
+```

@@ -74,9 +74,9 @@ CLI, invoke these through `pnpm exec` or the root scripts.
 
 ### Local authentication probe
 
-The Worker's `/api/healthz` is a scaffold-only JWT probe, not production Access
-integration. It returns 503 without local JWT configuration and 401 for an
-invalid token. Tests/dev use a deliberately public test key; there is no
+The Worker's `/api/healthz` verifies production Access JWTs, or signed local
+JWTs on loopback with `GATEWAY_MODE=local`. It returns 503 without configuration
+and 401 for an invalid token. Tests/dev use a deliberately public test key; there is no
 auth-disabled mode. Make a signed local request with:
 
 ```sh
@@ -84,8 +84,10 @@ TOKEN=$(mise exec -- node tooling/test/token.ts)
 curl -H "Cf-Access-Jwt-Assertion: $TOKEN" http://localhost:8787/api/healthz
 ```
 
-Never trust the test issuer/key in production. Product API routes remain 404;
-real Access validation, OAuth and proxying belong to ticket 33. The Brain's
+Never trust the test issuer/key in production. The gateway now exposes a
+hand-written, Project-scoped relay; see [Worker routing](worker/README.md) and
+[production provisioning](infra/README.md). OAuth/Preview/recovery methods remain
+denied until their feature tickets implement them. The Brain's
 loopback `/healthz` is only liveness, not an OpenCode server.
 
 ## Verification and CI
@@ -94,7 +96,8 @@ GitHub Actions installs Node/pnpm through mise, installs from `pnpm-lock.yaml`
 and runs `pnpm run verify`: workerd handlers, JWT rejection
 cases, Brain handlers, the built Brain over Node HTTP, emitted contract
 consumption, authenticated embedded OpenCode on Node and a deliberate
-OpenCode/client mismatch. No deployment is configured.
+OpenCode/client mismatch. Production-only Alchemy plan/deploy commands are
+configured, but no live deployment has been performed for ticket 33 yet.
 
 See [compatibility results](docs/toolchain-26.md) for exact versions and probes.
 

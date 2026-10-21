@@ -1,10 +1,22 @@
 import os from "node:os";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Ref } from "effect";
 import { Location } from "@opencode/core/location";
 import { PersistentPty } from "@opencode/core/persistent-pty";
 import { Pty } from "@opencode/core/pty";
 import { SandboxRouter } from "./router.ts";
 import { SandboxTransports } from "./transport.ts";
+
+const rememberCwd = (id: string, cwd: string) => (known: Readonly<Record<string, string>>) => ({
+  ...known,
+  [id]: cwd,
+});
+
+const forgetCwd = (id: string) => (known: Readonly<Record<string, string>>) => {
+  const next = { ...known };
+  delete next[id];
+
+  return next;
+};
 
 /**
  * Decorates `Pty.node`: a terminal whose cwd is routed runs the program its Sandbox's
@@ -23,9 +35,22 @@ export const routedPtyReplacement = Effect.gen(function* () {
           Effect.gen(function* () {
             const pty = yield* Pty.Service;
             const location = yield* Location.Service;
+            const logicalCwds = yield* Ref.make<Readonly<Record<string, string>>>({});
+
+            const publicInfo = (info: Pty.Info) =>
+              Ref.get(logicalCwds).pipe(
+                Effect.map((known) => {
+                  const cwd = known[info.id];
+
+                  return cwd === undefined ? info : { ...info, cwd };
+                }),
+              );
 
             return Pty.Service.of({
               ...pty,
+              list: () =>
+                pty.list().pipe(Effect.flatMap((infos) => Effect.forEach(infos, publicInfo))),
+              get: (id) => pty.get(id).pipe(Effect.flatMap(publicInfo)),
               create: (input) =>
                 Effect.gen(function* () {
                   const cwd = input.cwd || location.directory;
@@ -33,7 +58,7 @@ export const routedPtyReplacement = Effect.gen(function* () {
 
                   if (!sandbox) return yield* pty.create(input);
 
-                  return yield* pty.create({
+                  const info = yield* pty.create({
                     title: input.title,
                     ...transports(sandbox).terminal({
                       cwd,
@@ -43,7 +68,14 @@ export const routedPtyReplacement = Effect.gen(function* () {
                     }),
                     cwd: os.homedir(),
                   });
+
+                  yield* Ref.update(logicalCwds, rememberCwd(info.id, cwd));
+
+                  return { ...info, cwd };
                 }),
+              update: (id, input) => pty.update(id, input).pipe(Effect.flatMap(publicInfo)),
+              remove: (id) =>
+                Effect.ensuring(pty.remove(id), Ref.update(logicalCwds, forgetCwd(id))),
             });
           }),
         ).pipe(Layer.provide(layer)) as never,

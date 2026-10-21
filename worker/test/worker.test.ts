@@ -5,15 +5,56 @@ import { signTestJwt, testAudience, testIssuer, testJwks } from "../../tooling/t
 import worker from "../src/index.ts";
 
 const configured = {
+  GATEWAY_MODE: "local",
   LOCAL_JWT_JWKS: JSON.stringify(testJwks),
   LOCAL_JWT_ISSUER: testIssuer,
   LOCAL_JWT_AUDIENCE: testAudience,
 };
 
+test("production never trusts the committed local test key", async () => {
+  // SAFETY: health does not use the ASSETS binding.
+  const env = { ...configured, GATEWAY_MODE: "production" } as Env;
+
+  const response = await worker.fetch(
+    new Request("https://opencode.alessandrojcm.dev/api/healthz", {
+      headers: { "Cf-Access-Jwt-Assertion": await signTestJwt() },
+    }),
+    env,
+  );
+
+  expect(response.status).toBe(503);
+});
+
+test("expired Sign-in gets a non-cacheable 401 for fetch streams and Pty upgrades, not login HTML", async () => {
+  for (const [path, upgrade] of [
+    ["/api/oc/api/event", ""],
+    ["/api/oc/api/pty/pty_one/connect?location[directory]=/projects/one", "websocket"],
+  ]) {
+    // SAFETY: unauthorized requests never reach ASSETS or the Brain.
+    const env = configured as Env;
+
+    const response = await worker.fetch(
+      new Request(`http://localhost${path}`, {
+        headers: {
+          "Cf-Access-Jwt-Assertion": await signTestJwt({ expiration: "-1h" }),
+          "X-Requested-With": "remote-opencode",
+          Upgrade: upgrade!,
+        },
+      }),
+      env,
+    );
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(response.headers.get("Location")).toBeNull();
+    expect(await response.text()).toBe("Unauthorized");
+  }
+});
+
 test("executes the handler inside workerd", async () => {
   expect(navigator.userAgent).toBe("Cloudflare-Workers");
 
-  const response = await exports.default.fetch("https://example.test/api/healthz", {
+  const response = await exports.default.fetch("http://localhost/api/healthz", {
     headers: { "Cf-Access-Jwt-Assertion": await signTestJwt() },
   });
 
@@ -30,7 +71,7 @@ test("rejects missing, forged, expired and wrong-audience JWTs", async () => {
   ]) {
     expect(
       (
-        await exports.default.fetch("https://example.test/api/healthz", {
+        await exports.default.fetch("http://localhost/api/healthz", {
           headers: { "Cf-Access-Jwt-Assertion": token },
         })
       ).status,
@@ -59,7 +100,7 @@ test("reports a missing or malformed local JWT configuration as unavailable", as
     const env = { ...configured, ...overrides } as Env;
 
     const response = await worker.fetch(
-      new Request("https://example.test/api/healthz", {
+      new Request("http://localhost/api/healthz", {
         headers: { "Cf-Access-Jwt-Assertion": token },
       }),
       env,
@@ -69,14 +110,21 @@ test("reports a missing or malformed local JWT configuration as unavailable", as
   }
 });
 
-test("serves the shell, not 404, outside the reserved prefixes and the exact health path", async () => {
-  for (const path of ["/api", "/auth", "/oauth", "/API/healthz", "/API/projects"]) {
+test("reserved roots and alternate spellings cannot fall back to the public shell", async () => {
+  for (const path of [
+    "/api",
+    "/auth",
+    "/oauth",
+    "/API/healthz",
+    "/API/projects",
+    "/%61pi/oc/api/info",
+    "/api//oc/api/info",
+  ]) {
     const response = await exports.default.fetch(`https://example.test${path}`, {
       headers: { Accept: "text/html" },
     });
 
-    expect(response.status, path).toBe(200);
-    expect(await response.text()).toContain("_app/immutable/");
+    expect(response.status, path).toBe(404);
   }
 });
 

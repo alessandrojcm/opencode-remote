@@ -336,6 +336,9 @@ importers:
       '@opencode/client':
         specifier: 2.1.2
         version: 2.1.2(effect@4.0.1)
+      '@opencode/schema':
+        specifier: 2.1.2
+        version: 2.1.2
       '@remote-opencode/contracts':
         specifier: workspace:*
         version: link:../contracts

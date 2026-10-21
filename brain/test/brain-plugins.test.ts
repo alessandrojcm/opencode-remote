@@ -60,6 +60,7 @@ const host = Layer.effect(
       version: BRAIN_HOST_VERSION,
       brainDirectory: "/srv/brain",
       activeSessions: Effect.succeed(new Set()),
+      authorizeProject: () => Effect.succeed(false),
       holds: yield* TaskHolds,
     });
   }),

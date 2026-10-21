@@ -1,0 +1,732 @@
+import { Context, Schema } from "effect";
+import { BrainGatewayAuthorizeInput } from "@remote-opencode/contracts";
+import { FetchHttpClient } from "effect/http";
+import { expect, test } from "vite-plus/test";
+import { signTestJwt, testAudience, testIssuer, testJwks } from "../../tooling/test/jwt.ts";
+import { WorkerEnv, handler } from "../src/index.ts";
+
+const env = {
+  GATEWAY_MODE: "local",
+  LOCAL_JWT_JWKS: JSON.stringify(testJwks),
+  LOCAL_JWT_ISSUER: testIssuer,
+  LOCAL_JWT_AUDIENCE: testAudience,
+  BRAIN_ORIGIN: "https://brain-fixture.sprites.app",
+  BRAIN_SPRITE_TOKEN: "restricted-brain-token",
+  BRAIN_PASSWORD: "brain-password",
+};
+
+const request = async (path: string, fetch: typeof globalThis.fetch, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  headers.set("Cf-Access-Jwt-Assertion", await signTestJwt());
+
+  return handler(
+    new Request(`http://localhost${path}`, { ...init, headers }),
+    // SAFETY: these requests do not reach static assets.
+    Context.make(WorkerEnv, env as Env).pipe(Context.add(FetchHttpClient.Fetch, fetch)),
+  );
+};
+
+test("relays only the allowed server-info route without browser credentials", async () => {
+  const calls: Request[] = [];
+
+  const response = await request("/api/oc/api/info", async (input, init) => {
+    calls.push(new Request(input, init));
+
+    return Response.json({ version: "2.1.2" }, { headers: { "Set-Cookie": "private=secret" } });
+  });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ version: "2.1.2" });
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(response.headers.get("Set-Cookie")).toBeNull();
+  expect(calls).toHaveLength(1);
+  const call = calls[0]!;
+  const url = new URL(call.url);
+  expect(url.origin).toBe("https://brain-fixture.sprites.app");
+  expect(url.pathname).toBe("/api/info");
+  expect(atob(url.searchParams.get("auth_token")!)).toBe("opencode:brain-password");
+  expect(call.headers.get("Authorization")).toBe("Bearer restricted-brain-token");
+  expect(call.headers.get("Cf-Access-Jwt-Assertion")).toBeNull();
+  expect(call.redirect).toBe("manual");
+});
+
+test("Project shell requires Brain authorization and cannot override its execution directory", async () => {
+  const calls: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    calls.push(call);
+
+    if (new URL(call.url).pathname === "/api/rpc/brain.gateway/authorize") {
+      const body = Schema.decodeUnknownSync(Schema.Struct({ input: BrainGatewayAuthorizeInput }))(
+        await call.json(),
+      );
+
+      return Response.json({ output: { allowed: body.input.directory === "/projects/one" } });
+    }
+
+    return Response.json({ data: { id: "shell_one" } });
+  };
+
+  const shell = async (directory: string, cwd: string) =>
+    request(`/api/oc/api/shell?location[directory]=${encodeURIComponent(directory)}`, fetch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+      body: JSON.stringify({ command: "printf sandbox", cwd }),
+    });
+
+  expect((await shell("/projects/one", "/projects/one")).status).toBe(200);
+  expect((await shell("/srv/brain", "/srv/brain")).status).toBe(403);
+  expect((await shell("/projects/one", "/srv/brain")).status).toBe(403);
+  expect(calls.filter((call) => new URL(call.url).pathname === "/api/shell")).toHaveLength(1);
+
+  const auth = calls.find(
+    (call) => new URL(call.url).pathname === "/api/rpc/brain.gateway/authorize",
+  )!;
+
+  expect(new URL(auth.url).searchParams.get("location[directory]")).toBe("/srv/brain");
+});
+
+test("Session operations authorize the authoritative Session, not just the claimed directory", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+
+    if (new URL(call.url).pathname === "/api/rpc/brain.gateway/authorize") {
+      const { input: argument } = Schema.decodeUnknownSync(
+        Schema.Struct({ input: BrainGatewayAuthorizeInput }),
+      )(await call.json());
+
+      return Response.json({
+        output: {
+          allowed: argument.directory === "/projects/one" && argument.sessionID === "ses_project",
+        },
+      });
+    }
+
+    forwarded.push(new URL(call.url).pathname);
+
+    return Response.json({ data: { id: "ses_project" } });
+  };
+
+  for (const [id, status] of [
+    ["ses_project", 200],
+    ["ses_brain", 403],
+  ]) {
+    const response = await request(
+      `/api/oc/api/session/${id}?location[directory]=/projects/one`,
+      fetch,
+    );
+
+    expect(response.status).toBe(status);
+  }
+
+  expect(forwarded).toEqual(["/api/session/ses_project"]);
+});
+
+test("Project Pty creation permits the Sandbox shell, not caller-selected executables or environment", async () => {
+  const forwarded: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+
+    if (new URL(call.url).pathname.includes("/api/rpc/"))
+      return Response.json({ output: { allowed: true } });
+    forwarded.push(call);
+
+    return Response.json({ data: { id: "pty_one" } });
+  };
+
+  for (const [body, status] of [
+    [{ title: "Sandbox" }, 200],
+    [{ command: "/bin/bash" }, 403],
+    [{ args: ["-c", "evil"] }, 403],
+    [{ env: { BRAIN_PASSWORD: "evil" } }, 403],
+    [{ cwd: "/srv/brain" }, 403],
+  ]) {
+    const response = await request("/api/oc/api/pty?location[directory]=/projects/one", fetch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(status);
+  }
+
+  expect(forwarded).toHaveLength(1);
+  expect(await forwarded[0]!.json()).toEqual({ title: "Sandbox", cwd: "/projects/one" });
+});
+
+test("the Worker boundary preserves a verified Pty upgrade response", async () => {
+  const response = await request(
+    "/api/oc/api/pty/pty_one/connect?location[directory]=/projects/one",
+    async (input, init) => {
+      const path = new URL(new Request(input, init).url).pathname;
+
+      if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+
+      if (path === "/api/pty/pty_one")
+        return Response.json({
+          location: { directory: "/projects/one" },
+          data: {
+            id: "pty_one",
+            command: "/bin/bash",
+            args: [],
+            cwd: "/projects/one",
+            title: "Sandbox",
+            status: "running",
+            pid: 123,
+          },
+        });
+      const pair = new WebSocketPair();
+      pair[1].accept();
+      pair[1].addEventListener("message", () => pair[1].close(1000, "done"));
+
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    },
+    { headers: { Upgrade: "websocket", Origin: "http://localhost" } },
+  );
+
+  expect(response.status).toBe(101);
+  expect(response.webSocket).not.toBeNull();
+  response.webSocket!.accept();
+
+  const closed = new Promise<CloseEvent>((resolve) =>
+    response.webSocket!.addEventListener("close", resolve, { once: true }),
+  );
+
+  response.webSocket!.send("done");
+  expect((await closed).code).toBe(1000);
+});
+
+test("a Project Session can be created, prompted and interrupted without moving execution to the Brain", async () => {
+  const received: Array<{ path: string; body: Schema.Json }> = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const path = new URL(call.url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    received.push({ path, body: Schema.decodeUnknownSync(Schema.Json)(await call.json()) });
+
+    return Response.json({ data: { id: "ses_project" } });
+  };
+
+  for (const [path, body] of [
+    ["/api/session", { title: "Project Session" }],
+    ["/api/session/ses_project/prompt", { text: "hello" }],
+    ["/api/session/ses_project/interrupt", {}],
+  ] as const) {
+    const response = await request(`/api/oc${path}?location[directory]=/projects/one`, fetch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(200);
+  }
+
+  expect(received[0]!.body).toEqual({
+    title: "Project Session",
+    location: { directory: "/projects/one" },
+  });
+
+  const rejected = await request("/api/oc/api/session?location[directory]=/projects/one", fetch, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+    body: JSON.stringify({ location: { directory: "/srv/brain" } }),
+  });
+
+  expect(rejected.status).toBe(403);
+  expect(received).toHaveLength(3);
+});
+
+test("prompt file mentions can use this Working copy or inline data, never Brain files or another Project", async () => {
+  let forwarded = 0;
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(new Request(input, init).url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    forwarded++;
+
+    return Response.json({ data: { id: "ses_project" } });
+  };
+
+  for (const [uri, expected] of [
+    ["file:///projects/one/src/main.ts", 200],
+    ["file:///projects/one/src/main.ts?start=1&end=5", 200],
+    ["data:text/plain;base64,aGVsbG8=", 200],
+    ["file:///srv/brain/secret", 403],
+    ["file:///projects/two/secret", 403],
+    ["file:///projects/one/../../srv/brain/secret", 403],
+    ["file:///projects/one/..%2F..%2Fsrv/brain/secret", 403],
+    ["file://evil.test/projects/one/secret", 403],
+    ["https://evil.test/secret", 403],
+  ] as const) {
+    const response = await request(
+      "/api/oc/api/session/ses_project/prompt?location[directory]=/projects/one",
+      fetch,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+        body: JSON.stringify({ text: "read this", files: [{ uri }] }),
+      },
+    );
+
+    expect(response.status, uri).toBe(expected);
+  }
+
+  expect(forwarded).toBe(3);
+});
+
+test("Files and Changes are Project-scoped and cannot read outside the Working copy", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(new Request(input, init).url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    forwarded.push(path);
+
+    return new Response("project contents");
+  };
+
+  for (const path of [
+    "/api/fs/read/src/main.ts",
+    "/api/fs/list?path=src",
+    "/api/vcs/diff?mode=working",
+    "/api/session/ses_project/diff",
+  ]) {
+    expect(
+      (
+        await request(
+          `/api/oc${path}${path.includes("?") ? "&" : "?"}location[directory]=/projects/one`,
+          fetch,
+        )
+      ).status,
+    ).toBe(200);
+  }
+
+  for (const path of [
+    "/api/fs/read/..%2Fsecret",
+    "/api/fs/read/%2Fsrv%2Fbrain%2Fsecret",
+    "/api/fs/list?path=../secret",
+  ]) {
+    expect(
+      (
+        await request(
+          `/api/oc${path}${path.includes("?") ? "&" : "?"}location[directory]=/projects/one`,
+          fetch,
+        )
+      ).status,
+    ).toBe(403);
+  }
+
+  expect(forwarded).toHaveLength(4);
+});
+
+test("only the deliberate Brain Task RPC is exposed, fixed to /srv/brain", async () => {
+  const calls: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    calls.push(call);
+
+    return Response.json({ output: [] });
+  };
+
+  const response = await request("/api/brain/brain.task/holds", fetch, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+    body: '{"input":{}}',
+  });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ output: [] });
+  expect(new URL(calls[0]!.url).pathname).toBe("/api/rpc/brain.task/holds");
+  expect(new URL(calls[0]!.url).searchParams.get("location[directory]")).toBe("/srv/brain");
+
+  for (const path of [
+    "/api/brain/brain.task/exec",
+    "/api/brain/brain.gateway/authorize",
+    "/api/oc/api/rpc/brain.task/holds",
+    "/api/brain/brain.task/holds?location[directory]=/projects/one",
+  ]) {
+    expect(
+      (
+        await request(path, fetch, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+          body: '{"input":{}}',
+        })
+      ).status,
+    ).toBe(404);
+  }
+
+  expect(calls).toHaveLength(1);
+});
+
+test("cross-origin mutations and WebSocket handshakes are refused before contacting the Brain", async () => {
+  let calls = 0;
+
+  const fetch: typeof globalThis.fetch = async () => {
+    calls++;
+
+    return Response.json({ output: [] });
+  };
+
+  for (const origin of [undefined, "https://evil.test"]) {
+    const headers = new Headers({ "Content-Type": "application/json" });
+
+    if (origin) headers.set("Origin", origin);
+    expect(
+      (
+        await request("/api/brain/brain.task/holds", fetch, {
+          method: "POST",
+          headers,
+          body: '{"input":{}}',
+        })
+      ).status,
+    ).toBe(403);
+  }
+
+  expect(
+    (
+      await request("/api/oc/api/pty/pty_one/connect?location[directory]=/projects/one", fetch, {
+        headers: { Upgrade: "websocket", Origin: "https://evil.test" },
+      })
+    ).status,
+  ).toBe(403);
+  expect(calls).toBe(0);
+});
+
+test("waiting Session replies and a staged revert stay scoped to that Session", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(new Request(input, init).url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    forwarded.push(path);
+
+    return new Response(null, { status: 204 });
+  };
+
+  for (const [path, body] of [
+    ["permission/per_one/reply", { decision: "once" }],
+    ["form/form_one/reply", { answer: { values: { choice: "yes" } } }],
+    ["revert/stage", { messageID: "msg_one", files: ["src/main.ts"] }],
+    ["revert/commit", {}],
+  ] as const) {
+    expect(
+      (
+        await request(
+          `/api/oc/api/session/ses_project/${path}?location[directory]=/projects/one`,
+          fetch,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+            body: JSON.stringify(body),
+          },
+        )
+      ).status,
+    ).toBe(204);
+  }
+
+  expect(forwarded).toHaveLength(4);
+});
+
+test("Project browsing exposes the Session slice but not server administration or later features", async () => {
+  let calls = 0;
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(new Request(input, init).url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    calls++;
+
+    return Response.json({ data: [] });
+  };
+
+  for (const path of [
+    "/api/project",
+    "/api/model",
+    "/api/agent",
+    "/api/session",
+    "/api/session/ses_project/message",
+    "/api/session/ses_project/form",
+    "/api/session/ses_project/permission",
+    "/api/fs/find?query=main",
+    "/api/vcs/status",
+  ]) {
+    const global = path === "/api/project";
+
+    const query = global
+      ? ""
+      : `${path.includes("?") ? "&" : "?"}location[directory]=/projects/one`;
+
+    expect((await request(`/api/oc${path}${query}`, fetch)).status, path).toBe(200);
+  }
+
+  for (const path of [
+    "/api/debug/location",
+    "/api/credential",
+    "/api/config",
+    "/api/pair",
+    "/api/experimental/persistent-pty/handoff",
+    "/api/rpc/evil/exec",
+    "/api/unknown",
+  ]) {
+    expect((await request(`/api/oc${path}`, fetch)).status, path).toBe(404);
+  }
+
+  expect(calls).toBe(9);
+});
+
+test("Pty resize, connection tickets and removal require a terminal belonging to the selected Working copy", async () => {
+  const forwarded: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const path = new URL(call.url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+
+    if (call.method === "GET")
+      return Response.json({
+        location: { directory: "/projects/one" },
+        data: {
+          id: path.endsWith("pty_brain") ? "pty_brain" : "pty_one",
+          command: "/bin/bash",
+          args: [],
+          cwd: path.endsWith("pty_brain") ? "/srv/brain" : "/projects/one",
+          title: "Sandbox",
+          status: "running",
+          pid: 123,
+        },
+      });
+    forwarded.push(call);
+
+    return new Response(null, { status: 204 });
+  };
+
+  for (const [method, suffix, body] of [
+    ["PUT", "", { size: { rows: 24, cols: 80 } }],
+    ["POST", "/connect-token", {}],
+    ["DELETE", "", {}],
+  ] as const) {
+    for (const [id, expected] of [
+      ["pty_one", 204],
+      ["pty_brain", 403],
+    ]) {
+      const response = await request(
+        `/api/oc/api/pty/${id}${suffix}?location[directory]=/projects/one`,
+        fetch,
+        {
+          method,
+          headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+          body: JSON.stringify(body),
+        },
+      );
+
+      expect(response.status).toBe(expected);
+    }
+  }
+
+  expect(forwarded).toHaveLength(3);
+  const ticket = forwarded.find((call) => new URL(call.url).pathname.endsWith("connect-token"))!;
+  expect(ticket.headers.get("x-opencode-ticket")).toBe("1");
+  expect(ticket.headers.get("Origin")).toBe("https://brain-fixture.sprites.app");
+});
+
+test("Pty discovery hides Brain terminals even when they exist in a Project Location", async () => {
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(new Request(input, init).url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+
+    const terminal = (id: string, cwd: string) => ({
+      id,
+      command: "/bin/bash",
+      args: [],
+      cwd,
+      title: "Terminal",
+      status: "running",
+      pid: 123,
+    });
+
+    return Response.json({
+      location: { directory: "/projects/one" },
+      data: [terminal("pty_one", "/projects/one"), terminal("pty_brain", "/srv/brain")],
+    });
+  };
+
+  const response = await request("/api/oc/api/pty?location[directory]=/projects/one", fetch);
+  expect(response.status).toBe(200);
+
+  const body = Schema.decodeUnknownSync(
+    Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+  )(await response.json());
+
+  expect(body.data.map((entry) => entry.id)).toEqual(["pty_one"]);
+});
+
+test("model and agent choices change a Project Session without enabling relocation or credential APIs", async () => {
+  let forwarded = 0;
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const path = new URL(new Request(input, init).url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    forwarded++;
+
+    return new Response(null, { status: 204 });
+  };
+
+  for (const [action, body] of [
+    ["agent", { agent: "build" }],
+    ["model", { model: { providerID: "fixture", modelID: "offline" } }],
+  ] as const) {
+    expect(
+      (
+        await request(
+          `/api/oc/api/session/ses_project/${action}?location[directory]=/projects/one`,
+          fetch,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+            body: JSON.stringify(body),
+          },
+        )
+      ).status,
+    ).toBe(204);
+  }
+
+  expect(
+    (
+      await request(
+        "/api/oc/api/session/ses_project/move?location[directory]=/projects/one",
+        fetch,
+        {
+          method: "POST",
+          headers: { "X-Requested-With": "remote-opencode" },
+        },
+      )
+    ).status,
+  ).toBe(404);
+  expect(forwarded).toBe(2);
+});
+
+test("SSE delivers a chunk before the Brain stream ends and cancellation reaches it", async () => {
+  let ended = false;
+  let cancelled = false;
+
+  const response = await request(
+    "/api/oc/api/event",
+    async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("data: server.connected\n\n"));
+          },
+          cancel() {
+            cancelled = true;
+            ended = true;
+          },
+        }),
+        { headers: { "Content-Type": "text/event-stream" } },
+      ),
+  );
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Content-Type")).toBe("text/event-stream");
+  const reader = response.body!.getReader();
+  expect(new TextDecoder().decode((await reader.read()).value)).toBe("data: server.connected\n\n");
+  expect(ended).toBe(false);
+  await reader.cancel();
+  expect(cancelled).toBe(true);
+});
+
+test("upstream failures discard private URLs and credentials while preserving actionable client statuses", async () => {
+  for (const [upstream, expected] of [
+    [302, 502],
+    [401, 502],
+    [403, 502],
+    [500, 502],
+    [400, 400],
+    [404, 404],
+    [409, 409],
+    [429, 429],
+  ]) {
+    let calls = 0;
+
+    const response = await request("/api/oc/api/info", async () => {
+      calls++;
+
+      return new Response("restricted-brain-token brain-password auth_token", {
+        status: upstream!,
+        headers: {
+          Location: "https://evil.test/?auth_token=secret",
+          "Set-Cookie": "private=secret",
+        },
+      });
+    });
+
+    expect(response.status).toBe(expected);
+    expect(await response.text()).not.toMatch(/restricted-brain-token|brain-password|auth_token/);
+    expect(response.headers.get("Location")).toBeNull();
+    expect(response.headers.get("Set-Cookie")).toBeNull();
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(calls).toBe(1);
+  }
+});
+
+test("a reconnect after a transient Brain failure starts a fresh unbuffered stream", async () => {
+  let calls = 0;
+
+  const fetch: typeof globalThis.fetch = async () => {
+    calls++;
+
+    return calls === 1
+      ? new Response("restarting", { status: 503 })
+      : new Response("data: server.connected\n\n", {
+          headers: { "Content-Type": "text/event-stream" },
+        });
+  };
+
+  expect((await request("/api/oc/api/event", fetch)).status).toBe(502);
+  const connected = await request("/api/oc/api/event", fetch);
+  expect(connected.status).toBe(200);
+  expect(await connected.text()).toBe("data: server.connected\n\n");
+  expect(calls).toBe(2);
+});
+
+test("Sign-in returns to a local destination, never an external URL or protected path", async () => {
+  let calls = 0;
+
+  for (const [destination, expected] of [
+    ["/projects/one/sessions/ses_one", "/projects/one/sessions/ses_one"],
+    ["https://evil.test", "/"],
+    ["//evil.test", "/"],
+    ["/\\evil.test", "/"],
+    ["/api/oc/api/info", "/"],
+    ["/auth/login", "/"],
+  ]) {
+    const response = await request(
+      `/auth/login?returnTo=${encodeURIComponent(destination!)}`,
+      async () => {
+        calls++;
+
+        return new Response("must not be called");
+      },
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("Location")).toBe(expected);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+  }
+
+  expect(calls).toBe(0);
+});

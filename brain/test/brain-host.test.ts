@@ -34,6 +34,10 @@ function pluginDirectory() {
   const directory = mkdtempSync(path.join(dist, ".test-plugins-"));
 
   copyFileSync(path.join(dist, "brain-plugins", "task.mjs"), path.join(directory, "task.mjs"));
+  copyFileSync(
+    path.join(dist, "brain-plugins", "gateway.mjs"),
+    path.join(directory, "gateway.mjs"),
+  );
 
   return directory;
 }
@@ -63,8 +67,13 @@ export const serverVersion = ${JSON.stringify(BRAIN_HOST_VERSION)};
 export default { id: "brain.reset-tool", effect: () => Effect.void };
 `;
 
-const rpc = (h: Harness, id: string, method: string, directory = h.brainDirectory) =>
-  h.request("POST", `/api/rpc/${id}/${method}`, { directory, body: { input: {} } });
+const rpc = (
+  h: Harness,
+  id: string,
+  method: string,
+  directory = h.brainDirectory,
+  input: Schema.Json = {},
+) => h.request("POST", `/api/rpc/${id}/${method}`, { directory, body: { input } });
 
 const PluginList = Schema.Struct({
   data: Schema.Array(
@@ -161,12 +170,20 @@ describe("Brain plugins under config removes", () => {
 
     expect(holds.status).toBe(200);
     expect(holds.body).toEqual({ output: [] });
+
+    const authority = await rpc(h, "brain.gateway", "authorize", h.brainDirectory, {
+      directory: h.projects.a,
+    });
+
+    expect(authority.status).toBe(200);
+    expect(authority.body).toEqual({ output: { allowed: true } });
   });
 
   test("a global -* keeps guarded Brain plugins and still removes everything else", async () => {
     const state = await plugins(h, h.brainDirectory);
 
     expect(state.get("brain.task")?.status).toBe("active");
+    expect(state.get("brain.gateway")?.status).toBe("active");
     expect(state.has("brain.reset-tool")).toBe(false);
     expect(state.has("user.global")).toBe(false);
     expect(state.has("opencode.agent")).toBe(false);
