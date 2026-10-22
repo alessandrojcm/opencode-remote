@@ -79,6 +79,12 @@
       "skillPath": "skills/sandbox-stable/SKILL.md",
       "computedHash": "4c6ad34430c75b84e68edc9f721d5a54fdd8a1d6754807154b5f7bc45665d0a4"
     },
+    "security-audit": {
+      "source": "cloudflare/security-audit-skill",
+      "sourceType": "github",
+      "skillPath": "skills/security-audit/SKILL.md",
+      "computedHash": "98b97aad2873b3b9a8e064007c25e7827b493ba27fda8bfbdb41dab586767973"
+    },
     "turnstile-spin": {
       "source": "cloudflare/skills",
       "sourceType": "github",

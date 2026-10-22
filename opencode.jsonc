@@ -6,6 +6,12 @@
       "branch": "v2",
       "description": "OpenCode V2 source: use for the SDK, the Cloudflare Durable Objects SDK, server, plugin API, and config behavior",
     },
+    // Background: https://vercel.com/blog/making-every-harness-durable
+    "durable-harness": {
+      "repository": "vercel-labs/durable-harness",
+      "branch": "main",
+      "description": "Durable execution reference: use to compare external event logs, queue-driven recovery across disposable workers, model/tool result replay, and safe-versus-never tool retry policies with OpenCode V2's persistent Brain recovery. Architectural reference, not a replacement for our Brain/Sandbox hosting stack.",
+    },
   },
   "mcp": {
     "servers": {
