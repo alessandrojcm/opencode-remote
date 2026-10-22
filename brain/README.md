@@ -99,6 +99,27 @@ cannot be swept within a minute is logged and skipped. On a Sprite, run the Brai
 process still carrying its run's `BRAIN_SERVICE_RUN` (ssh clients, the ControlMaster and its
 `sprite proxy`), so the runtime can restart the Service at once.
 
+The routed spawner also stops the remote session when a process's scope closes;
+the transport's own finalizer only ends the local ssh client. A disconnected
+client or ssh's `255` is not proof that the Sandbox command stopped. Stops and
+pid-file cleanup are bounded to five seconds; a failed local kill gets a
+two-second exit-observation grace (the native spawner allows one second for
+stdio to close after exit). Unknown remote outcomes keep the pid record and
+emit a credential-safe warning so scope release or the next boot can retry.
+`killLine` checks the recorded start time before signalling, including a
+session whose leader exited while children remain. It distinguishes a
+delivered signal, an empty/dead/reused session, a missing record and an unknown
+outcome. A `255` waits for an in-flight stop to report before classification;
+an early stop before this handle writes its pid file retains stock
+requested-kill semantics, while a later stop after the handle forgot its own
+record cannot relabel a chosen `255`. The contract includes an ssh-like client
+Layer with a separate command lifetime; local/fake ssh alone cannot prove this.
+
+Cleanup remains best effort: cancellation before the remote shell writes its
+pid file can miss it, and there is no remote SIGKILL escalation for commands
+that ignore SIGTERM (`forceKillAfter` applies only to the local client). A
+delivered signal does not establish that such a command actually exited.
+
 **Not exactly once.** The sweep stops _overlap_, not repetition. A tool call interrupted by a
 crash may already have had side effects (a push, a migration, a deploy), and the resumed turn may
 run it again or not, depending on the model. Kills are `SIGKILL`, so a command gets no chance to
