@@ -57,6 +57,10 @@ describe("brain.gateway authority", () => {
       `${h.projects.a}//child`,
       `${h.projects.a}/./child`,
       `${h.projects.a}/bad\npath`,
+      // The Worker's shared canonical-directory predicate denies these too.
+      "/",
+      `${h.projects.a}/`,
+      `${h.projects.a}\\child`,
     ]) {
       const response = await authorize(directory);
 

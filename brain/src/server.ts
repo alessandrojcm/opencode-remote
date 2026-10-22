@@ -1,13 +1,12 @@
 // effect-boundary: NodeHttpServer.make adapts a Node `http.Server` and has no constructor of its own
 import { createServer } from "node:http";
-import path from "node:path";
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import { SdkPlugins } from "@opencode/core/plugin/sdk";
 import { Session } from "@opencode/core/session";
 import { SessionRestart } from "@opencode/core/session/execution/restart";
 import { createRoutes } from "@opencode/server/routes";
 import { Global } from "@opencode/util/global";
-import { Health, type BrainGatewayAuthorizeInput } from "@remote-opencode/contracts";
+import { Health } from "@remote-opencode/contracts";
 import { Context, Effect, FileSystem, Layer, Option, Redacted, Schedule, Schema } from "effect";
 import {
   FetchHttpClient,
@@ -26,6 +25,7 @@ import { TaskHolds } from "./holds/task-holds.ts";
 import type { BrainConfig } from "./config.ts";
 import { ensureNodePluginRuntime } from "./plugins/runtime.ts";
 import { agentFileBackend, findAgentBundle } from "./files/agent.ts";
+import { authorizeProject } from "./gateway-authority.ts";
 import { Seams } from "./seams.ts";
 
 export { OPENCODE_VERSION } from "./brain-plugins/host.ts";
@@ -167,57 +167,6 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   const sessions = Context.get(context, Session.Service);
 
-  const contains = (root: string, target: string) => {
-    const prefix = path.posix.resolve(root);
-
-    return target === prefix || target.startsWith(`${prefix}/`);
-  };
-
-  const authorizeProject = ({ directory, sessionID }: BrainGatewayAuthorizeInput) =>
-    Effect.gen(function* () {
-      // Do not normalize hostile input into a valid route: only accept the canonical form.
-      if (
-        !path.posix.isAbsolute(directory) ||
-        // eslint-disable-next-line no-control-regex -- control characters must not select a routed path.
-        /[\u0000-\u001f\u007f-\u009f]/u.test(directory) ||
-        directory.includes("//") ||
-        directory.split("/").some((part) => part === "." || part === "..") ||
-        path.posix.normalize(directory) !== directory
-      )
-        return false;
-
-      const dataDirectory = path.posix.resolve(Global.Path.data);
-      const worktreeDirectory = path.posix.join(dataDirectory, "worktree");
-
-      const learnedWorktree =
-        contains(worktreeDirectory, directory) && directory !== worktreeDirectory;
-
-      if (
-        [
-          config.brainDirectory,
-          Global.Path.config,
-          Global.Path.state,
-          Global.Path.cache,
-          Global.Path.tmp,
-        ].some((root) => contains(root, directory)) ||
-        contains(path.posix.join(dataDirectory, "snapshot"), directory) ||
-        (contains(dataDirectory, directory) && !learnedWorktree)
-      )
-        return false;
-
-      if (sessionID !== undefined) {
-        const decodedID = Schema.decodeUnknownOption(Session.SessionSchema.ID)(sessionID);
-
-        if (Option.isNone(decodedID)) return false;
-
-        const info = yield* sessions.get(decodedID.value).pipe(Effect.option);
-
-        if (Option.isNone(info) || info.value.location.directory !== directory) return false;
-      }
-
-      return (yield* seams.router.sandboxFor(directory)) !== undefined;
-    });
-
   // The host outlives every plugin instance, so holds survive plugin reloads.
   const brainPlugins = yield* Layer.build(
     BrainPlugins.layer(pluginDirectory).pipe(
@@ -229,7 +178,11 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               version: BRAIN_HOST_VERSION,
               brainDirectory: config.brainDirectory,
               activeSessions: sessions.active,
-              authorizeProject,
+              authorizeProject: (input) =>
+                authorizeProject(config.brainDirectory, input).pipe(
+                  Effect.provideService(Session.Service, sessions),
+                  Effect.provideService(Seams, seams),
+                ),
               holds: yield* TaskHolds,
             });
           }),

@@ -37,7 +37,7 @@ test("expired Sign-in gets a non-cacheable 401 for fetch streams and Pty upgrade
       new Request(`http://localhost${path}`, {
         headers: {
           "Cf-Access-Jwt-Assertion": await signTestJwt({ expiration: "-1h" }),
-          "X-Requested-With": "remote-opencode",
+          "X-Requested-With": "XMLHttpRequest",
           Upgrade: upgrade!,
         },
       }),

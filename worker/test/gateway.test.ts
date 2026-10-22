@@ -1,5 +1,8 @@
 import { Context, Schema } from "effect";
 import { BrainGatewayAuthorizeInput } from "@remote-opencode/contracts";
+import { Project } from "@opencode/schema/project";
+import { AbsolutePath, RelativePath } from "@opencode/schema/schema";
+import { Session } from "@opencode/schema/session";
 import { FetchHttpClient } from "effect/http";
 import { expect, test } from "vite-plus/test";
 import { signTestJwt, testAudience, testIssuer, testJwks } from "../../tooling/test/jwt.ts";
@@ -147,7 +150,7 @@ test("Project Pty creation permits the Sandbox shell, not caller-selected execut
   ]) {
     const response = await request("/api/oc/api/pty?location[directory]=/projects/one", fetch, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+      headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
       body: JSON.stringify(body),
     });
 
@@ -220,7 +223,7 @@ test("a Project Session can be created, prompted and interrupted without moving 
   ] as const) {
     const response = await request(`/api/oc${path}?location[directory]=/projects/one`, fetch, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+      headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
       body: JSON.stringify(body),
     });
 
@@ -234,7 +237,7 @@ test("a Project Session can be created, prompted and interrupted without moving 
 
   const rejected = await request("/api/oc/api/session?location[directory]=/projects/one", fetch, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+    headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
     body: JSON.stringify({ location: { directory: "/srv/brain" } }),
   });
 
@@ -270,7 +273,7 @@ test("prompt file mentions can use this Working copy or inline data, never Brain
       fetch,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+        headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
         body: JSON.stringify({ text: "read this", files: [{ uri }] }),
       },
     );
@@ -339,7 +342,7 @@ test("only the deliberate Brain Task RPC is exposed, fixed to /srv/brain", async
 
   const response = await request("/api/brain/brain.task/holds", fetch, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+    headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
     body: '{"input":{}}',
   });
 
@@ -358,7 +361,7 @@ test("only the deliberate Brain Task RPC is exposed, fixed to /srv/brain", async
       (
         await request(path, fetch, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+          headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
           body: '{"input":{}}',
         })
       ).status,
@@ -377,10 +380,18 @@ test("cross-origin mutations and WebSocket handshakes are refused before contact
     return Response.json({ output: [] });
   };
 
-  for (const origin of [undefined, "https://evil.test"]) {
+  for (const [origin, marker] of [
+    [undefined, undefined],
+    ["https://evil.test", undefined],
+    ["https://evil.test", "XMLHttpRequest"],
+    // Only Access's documented AJAX value is a fetch marker.
+    [undefined, "remote-opencode"],
+  ]) {
     const headers = new Headers({ "Content-Type": "application/json" });
 
     if (origin) headers.set("Origin", origin);
+
+    if (marker) headers.set("X-Requested-With", marker);
     expect(
       (
         await request("/api/brain/brain.task/holds", fetch, {
@@ -427,7 +438,7 @@ test("waiting Session replies and a staged revert stay scoped to that Session", 
           fetch,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+            headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
             body: JSON.stringify(body),
           },
         )
@@ -526,7 +537,7 @@ test("Pty resize, connection tickets and removal require a terminal belonging to
         fetch,
         {
           method,
-          headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+          headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
           body: JSON.stringify(body),
         },
       );
@@ -596,7 +607,7 @@ test("model and agent choices change a Project Session without enabling relocati
           fetch,
           {
             method: "POST",
-            headers: { "Content-Type": "application/json", "X-Requested-With": "remote-opencode" },
+            headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
             body: JSON.stringify(body),
           },
         )
@@ -611,7 +622,7 @@ test("model and agent choices change a Project Session without enabling relocati
         fetch,
         {
           method: "POST",
-          headers: { "X-Requested-With": "remote-opencode" },
+          headers: { "X-Requested-With": "XMLHttpRequest" },
         },
       )
     ).status,
@@ -729,4 +740,161 @@ test("Sign-in returns to a local destination, never an external URL or protected
   }
 
   expect(calls).toBe(0);
+});
+
+const shellInfo = (id: string, cwd: string, status = "running") => ({
+  id,
+  status,
+  command: "printf sandbox",
+  cwd,
+  shell: "/bin/bash",
+  file: `/data/shell/${id}.out`,
+  metadata: {},
+  time: { started: 1 },
+});
+
+test("Project shells can be listed, read, paged and stopped only when they run in the selected Working copy", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const url = new URL(call.url);
+
+    if (url.pathname === "/api/rpc/brain.gateway/authorize") {
+      const body = Schema.decodeUnknownSync(Schema.Struct({ input: BrainGatewayAuthorizeInput }))(
+        await call.json(),
+      );
+
+      return Response.json({ output: { allowed: body.input.directory === "/projects/one" } });
+    }
+
+    expect(url.searchParams.get("location[directory]")).toBe("/projects/one");
+    forwarded.push(`${call.method} ${url.pathname}`);
+
+    if (url.pathname.endsWith("/output")) {
+      expect(url.searchParams.get("cursor")).toBe("0");
+      expect(url.searchParams.get("limit")).toBe(url.pathname.includes("sh_one") ? "4096" : null);
+    }
+
+    const location = { directory: "/projects/one" };
+
+    if (url.pathname === "/api/shell")
+      return Response.json({
+        location,
+        data: [shellInfo("sh_one", "/projects/one"), shellInfo("sh_brain", "/srv/brain")],
+      });
+
+    const id = url.pathname.split("/")[3]!;
+    const cwd = id === "sh_brain" ? "/srv/brain" : "/projects/one";
+
+    if (call.method === "DELETE") return new Response(null, { status: 204 });
+
+    if (url.pathname.endsWith("/output"))
+      return Response.json({
+        location,
+        data: { output: "sandbox", cursor: 7, size: 7, truncated: false },
+      });
+
+    return Response.json({ location, data: shellInfo(id, cwd, "exited") });
+  };
+
+  const send = (path: string, method = "GET", directory = "/projects/one") =>
+    request(
+      `/api/oc${path}${path.includes("?") ? "&" : "?"}location[directory]=${directory}`,
+      fetch,
+      { method, headers: { "X-Requested-With": "XMLHttpRequest" } },
+    );
+
+  const listed = await send("/api/shell");
+  expect(listed.status).toBe(200);
+
+  expect(
+    Schema.decodeUnknownSync(
+      Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+    )(await listed.json()).data.map((shell) => shell.id),
+  ).toEqual(["sh_one"]);
+
+  const status = await send("/api/shell/sh_one");
+  expect(status.status).toBe(200);
+  expect(await status.json()).toMatchObject({ data: { id: "sh_one", status: "exited" } });
+
+  const output = await send("/api/shell/sh_one/output?cursor=0&limit=4096");
+  expect(output.status).toBe(200);
+  expect(await output.json()).toMatchObject({ data: { output: "sandbox", cursor: 7 } });
+  expect((await send("/api/shell/sh_one", "DELETE")).status).toBe(204);
+
+  for (const [path, method] of [
+    ["/api/shell/sh_brain", "GET"],
+    ["/api/shell/sh_brain/output?cursor=0", "GET"],
+    ["/api/shell/sh_brain", "DELETE"],
+  ] as const)
+    expect((await send(path, method)).status, `${method} ${path}`).toBe(403);
+
+  for (const path of ["/api/shell", "/api/shell/sh_one", "/api/shell/sh_one/output"])
+    expect((await send(path, "GET", "/srv/brain")).status, path).toBe(403);
+
+  for (const path of [
+    "/api/shell/pty_one",
+    "/api/shell/sh_one/output?cursor=-1",
+    "/api/shell/sh_one/output?limit=many",
+    "/api/shell/sh_one/output?offset=0",
+  ])
+    expect((await send(path)).status, path).toBe(400);
+
+  expect(forwarded).toEqual([
+    "GET /api/shell",
+    "GET /api/shell/sh_one",
+    "GET /api/shell/sh_one",
+    "GET /api/shell/sh_one/output",
+    "GET /api/shell/sh_one",
+    "DELETE /api/shell/sh_one",
+    "GET /api/shell/sh_brain",
+    "GET /api/shell/sh_brain",
+    "GET /api/shell/sh_brain",
+  ]);
+});
+
+test("Session pages continue only with a cursor scoped to exactly the selected Working copy", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(new Request(input, init).url);
+
+    if (url.pathname.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    forwarded.push(url.searchParams.get("cursor") ?? "");
+
+    return Response.json({ data: [], cursor: {} });
+  };
+
+  const anchor = { id: Session.ID.make("ses_one"), time: 1, direction: "next" } as const;
+  const directory = (value: string) => AbsolutePath.make(value);
+
+  const list = (value: string) =>
+    request(
+      `/api/oc/api/session?cursor=${encodeURIComponent(value)}&location[directory]=/projects/one`,
+      fetch,
+    );
+
+  const own = Session.ListCursor.make({ directory: directory("/projects/one"), anchor });
+  expect((await list(own)).status).toBe(200);
+
+  for (const [value, expected] of [
+    [Session.ListCursor.make({ directory: directory("/projects/two"), anchor }), 403],
+    [Session.ListCursor.make({ directory: directory("/srv/brain"), anchor }), 403],
+    [Session.ListCursor.make({ project: Project.ID.make("prj_one"), anchor }), 403],
+    [
+      Session.ListCursor.make({
+        project: Project.ID.make("prj_one"),
+        subpath: RelativePath.make("src"),
+        anchor,
+      }),
+      403,
+    ],
+    [Session.ListCursor.make({ anchor }), 403],
+    ["not-a-cursor!", 400],
+    [btoa('{"directory":"/projects/one"}'), 400],
+  ] as const)
+    expect((await list(value)).status, value).toBe(expected);
+
+  expect(forwarded).toEqual([own]);
 });

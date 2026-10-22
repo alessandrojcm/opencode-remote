@@ -12,10 +12,24 @@ buffering its frames.
   `Cf-Access-Jwt-Assertion`. Production uses the Access team's public RSA keys,
   RS256, the application audience, issuer and required expiry. Missing/invalid
   assertions return 401; unavailable configuration or keys return 503.
-- The PWA must send `X-Requested-With` on fetches so Access itself returns 401
-  on expiry instead of redirecting to login HTML. SSE uses `fetch`, not
-  `EventSource`. Mutations require a same-origin `Origin` or the fetch marker;
-  WebSocket handshakes require a same-origin `Origin`.
+- `AccessKeys` is built once with the isolate's handler and shares only
+  completed public key data per team issuer (bounded, fresh for one hour).
+  Every certificate fetch, timeout and wait runs in the request that needs it;
+  no pending fetch, fiber or promise is shared. Missing or stale keys are
+  fetched by each request that finds them so. An unknown `kid` on keys over a
+  minute old makes one request atomically claim the refresh; concurrent
+  requests poll for its completed keys (bounded by the 10 s fetch limit). A
+  cancelled refresher releases its claim; a failed one fails closed (503) and
+  blocks further refreshes for a minute. Assertions and authorization
+  decisions are verified on every request.
+- The PWA must send exactly `X-Requested-With: XMLHttpRequest` on fetches, the
+  value Cloudflare Access documents for answering an expired session with 401
+  instead of redirecting to login HTML. SSE uses `fetch`, not `EventSource`.
+  Mutations require a same-origin `Origin` or that exact marker; WebSocket
+  handshakes require a same-origin `Origin`.
+- The Worker takes its public origin from each request URL (the custom domain;
+  `workers.dev` is disabled), so there is no `APP_ORIGIN` binding. The public
+  origin is an infrastructure constant in `infra/stack.ts`.
 - `/auth/login?returnTo=<relative destination>` redirects back after Access
   sign-in. External URLs and reserved namespaces are not return destinations.
 - Static assets and SPA deep links are public. Unknown API/auth/OAuth paths,
@@ -30,7 +44,8 @@ buffering its frames.
 
 Set `@opencode/client`'s base URL to `/api/oc`: its `/api/session` operation
 becomes `/api/oc/api/session`. The hand-written policy is
-[`src/gateway-policy.ts`](src/gateway-policy.ts), not the client/RPC schema.
+[`src/gateway-policy.ts`](src/gateway-policy.ts), not the client/RPC schema:
+each admitted route names its operation and path parameters.
 It admits the initial Session slice: Project discovery, model/agent selection,
 Session creation/read/prompt/interrupt, messages, permission/form replies,
 Files/Changes/revert, Project shell and transient Pty operations.
@@ -39,13 +54,22 @@ the selected Working copy; a file mention cannot read the Brain's local disk.
 
 All Project/Session operations require one `location[directory]` query value,
 including operations for which the upstream client does not normally send it.
+Its canonical form (`isCanonicalDirectory` in `@remote-opencode/contracts`) is
+shared with the Brain.
 The PWA's fetch adapter must add this selected Working copy directory. The
 Brain's private `brain.gateway/authorize` RPC checks its current Sandbox routes
 and, for Session operations, that Session's exact authoritative Location. There
 is no Worker-owned Project registry. Session listing is also constrained to
-that directory. Session creation cannot inherit or substitute a Brain Location;
+that directory. A continued listing's `cursor` is decoded with upstream's `Session.ListCursor`
+codec and must be scoped to exactly that directory; project-scoped, unscoped
+and other-directory cursors are refused, because OpenCode filters by the
+cursor alone. Session creation cannot inherit or substitute a Brain Location;
 Pty creation permits only the Sandbox's default shell, not an arbitrary
-executable, argv or environment. Existing Ptys must have that logical cwd.
+executable, argv or environment. Shell commands are created with the Working
+copy as cwd. A Project Location can also hold Ptys and shell commands whose cwd
+is elsewhere (a Session's tool chooses its own), so listing, status, output
+paging, resizing, connecting and removal require an existing Pty or shell whose
+reported cwd is exactly that directory.
 
 Only `POST /api/brain/brain.task/holds` exposes a Brain plugin method. It takes
 `{"input":{}}` and is fixed to `/srv/brain`. `brain.gateway/authorize` itself is

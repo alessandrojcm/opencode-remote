@@ -16,37 +16,48 @@ import { infrastructure, type InfrastructureConfig } from "../../infra/stack.ts"
 // @ts-expect-error Worker.Provider has the Cloudflare.Worker type key required by this test.
 const workerResourceClass: ResourceClass<ResourceLike> = Cloudflare.Worker;
 
-const resourceProviders = Layer.mergeAll(
-  Provider.succeed(workerResourceClass, noApply("Cloudflare.Worker")),
-  Provider.succeed(Cloudflare.Access.Organization, noApply("Cloudflare.Access.Organization")),
-  Provider.succeed(
-    Cloudflare.Access.IdentityProvider,
-    noApply("Cloudflare.Access.IdentityProvider"),
-  ),
-  Provider.succeed(Cloudflare.Access.Policy, noApply("Cloudflare.Access.Policy")),
-  Provider.succeed(Cloudflare.Access.Application, noApply("Cloudflare.Access.Application")),
-);
+interface FakeProvider {
+  // SAFETY: fakes return only the attributes these declarations read, not each provider's full set.
+  readonly reconcile: (input: { readonly news: object }) => Effect.Effect<any>;
+  readonly delete: (input: { readonly id: string }) => Effect.Effect<void>;
+}
 
-const fakeProviders = Layer.provideMerge(
-  Layer.effect(
-    Cloudflare.Providers,
-    Provider.collection([
-      workerResourceClass,
-      Cloudflare.Access.Organization,
-      Cloudflare.Access.IdentityProvider,
-      Cloudflare.Access.Policy,
-      Cloudflare.Access.Application,
-    ]),
-  ),
-  resourceProviders,
-);
+/** Fake Cloudflare providers built from `make(type)`; nothing reaches an account. */
+const testOptions = (stage: string, make: (type: string) => FakeProvider) => {
+  const providers = Layer.provideMerge(
+    Layer.effect(
+      Cloudflare.Providers,
+      Provider.collection([
+        workerResourceClass,
+        Cloudflare.Access.Organization,
+        Cloudflare.Access.IdentityProvider,
+        Cloudflare.Access.Policy,
+        Cloudflare.Access.Application,
+      ]),
+    ),
+    Layer.mergeAll(
+      Provider.succeed(workerResourceClass, make("Cloudflare.Worker")),
+      Provider.succeed(Cloudflare.Access.Organization, make("Cloudflare.Access.Organization")),
+      Provider.succeed(
+        Cloudflare.Access.IdentityProvider,
+        make("Cloudflare.Access.IdentityProvider"),
+      ),
+      Provider.succeed(Cloudflare.Access.Policy, make("Cloudflare.Access.Policy")),
+      Provider.succeed(Cloudflare.Access.Application, make("Cloudflare.Access.Application")),
+    ),
+  );
 
-const options: MakeOptions<Layer.Success<typeof fakeProviders>> = {
-  providers: fakeProviders,
-  state: Layer.succeed(State.State, State.InMemoryService({})),
-  stage: "test_infrastructure_plan",
-  sidecar: false,
+  const options: MakeOptions<Layer.Success<typeof providers>> = {
+    providers,
+    state: Layer.succeed(State.State, State.InMemoryService({})),
+    stage,
+    sidecar: false,
+  };
+
+  return options;
 };
+
+const options = testOptions("test_infrastructure_plan", noApply);
 
 const scratch = scratchStack(options, "infrastructure-plan");
 
@@ -92,11 +103,18 @@ test("plans the production gateway declarations without applying them", async ()
     },
     env: {
       GATEWAY_MODE: "production",
-      APP_ORIGIN: "https://opencode.alessandrojcm.dev",
       BRAIN_ORIGIN: fixture.brainOrigin,
     },
   });
   const gatewayEnv = gateway.props.env;
+  expect(Object.keys(gatewayEnv).sort()).toEqual([
+    "ACCESS_AUDIENCE",
+    "ACCESS_TEAM_DOMAIN",
+    "BRAIN_ORIGIN",
+    "BRAIN_PASSWORD",
+    "BRAIN_SPRITE_TOKEN",
+    "GATEWAY_MODE",
+  ]);
   expect(Redacted.isRedacted(gatewayEnv.BRAIN_SPRITE_TOKEN)).toBe(true);
   expect(Redacted.isRedacted(gatewayEnv.BRAIN_PASSWORD)).toBe(true);
   const boundNames = Object.keys(gatewayEnv);
@@ -132,7 +150,12 @@ test("plans the production gateway declarations without applying them", async ()
     type: "github",
     config: { clientId: fixture.githubClientId },
   });
-  expect(pin.props).toMatchObject({ name: "EmailPin", type: "onetimepin" });
+  // The account's one PIN provider keeps its observed name and outlives this stack.
+  expect(pin.props).toEqual({ type: "onetimepin" });
+  expect(pin.resource.RemovalPolicy).toBe("retain");
+
+  for (const resource of resources.filter((candidate) => candidate !== pin))
+    expect(resource.resource.RemovalPolicy, resource.resource.LogicalId).toBe("destroy");
   expect(organization.props).toMatchObject({
     authDomain: fixture.accessTeamDomain,
     name: fixture.accessOrganizationName,
@@ -148,6 +171,48 @@ test("plans the production gateway declarations without applying them", async ()
   expect(Object.keys(Output.upstreamAny(application.props.policies))).toEqual(
     expect.arrayContaining(policies.map(({ resource }) => resource.FQN)),
   );
+});
+
+test("destroying the stack deletes its own resources but never the account's PIN provider", async () => {
+  const deleted: string[] = [];
+
+  const lifecycle = testOptions("test_infrastructure_lifecycle", (type) => ({
+    reconcile: ({ news }) =>
+      Effect.succeed({
+        ...news,
+        identityProviderId: `${type}-id`,
+        policyId: `${type}-id`,
+        applicationId: "application-id",
+        aud: "application-aud",
+        authDomain: fixture.accessTeamDomain,
+        url: "https://opencode.alessandrojcm.dev",
+      }),
+    delete: ({ id }) => Effect.sync(() => void deleted.push(`${type}:${id}`)),
+  }));
+
+  const stack = scratchStack(lifecycle, "infrastructure-lifecycle");
+  await Effect.runPromise(toEffect(stack.deploy(infrastructure(fixture)), lifecycle));
+  await Effect.runPromise(toEffect(stack.destroy(), lifecycle));
+
+  expect(deleted).toContain("Cloudflare.Access.IdentityProvider:GitHub");
+  expect(deleted).toContain("Cloudflare.Worker:Gateway");
+  expect(deleted).not.toContain("Cloudflare.Access.IdentityProvider:EmailPin");
+});
+
+test("the Brain origin must be a bare private Sprite origin", async () => {
+  for (const brainOrigin of [
+    "https://brain-123.sprites.app/path",
+    "https://user:pass@brain-123.sprites.app",
+    "https://brain-123.sprites.app/?auth_token=x",
+    "https://brain-123.sprites.app/#x",
+    "https://brain.example.test",
+  ])
+    await expect(
+      Effect.runPromise(
+        toEffect(scratch.plan(infrastructure({ ...fixture, brainOrigin })), options),
+      ),
+      brainOrigin,
+    ).rejects.toThrow(/BRAIN_ORIGIN/);
 });
 
 type PlannedResource = Plan.Create | Plan.Update | Plan.Replace;
@@ -185,7 +250,7 @@ function loginMethodSource(policy: PlannedResource): string[] {
   return Object.keys(Output.upstreamAny(id));
 }
 
-function noApply(resourceType: string) {
+function noApply(resourceType: string): FakeProvider {
   return {
     reconcile: () => Effect.die(new Error(`resource-plan test attempted to apply ${resourceType}`)),
     delete: () => Effect.void,

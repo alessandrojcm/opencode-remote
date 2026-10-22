@@ -180,6 +180,9 @@ importers:
       '@oxlint/plugins':
         specifier: 1.88.0
         version: 1.88.0
+      '@remote-opencode/contracts':
+        specifier: workspace:*
+        version: link:contracts
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2

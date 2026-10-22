@@ -1,12 +1,19 @@
 import { Context, Effect, Layer, Redacted, Schema, Stream } from "effect";
-import { Base64 } from "effect/encoding";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { BrainGatewayRpc, BrainTaskRpc } from "@remote-opencode/contracts";
+import {
+  BrainGatewayRpc,
+  BrainTaskRpc,
+  isCanonicalDirectory,
+  privateSpriteOrigin,
+} from "@remote-opencode/contracts";
 import { OpenCode } from "@opencode/client/effect";
 import { Pty } from "@opencode/schema/pty";
 import { PromptInput } from "@opencode/schema/prompt-input";
-import { BrainRpc, brainOrigin, type BrainConnection } from "./brain-rpc.ts";
-import { canonicalDirectory, gatewayRoute, relativeFile } from "./gateway-policy.ts";
+import { Session } from "@opencode/schema/session";
+import { Shell } from "@opencode/schema/shell";
+import { BrainRpc, authenticateBrain, brainAuthToken, type BrainConnection } from "./brain-rpc.ts";
+import { manualRedirectHttpClient } from "./http.ts";
+import { gatewayRoute, relativeFile, type GatewayMatch } from "./gateway-policy.ts";
 
 export class GatewayError extends Schema.TaggedError<GatewayError>()("GatewayError", {
   status: Schema.Number,
@@ -16,17 +23,28 @@ export interface BrainRelayInterface {
   readonly relay: (request: Request) => Effect.Effect<Response, GatewayError>;
 }
 
+/** The documented marker for which Cloudflare Access answers an expired session with 401. */
+export const FETCH_MARKER = "XMLHttpRequest";
+
+const reject = (status: number) => new GatewayError({ status });
+
+const noStore = { "Cache-Control": "no-store" } as const;
+
+type Body = Readonly<Record<string, Schema.Json>>;
+
+type OpenCodeClient = Effect.Success<ReturnType<typeof OpenCode.make>>;
+
 /** Bound JSON before decoding so prompts cannot make the Worker buffer an unbounded body. */
 const readBody = Effect.fn("BrainRelay.readBody")(function* (request: Request) {
   if (!request.body) return {};
 
   if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json"))
-    return yield* new GatewayError({ status: 400 });
+    return yield* reject(400);
   const decoder = new TextDecoder();
 
   const { text } = yield* Stream.fromReadableStream({
     evaluate: () => request.body!,
-    onError: () => new GatewayError({ status: 400 }),
+    onError: () => reject(400),
   }).pipe(
     Stream.runFoldEffect(
       () => ({ size: 0, text: "" }),
@@ -34,7 +52,7 @@ const readBody = Effect.fn("BrainRelay.readBody")(function* (request: Request) {
         const size = state.size + chunk.byteLength;
 
         return size > 1_048_576
-          ? Effect.fail(new GatewayError({ status: 413 }))
+          ? Effect.fail(reject(413))
           : Effect.succeed({ size, text: state.text + decoder.decode(chunk, { stream: true }) });
       },
     ),
@@ -42,41 +60,168 @@ const readBody = Effect.fn("BrainRelay.readBody")(function* (request: Request) {
 
   return yield* Schema.decodeUnknownEffect(
     Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),
-  )(text + decoder.decode()).pipe(Effect.mapError(() => new GatewayError({ status: 400 })));
+  )(text + decoder.decode()).pipe(Effect.mapError(() => reject(400)));
 });
 
-const responseHeaders = (headers: Readonly<Record<string, string>>) => {
-  const result = new Headers({ "Cache-Control": "no-store" });
+/** Same-origin `Origin`, or the fetch marker for mutations; WebSockets always need `Origin`. */
+const refuseCrossSite = Effect.fn("BrainRelay.refuseCrossSite")(function* (
+  request: Request,
+  url: URL,
+) {
+  const origin = request.headers.get("Origin");
+  const websocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+  const mutation = !["GET", "HEAD"].includes(request.method);
 
-  if (headers["content-type"]) result.set("Content-Type", headers["content-type"]);
+  if (
+    (origin && origin !== url.origin) ||
+    (websocket && origin !== url.origin) ||
+    (mutation && !origin && request.headers.get("X-Requested-With") !== FETCH_MARKER)
+  )
+    return yield* reject(403);
+});
 
-  return result;
-};
+/** The admitted route, its upgrade requirement and exactly one value for each allowed query key. */
+const admit = Effect.fn("BrainRelay.admit")(function* (request: Request, url: URL, path: string) {
+  const match = gatewayRoute(request.method, path);
 
-const validateAttachments = Effect.fn("BrainRelay.validateAttachments")(function* (
+  if (!match) return yield* reject(404);
+  const websocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
+
+  if (websocket && !match.route.websocket) return yield* reject(404);
+
+  if (match.route.websocket && !websocket) return yield* reject(426);
+
+  if (
+    [...url.searchParams.keys()].some(
+      (key) => !match.route.query.includes(key) || url.searchParams.getAll(key).length !== 1,
+    )
+  )
+    return yield* reject(400);
+
+  return match;
+});
+
+/** Files and Changes paths must stay inside the Working copy. */
+const checkRelativePaths = Effect.fn("BrainRelay.checkRelativePaths")(function* (
+  { route, params }: GatewayMatch,
+  url: URL,
+) {
+  if (route.operation === "fs.list" && !relativeFile(url.searchParams.get("path") ?? "."))
+    return yield* reject(403);
+
+  if (route.operation === "fs.read") {
+    const file = yield* Effect.try({
+      try: () => decodeURIComponent(params.file ?? ""),
+      catch: () => reject(400),
+    });
+
+    if (!relativeFile(file)) return yield* reject(403);
+  }
+});
+
+/** Only inline data or a canonical local `file:` URI inside the selected Working copy. */
+const checkAttachments = Effect.fn("BrainRelay.checkAttachments")(function* (
   files: Schema.Json,
   directory: string,
 ) {
   const attachments = yield* Schema.decodeUnknownEffect(Schema.Array(PromptInput.FileAttachment))(
     files,
-  ).pipe(Effect.mapError(() => new GatewayError({ status: 400 })));
+  ).pipe(Effect.mapError(() => reject(400)));
 
   for (const attachment of attachments) {
     if (attachment.uri.startsWith("data:")) continue;
     const url = URL.parse(attachment.uri);
 
     if (!url || url.protocol !== "file:" || !["", "localhost"].includes(url.hostname))
-      return yield* new GatewayError({ status: 403 });
+      return yield* reject(403);
 
     const file = yield* Effect.try({
       try: () => decodeURIComponent(url.pathname),
-      catch: () => new GatewayError({ status: 403 }),
+      catch: () => reject(403),
     });
 
-    if (!canonicalDirectory(file) || (file !== directory && !file.startsWith(`${directory}/`)))
-      return yield* new GatewayError({ status: 403 });
+    if (!isCanonicalDirectory(file) || (file !== directory && !file.startsWith(`${directory}/`)))
+      return yield* reject(403);
   }
 });
+
+/**
+ * The body the Brain receives: only the route's keys, never another execution directory, and
+ * with the selected Working copy pinned where OpenCode would otherwise choose a Location or cwd.
+ */
+const projectBody = Effect.fn("BrainRelay.projectBody")(function* (
+  { route }: GatewayMatch,
+  request: Request,
+  directory: string,
+) {
+  if (["GET", "HEAD"].includes(request.method)) return undefined;
+  const body: Body = yield* readBody(request);
+
+  if (
+    Object.keys(body).some((key) => !route.body.includes(key)) ||
+    (body.cwd !== undefined && body.cwd !== directory)
+  )
+    return yield* reject(403);
+
+  switch (route.operation) {
+    case "session.create": {
+      if (body.location !== undefined) {
+        const location = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ directory: Schema.String }),
+          { onExcessProperty: "error" },
+        )(body.location).pipe(Effect.mapError(() => reject(403)));
+
+        if (location.directory !== directory) return yield* reject(403);
+      }
+
+      return { ...body, location: { directory } };
+    }
+
+    case "pty.create":
+      return { ...body, cwd: directory };
+    case "session.revert.stage": {
+      if (body.files === undefined) return body;
+
+      const files = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.String))(body.files).pipe(
+        Effect.mapError(() => reject(400)),
+      );
+
+      if (!files.every(relativeFile)) return yield* reject(403);
+
+      return body;
+    }
+
+    case "session.prompt":
+      if (body.files !== undefined) yield* checkAttachments(body.files, directory);
+
+      return body;
+    default:
+      return body;
+  }
+});
+
+/** A continued Session listing must be scoped to exactly this directory by upstream's cursor codec. */
+const checkSessionCursor = Effect.fn("BrainRelay.checkSessionCursor")(function* (
+  url: URL,
+  directory: string,
+) {
+  const cursor = url.searchParams.get("cursor");
+
+  if (cursor === null) return;
+  const filter = yield* Session.ListCursor.parse(cursor).pipe(Effect.mapError(() => reject(400)));
+
+  if (!("directory" in filter) || filter.directory !== directory) return yield* reject(403);
+});
+
+const json = <A extends object>(value: A) => Response.json(value, { headers: noStore });
+
+const responseHeaders = (headers: Readonly<Record<string, string>>) => {
+  const result = new Headers(noStore);
+
+  if (headers["content-type"]) result.set("Content-Type", headers["content-type"]);
+
+  return result;
+};
 
 /** Authenticated, non-redirecting, streaming Brain transport behind an independent route policy. */
 export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>()(
@@ -86,259 +231,284 @@ export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>
     Layer.effect(
       BrainRelay,
       Effect.gen(function* () {
-        const http = yield* HttpClient.HttpClient;
+        const http = (yield* HttpClient.HttpClient).pipe(authenticateBrain(connection));
         const brain = yield* BrainRpc;
         const fetch = yield* FetchHttpClient.Fetch;
 
-        const authenticated = http.pipe(
-          HttpClient.mapRequest((request) =>
-            request.pipe(
-              HttpClientRequest.setUrlParam(
-                "auth_token",
-                Base64.encode(`opencode:${Redacted.value(connection.password)}`),
-              ),
-              HttpClientRequest.bearerToken(connection.token),
-            ),
-          ),
+        /** One typed OpenCode call; upstream errors never surface their authenticated URL. */
+        const opencode = Effect.fn("BrainRelay.opencode")(
+          function* <A, E>(origin: URL, call: (client: OpenCodeClient) => Effect.Effect<A, E>) {
+            const client = yield* OpenCode.make({ baseUrl: origin.origin });
+
+            return yield* call(client);
+          },
+          Effect.provideService(HttpClient.HttpClient, http),
+          Effect.mapError(() => reject(502)),
         );
 
-        return BrainRelay.of({
-          relay: Effect.fn("BrainRelay.relay")(function* (request) {
-            const clientUrl = new URL(request.url);
-            const incomingOrigin = request.headers.get("Origin");
-            const websocket = request.headers.get("Upgrade")?.toLowerCase() === "websocket";
-            const mutation = !["GET", "HEAD"].includes(request.method);
+        // Later feature tickets must add each named method deliberately; contracts never grant access.
+        const relayBrainRpc = Effect.fn("BrainRelay.brainRpc")(function* (
+          request: Request,
+          url: URL,
+        ) {
+          if (
+            request.method !== "POST" ||
+            url.pathname !== "/api/brain/brain.task/holds" ||
+            url.search
+          )
+            return yield* reject(404);
 
-            if (
-              (incomingOrigin && incomingOrigin !== clientUrl.origin) ||
-              (websocket && incomingOrigin !== clientUrl.origin) ||
-              (mutation && !incomingOrigin && !request.headers.get("X-Requested-With"))
+          const envelope = yield* Schema.decodeUnknownEffect(
+            Schema.Struct({ input: BrainTaskRpc.methods.holds.input }),
+            { onExcessProperty: "error" },
+          )(yield* readBody(request)).pipe(Effect.mapError(() => reject(400)));
+
+          const output = yield* brain
+            .client(BrainTaskRpc)
+            .holds(envelope.input)
+            .pipe(Effect.mapError(() => reject(502)));
+
+          return json({ output });
+        });
+
+        /** The selected Working copy, after the Brain confirms its route (and Session Location). */
+        const authorize = Effect.fn("BrainRelay.authorize")(function* (
+          { route, params }: GatewayMatch,
+          url: URL,
+        ) {
+          if (route.scope === "global") return "";
+          const directory = url.searchParams.get("location[directory]") ?? "";
+
+          if (!isCanonicalDirectory(directory)) return yield* reject(403);
+
+          // Fail closed: a Session route without its ID must never be authorized as a Project one.
+          if (route.scope === "session" && !params.sessionID) return yield* reject(403);
+
+          const decision = yield* brain
+            .client(BrainGatewayRpc)
+            .authorize(
+              route.scope === "session"
+                ? { directory, sessionID: params.sessionID }
+                : { directory },
             )
-              return yield* new GatewayError({ status: 403 });
+            .pipe(Effect.mapError(() => reject(502)));
 
-            // Later feature tickets must add each named method deliberately; contracts never grant access.
-            if (clientUrl.pathname.startsWith("/api/brain/")) {
-              if (
-                request.method !== "POST" ||
-                clientUrl.pathname !== "/api/brain/brain.task/holds" ||
-                clientUrl.search
-              )
-                return yield* new GatewayError({ status: 404 });
+          if (!decision.allowed) return yield* reject(403);
 
-              const envelope = yield* Schema.decodeUnknownEffect(
-                Schema.Struct({ input: BrainTaskRpc.methods.holds.input }),
-                { onExcessProperty: "error" },
-              )(yield* readBody(request)).pipe(
-                Effect.mapError(() => new GatewayError({ status: 400 })),
+          return directory;
+        });
+
+        /**
+         * Handles that a Project Location can hold but that may run elsewhere (a Session's tool can
+         * pick another cwd) are only exposed when they run in exactly this Working copy.
+         */
+        const ownedPty = Effect.fn("BrainRelay.ownedPty")(function* (
+          origin: URL,
+          id: string | undefined,
+          directory: string,
+        ) {
+          const ptyID = yield* Schema.decodeUnknownEffect(Pty.ID)(id).pipe(
+            Effect.mapError(() => reject(400)),
+          );
+
+          const info = yield* opencode(origin, (client) =>
+            client.pty.get({ ptyID, location: { directory } }),
+          );
+
+          if (info.data.cwd !== directory) return yield* reject(403);
+
+          return info;
+        });
+
+        const ownedShell = Effect.fn("BrainRelay.ownedShell")(function* (
+          origin: URL,
+          id: string | undefined,
+          directory: string,
+        ) {
+          const shellID = yield* Schema.decodeUnknownEffect(Shell.ID)(id).pipe(
+            Effect.mapError(() => reject(400)),
+          );
+
+          const info = yield* opencode(origin, (client) =>
+            client.shell.get({ id: shellID, location: { directory } }),
+          );
+
+          if (info.data.cwd !== directory) return yield* reject(403);
+
+          return info;
+        });
+
+        /** Answers reads of owned handles here; returns nothing when the request is to be forwarded. */
+        const handleOwnership = Effect.fn("BrainRelay.handleOwnership")(function* (
+          { route, params }: GatewayMatch,
+          origin: URL,
+          url: URL,
+          directory: string,
+        ) {
+          switch (route.operation) {
+            case "session.list":
+              yield* checkSessionCursor(url, directory);
+
+              return undefined;
+            case "pty.list": {
+              const listed = yield* opencode(origin, (client) =>
+                client.pty.list({ location: { directory } }),
               );
 
-              const output = yield* brain
-                .client(BrainTaskRpc)
-                .holds(envelope.input)
-                .pipe(Effect.mapError(() => new GatewayError({ status: 502 })));
-
-              return Response.json({ output }, { headers: { "Cache-Control": "no-store" } });
+              return json({ ...listed, data: listed.data.filter((pty) => pty.cwd === directory) });
             }
 
-            if (!clientUrl.pathname.startsWith("/api/oc/"))
-              return yield* new GatewayError({ status: 404 });
-            const path = clientUrl.pathname.slice("/api/oc".length);
-            const route = gatewayRoute(request.method, path);
+            case "pty.get":
+              return json(yield* ownedPty(origin, params.ptyID, directory));
+            case "pty.update":
+            case "pty.remove":
+            case "pty.connect-token":
+            case "pty.connect":
+              yield* ownedPty(origin, params.ptyID, directory);
 
-            if (!route) return yield* new GatewayError({ status: 404 });
-
-            if (request.headers.get("Upgrade")?.toLowerCase() === "websocket" && !route.websocket)
-              return yield* new GatewayError({ status: 404 });
-
-            if (route.websocket && request.headers.get("Upgrade")?.toLowerCase() !== "websocket")
-              return yield* new GatewayError({ status: 426 });
-
-            if (
-              [...clientUrl.searchParams.keys()].some(
-                (key) =>
-                  !route.query.includes(key) || clientUrl.searchParams.getAll(key).length !== 1,
-              )
-            )
-              return yield* new GatewayError({ status: 400 });
-            const origin = brainOrigin(connection.origin);
-
-            if (!origin) return yield* new GatewayError({ status: 503 });
-
-            if (path.startsWith("/api/fs/read/") || path === "/api/fs/list") {
-              const file =
-                path === "/api/fs/list"
-                  ? (clientUrl.searchParams.get("path") ?? ".")
-                  : yield* Effect.try({
-                      try: () => decodeURIComponent(path.slice("/api/fs/read/".length)),
-                      catch: () => new GatewayError({ status: 400 }),
-                    });
-
-              if (!relativeFile(file)) return yield* new GatewayError({ status: 403 });
-            }
-
-            const directory = clientUrl.searchParams.get("location[directory]") ?? "";
-
-            if (route.scope !== "global") {
-              if (!canonicalDirectory(directory)) return yield* new GatewayError({ status: 403 });
-              const sessionID = route.scope === "session" ? path.split("/")[3] : undefined;
-              const argument = sessionID ? { directory, sessionID } : { directory };
-
-              const decision = yield* brain
-                .client(BrainGatewayRpc)
-                .authorize(argument)
-                .pipe(Effect.mapError(() => new GatewayError({ status: 502 })));
-
-              if (!decision.allowed) return yield* new GatewayError({ status: 403 });
-            }
-
-            let body = !["GET", "HEAD"].includes(request.method)
-              ? yield* readBody(request)
-              : undefined;
-
-            if (
-              body &&
-              (Object.keys(body).some((key) => !route.body.includes(key)) ||
-                (body.cwd !== undefined && body.cwd !== directory))
-            )
-              return yield* new GatewayError({ status: 403 });
-
-            if (request.method === "POST" && path === "/api/session") {
-              if (body?.location !== undefined) {
-                const location = yield* Schema.decodeUnknownEffect(
-                  Schema.Struct({ directory: Schema.String }),
-                  { onExcessProperty: "error" },
-                )(body.location).pipe(Effect.mapError(() => new GatewayError({ status: 403 })));
-
-                if (location.directory !== directory)
-                  return yield* new GatewayError({ status: 403 });
-              }
-
-              body = { ...body, location: { directory } };
-            }
-
-            if (request.method === "POST" && path === "/api/pty")
-              body = { ...body, cwd: directory };
-
-            if (path.endsWith("/revert/stage") && body?.files !== undefined) {
-              const files = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.String))(
-                body.files,
-              ).pipe(Effect.mapError(() => new GatewayError({ status: 400 })));
-
-              if (!files.every(relativeFile)) return yield* new GatewayError({ status: 403 });
-            }
-
-            if (path.endsWith("/prompt") && body?.files !== undefined)
-              yield* validateAttachments(body.files, directory);
-
-            const url = new URL(path + clientUrl.search, origin);
-
-            if (request.method === "GET" && path === "/api/session")
-              url.searchParams.set("directory", directory);
-            url.searchParams.set(
-              "auth_token",
-              Base64.encode(`opencode:${Redacted.value(connection.password)}`),
-            );
-
-            if (request.method === "GET" && path === "/api/pty") {
-              const listed = yield* Effect.gen(function* () {
-                const client = yield* OpenCode.make({ baseUrl: origin.origin });
-
-                return yield* client.pty.list({ location: { directory } });
-              }).pipe(
-                Effect.provideService(HttpClient.HttpClient, authenticated),
-                Effect.mapError(() => new GatewayError({ status: 502 })),
+              return undefined;
+            case "shell.list": {
+              const listed = yield* opencode(origin, (client) =>
+                client.shell.list({ location: { directory } }),
               );
 
-              return Response.json(
-                { ...listed, data: listed.data.filter((pty) => pty.cwd === directory) },
-                { headers: { "Cache-Control": "no-store" } },
-              );
-            }
-
-            if (path.startsWith("/api/pty/")) {
-              const id = yield* Schema.decodeUnknownEffect(Pty.ID)(path.split("/")[3]).pipe(
-                Effect.mapError(() => new GatewayError({ status: 400 })),
-              );
-
-              const info = yield* Effect.gen(function* () {
-                const client = yield* OpenCode.make({ baseUrl: origin.origin });
-
-                return yield* client.pty.get({ ptyID: id, location: { directory } });
-              }).pipe(
-                Effect.provideService(HttpClient.HttpClient, authenticated),
-                Effect.mapError(() => new GatewayError({ status: 502 })),
-              );
-
-              if (info.data.cwd !== directory) return yield* new GatewayError({ status: 403 });
-
-              if (request.method === "GET" && !route.websocket)
-                return Response.json(info, { headers: { "Cache-Control": "no-store" } });
-            }
-
-            if (route.websocket) {
-              const response = yield* Effect.tryPromise({
-                try: () =>
-                  fetch(url, {
-                    headers: {
-                      Upgrade: "websocket",
-                      Origin: origin.origin,
-                      Authorization: `Bearer ${Redacted.value(connection.token)}`,
-                    },
-                    redirect: "manual",
-                    signal: request.signal,
-                  }),
-                catch: () => new GatewayError({ status: 502 }),
-              });
-
-              if (response.status !== 101 || !response.webSocket)
-                return yield* new GatewayError({ status: 502 });
-
-              return new Response(null, {
-                status: 101,
-                webSocket: response.webSocket,
-                headers: { "Cache-Control": "no-store" },
+              return json({
+                ...listed,
+                data: listed.data.filter((shell) => shell.cwd === directory),
               });
             }
 
-            const response = yield* http
-              .execute(
-                HttpClientRequest.fromWeb(
-                  new Request(url, {
-                    method: request.method,
-                    headers: path.endsWith("/connect-token")
+            case "shell.get":
+              return json(yield* ownedShell(origin, params.shellID, directory));
+            case "shell.output":
+              yield* Schema.decodeUnknownEffect(Shell.OutputInput)(
+                Object.fromEntries(
+                  route.query
+                    .filter((key) => key !== "location[directory]" && url.searchParams.has(key))
+                    .map((key) => [key, Number(url.searchParams.get(key))]),
+                ),
+              ).pipe(Effect.mapError(() => reject(400)));
+              yield* ownedShell(origin, params.shellID, directory);
+
+              return undefined;
+            case "shell.remove":
+              yield* ownedShell(origin, params.shellID, directory);
+
+              return undefined;
+            default:
+              return undefined;
+          }
+        });
+
+        /** Native `fetch` keeps the 101 response's WebSocket intact instead of buffering frames. */
+        const upgrade = Effect.fn("BrainRelay.upgrade")(function* (target: URL, request: Request) {
+          target.searchParams.set("auth_token", brainAuthToken(connection));
+
+          const response = yield* Effect.tryPromise({
+            try: () =>
+              fetch(target, {
+                headers: {
+                  Upgrade: "websocket",
+                  Origin: target.origin,
+                  Authorization: `Bearer ${Redacted.value(connection.token)}`,
+                },
+                redirect: "manual",
+                signal: request.signal,
+              }),
+            catch: () => reject(502),
+          });
+
+          if (response.status !== 101 || !response.webSocket) return yield* reject(502);
+
+          return new Response(null, {
+            status: 101,
+            webSocket: response.webSocket,
+            headers: noStore,
+          });
+        });
+
+        /** Streams a successful response; failures keep only an actionable client status. */
+        const forward = Effect.fn("BrainRelay.forward")(function* (
+          { route }: GatewayMatch,
+          target: URL,
+          method: string,
+          body: Body | undefined,
+        ) {
+          const response = yield* http
+            .execute(
+              HttpClientRequest.fromWeb(
+                new Request(target, {
+                  method,
+                  headers:
+                    route.operation === "pty.connect-token"
                       ? {
                           "Content-Type": "application/json",
                           "x-opencode-ticket": "1",
-                          Origin: origin.origin,
+                          Origin: target.origin,
                         }
                       : { "Content-Type": "application/json" },
-                    body: body ? JSON.stringify(body) : undefined,
-                  }),
-                ).pipe(HttpClientRequest.bearerToken(connection.token)),
-              )
-              .pipe(Effect.mapError(() => new GatewayError({ status: 502 })));
+                  body: body ? JSON.stringify(body) : undefined,
+                }),
+              ),
+            )
+            .pipe(Effect.mapError(() => reject(502)));
 
-            if (response.status < 200 || response.status >= 300)
-              return yield* new GatewayError({
-                status: [400, 404, 409, 413, 422, 429].includes(response.status)
-                  ? response.status
-                  : 502,
-              });
-
-            if (response.status === 204 || response.status === 205)
-              return new Response(null, {
-                status: response.status,
-                headers: responseHeaders(response.headers),
-              });
-
-            const stream = yield* Stream.toReadableStreamEffect(
-              response.stream.pipe(Stream.mapError(() => new GatewayError({ status: 502 }))),
+          if (response.status < 200 || response.status >= 300)
+            return yield* reject(
+              [400, 404, 409, 413, 422, 429].includes(response.status) ? response.status : 502,
             );
 
-            return new Response(stream, {
+          if (response.status === 204 || response.status === 205)
+            return new Response(null, {
               status: response.status,
               headers: responseHeaders(response.headers),
             });
+
+          const stream = yield* Stream.toReadableStreamEffect(
+            response.stream.pipe(Stream.mapError(() => reject(502))),
+          );
+
+          return new Response(stream, {
+            status: response.status,
+            headers: responseHeaders(response.headers),
+          });
+        });
+
+        const relayOpenCode = Effect.fn("BrainRelay.openCode")(function* (
+          request: Request,
+          url: URL,
+        ) {
+          const path = url.pathname.slice("/api/oc".length);
+          const match = yield* admit(request, url, path);
+          const origin = privateSpriteOrigin(connection.origin);
+
+          if (!origin) return yield* reject(503);
+          yield* checkRelativePaths(match, url);
+          const directory = yield* authorize(match, url);
+          const body = yield* projectBody(match, request, directory);
+          const answered = yield* handleOwnership(match, origin, url, directory);
+
+          if (answered) return answered;
+          const target = new URL(path + url.search, origin);
+
+          if (match.route.operation === "session.list")
+            target.searchParams.set("directory", directory);
+
+          return match.route.websocket
+            ? yield* upgrade(target, request)
+            : yield* forward(match, target, request.method, body);
+        });
+
+        return BrainRelay.of({
+          relay: Effect.fn("BrainRelay.relay")(function* (request) {
+            const url = new URL(request.url);
+            yield* refuseCrossSite(request, url);
+
+            if (url.pathname.startsWith("/api/brain/")) return yield* relayBrainRpc(request, url);
+
+            if (!url.pathname.startsWith("/api/oc/")) return yield* reject(404);
+
+            return yield* relayOpenCode(request, url);
           }),
         });
       }),
@@ -348,10 +518,6 @@ export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>
   static readonly layer = (connection: BrainConnection) =>
     BrainRelay.layerHttp(connection).pipe(
       Layer.provide(BrainRpc.layerHttp(connection)),
-      Layer.provide(
-        FetchHttpClient.layer.pipe(
-          Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
-        ),
-      ),
+      Layer.provide(manualRedirectHttpClient),
     );
 }

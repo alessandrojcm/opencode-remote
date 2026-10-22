@@ -1,8 +1,9 @@
-import { brainDirectory } from "@remote-opencode/contracts";
+import { brainDirectory, privateSpriteOrigin } from "@remote-opencode/contracts";
 import { OpenCode } from "@opencode/client/effect";
 import { Context, Effect, Layer, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
+import { manualRedirectHttpClient } from "./http.ts";
 
 export class BrainRpcError extends Schema.TaggedError<BrainRpcError>()("BrainRpcError", {
   reason: Schema.Literals(["configuration", "input", "upstream", "output"]),
@@ -85,24 +86,18 @@ const clientFor =
     return methods as BrainMethods<typeof definition>;
   };
 
-/** The Brain's private Sprite URL: https, `*.sprites.app`, nothing but an origin. */
-export const brainOrigin = (value: string): URL | undefined => {
-  const origin = URL.parse(value);
+/** OpenCode's Basic `opencode:<password>` credential, as its `auth_token` query value. */
+export const brainAuthToken = (connection: BrainConnection) =>
+  Base64.encode(`opencode:${Redacted.value(connection.password)}`);
 
-  return origin &&
-    origin.protocol === "https:" &&
-    origin.hostname.endsWith(".sprites.app") &&
-    !origin.username &&
-    !origin.password &&
-    !origin.search &&
-    !origin.hash &&
-    origin.pathname === "/"
-    ? origin
-    : undefined;
-};
-
-/** Never send the Sprite token or the OpenCode password anywhere a redirect points. */
-const manualRedirects = Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" });
+/** Adds the restricted Sprite bearer and the OpenCode credential to every Brain request. */
+export const authenticateBrain = (connection: BrainConnection) =>
+  HttpClient.mapRequest((request) =>
+    request.pipe(
+      HttpClientRequest.setUrlParam("auth_token", brainAuthToken(connection)),
+      HttpClientRequest.bearerToken(connection.token),
+    ),
+  );
 
 export class BrainRpc extends Context.Service<BrainRpc, BrainRpcClient>()(
   "@remote-opencode/BrainRpc",
@@ -112,20 +107,10 @@ export class BrainRpc extends Context.Service<BrainRpc, BrainRpcClient>()(
     Layer.effect(
       BrainRpc,
       Effect.gen(function* () {
-        const http = (yield* HttpClient.HttpClient).pipe(
-          HttpClient.mapRequest((request) =>
-            request.pipe(
-              HttpClientRequest.setUrlParam(
-                "auth_token",
-                Base64.encode(`opencode:${Redacted.value(connection.password)}`),
-              ),
-              HttpClientRequest.bearerToken(connection.token),
-            ),
-          ),
-        );
+        const http = (yield* HttpClient.HttpClient).pipe(authenticateBrain(connection));
 
         const send: Send = Effect.fn("BrainRpc.send")(function* (call) {
-          const origin = brainOrigin(connection.origin);
+          const origin = privateSpriteOrigin(connection.origin);
 
           if (!origin) return yield* new BrainRpcError({ reason: "configuration" });
 
@@ -152,9 +137,7 @@ export class BrainRpc extends Context.Service<BrainRpc, BrainRpcClient>()(
 
   /** Production: the platform `fetch`, with redirects left unfollowed. */
   static readonly layer = (connection: BrainConnection) =>
-    BrainRpc.layerHttp(connection).pipe(
-      Layer.provide(FetchHttpClient.layer.pipe(Layer.provide(manualRedirects))),
-    );
+    BrainRpc.layerHttp(connection).pipe(Layer.provide(manualRedirectHttpClient));
 
   /** In-memory Brain: same validation and decoding, calls answered by `handlers`. */
   static readonly layerTest = (handlers: BrainHandlers) =>

@@ -1,160 +1,199 @@
-/** Authorization is hand-written here, never inferred from the shared RPC or OpenCode contracts. */
+import { safePathCharacters } from "@remote-opencode/contracts";
+
+/**
+ * Authorization is hand-written here, never inferred from the shared RPC or OpenCode contracts.
+ * Each admitted OpenCode route names its operation; anything unlisted is denied.
+ */
+export type GatewayOperation =
+  | "info"
+  | "events"
+  | "projects"
+  | "models"
+  | "agents"
+  | "session.list"
+  | "session.create"
+  | "session.get"
+  | "session.prompt"
+  | "session.interrupt"
+  | "session.agent"
+  | "session.model"
+  | "session.permission.reply"
+  | "session.form.reply"
+  | "session.revert.stage"
+  | "session.revert.commit"
+  | "session.messages"
+  | "session.forms"
+  | "session.permissions"
+  | "session.diff"
+  | "shell.list"
+  | "shell.create"
+  | "shell.get"
+  | "shell.output"
+  | "shell.remove"
+  | "pty.list"
+  | "pty.create"
+  | "pty.get"
+  | "pty.update"
+  | "pty.remove"
+  | "pty.connect-token"
+  | "pty.connect"
+  | "fs.read"
+  | "fs.list"
+  | "fs.find"
+  | "vcs.status"
+  | "vcs.diff";
+
 export interface GatewayRoute {
+  readonly operation: GatewayOperation;
+  readonly method: "GET" | "POST" | "PUT" | "DELETE";
+  /** `:name` matches one ID segment; a final `*name` matches the (still encoded) rest. */
+  readonly path: string;
+  /** `session` routes carry `:sessionID`; the Brain checks that Session's exact Location. */
   readonly scope: "global" | "project" | "session";
   readonly query: readonly string[];
   readonly body: readonly string[];
   readonly websocket?: boolean;
 }
 
-const projectQuery = ["location[directory]"];
+/** Named path parameters of a matched route. */
+export interface GatewayParams {
+  readonly sessionID?: string;
+  readonly ptyID?: string;
+  readonly shellID?: string;
+  readonly file?: string;
+}
 
-const routes: readonly [string, RegExp, GatewayRoute][] = [
-  ["GET", /^\/api\/info$/, { scope: "global", query: [], body: [] }],
-  ["GET", /^\/api\/event$/, { scope: "global", query: [], body: [] }],
-  ["GET", /^\/api\/project$/, { scope: "global", query: [], body: [] }],
-  ["GET", /^\/api\/model$/, { scope: "project", query: projectQuery, body: [] }],
-  ["GET", /^\/api\/agent$/, { scope: "project", query: projectQuery, body: [] }],
-  [
-    "GET",
-    /^\/api\/session$/,
-    {
-      scope: "project",
-      query: [...projectQuery, "limit", "order", "search", "parentID", "archived", "cursor"],
-      body: [],
-    },
-  ],
-  [
+export interface GatewayMatch {
+  readonly route: GatewayRoute;
+  readonly params: GatewayParams;
+}
+
+const project = ["location[directory]"];
+
+const route = (
+  operation: GatewayOperation,
+  method: GatewayRoute["method"],
+  path: string,
+  scope: GatewayRoute["scope"],
+  options: { readonly query?: readonly string[]; readonly body?: readonly string[] } = {},
+): GatewayRoute => ({
+  operation,
+  method,
+  path,
+  scope,
+  query: scope === "global" ? [] : [...project, ...(options.query ?? [])],
+  body: options.body ?? [],
+});
+
+const routes: readonly GatewayRoute[] = [
+  route("info", "GET", "/api/info", "global"),
+  route("events", "GET", "/api/event", "global"),
+  route("projects", "GET", "/api/project", "global"),
+  route("models", "GET", "/api/model", "project"),
+  route("agents", "GET", "/api/agent", "project"),
+  route("session.list", "GET", "/api/session", "project", {
+    query: ["limit", "order", "search", "parentID", "archived", "cursor"],
+  }),
+  route("session.create", "POST", "/api/session", "project", {
+    body: ["title", "agent", "model", "metadata", "location", "permissions"],
+  }),
+  route("session.prompt", "POST", "/api/session/:sessionID/prompt", "session", {
+    body: ["id", "text", "files", "agents", "skills", "metadata", "delivery", "resume"],
+  }),
+  route("session.interrupt", "POST", "/api/session/:sessionID/interrupt", "session"),
+  route("session.agent", "POST", "/api/session/:sessionID/agent", "session", { body: ["agent"] }),
+  route("session.model", "POST", "/api/session/:sessionID/model", "session", { body: ["model"] }),
+  route(
+    "session.permission.reply",
     "POST",
-    /^\/api\/session$/,
-    {
-      scope: "project",
-      query: projectQuery,
-      body: ["title", "agent", "model", "metadata", "location", "permissions"],
-    },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/prompt$/,
-    {
-      scope: "session",
-      query: projectQuery,
-      body: ["id", "text", "files", "agents", "skills", "metadata", "delivery", "resume"],
-    },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/interrupt$/,
-    { scope: "session", query: projectQuery, body: [] },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/agent$/,
-    { scope: "session", query: projectQuery, body: ["agent"] },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/model$/,
-    { scope: "session", query: projectQuery, body: ["model"] },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/permission\/[A-Za-z0-9_-]+\/reply$/,
-    { scope: "session", query: projectQuery, body: ["decision", "message"] },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/form\/[A-Za-z0-9_-]+\/reply$/,
-    { scope: "session", query: projectQuery, body: ["answer"] },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/revert\/stage$/,
-    { scope: "session", query: projectQuery, body: ["messageID", "files"] },
-  ],
-  [
-    "POST",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/revert\/commit$/,
-    { scope: "session", query: projectQuery, body: [] },
-  ],
-  [
-    "POST",
-    /^\/api\/shell$/,
-    { scope: "project", query: projectQuery, body: ["command", "cwd", "timeout", "metadata"] },
-  ],
-  ["GET", /^\/api\/session\/[A-Za-z0-9_-]+$/, { scope: "session", query: projectQuery, body: [] }],
-  [
-    "GET",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/message$/,
-    { scope: "session", query: [...projectQuery, "limit", "order", "cursor"], body: [] },
-  ],
-  [
-    "GET",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/form$/,
-    { scope: "session", query: projectQuery, body: [] },
-  ],
-  [
-    "GET",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/permission$/,
-    { scope: "session", query: projectQuery, body: [] },
-  ],
-  ["POST", /^\/api\/pty$/, { scope: "project", query: projectQuery, body: ["cwd", "title"] }],
-  ["GET", /^\/api\/pty$/, { scope: "project", query: projectQuery, body: [] }],
-  ["GET", /^\/api\/pty\/[A-Za-z0-9_-]+$/, { scope: "project", query: projectQuery, body: [] }],
-  [
-    "PUT",
-    /^\/api\/pty\/[A-Za-z0-9_-]+$/,
-    { scope: "project", query: projectQuery, body: ["title", "size"] },
-  ],
-  ["DELETE", /^\/api\/pty\/[A-Za-z0-9_-]+$/, { scope: "project", query: projectQuery, body: [] }],
-  [
-    "POST",
-    /^\/api\/pty\/[A-Za-z0-9_-]+\/connect-token$/,
-    { scope: "project", query: projectQuery, body: [] },
-  ],
-  [
-    "GET",
-    /^\/api\/pty\/[A-Za-z0-9_-]+\/connect$/,
-    { scope: "project", query: [...projectQuery, "ticket", "cursor"], body: [], websocket: true },
-  ],
-  ["GET", /^\/api\/fs\/read\/.+$/, { scope: "project", query: projectQuery, body: [] }],
-  ["GET", /^\/api\/fs\/list$/, { scope: "project", query: [...projectQuery, "path"], body: [] }],
-  [
-    "GET",
-    /^\/api\/fs\/find$/,
-    { scope: "project", query: [...projectQuery, "query", "type", "limit"], body: [] },
-  ],
-  ["GET", /^\/api\/vcs\/status$/, { scope: "project", query: projectQuery, body: [] }],
-  [
-    "GET",
-    /^\/api\/vcs\/diff$/,
-    { scope: "project", query: [...projectQuery, "mode", "base", "context"], body: [] },
-  ],
-  [
-    "GET",
-    /^\/api\/session\/[A-Za-z0-9_-]+\/diff$/,
-    { scope: "session", query: [...projectQuery, "from", "to", "context"], body: [] },
-  ],
+    "/api/session/:sessionID/permission/:requestID/reply",
+    "session",
+    { body: ["decision", "message"] },
+  ),
+  route("session.form.reply", "POST", "/api/session/:sessionID/form/:formID/reply", "session", {
+    body: ["answer"],
+  }),
+  route("session.revert.stage", "POST", "/api/session/:sessionID/revert/stage", "session", {
+    body: ["messageID", "files"],
+  }),
+  route("session.revert.commit", "POST", "/api/session/:sessionID/revert/commit", "session"),
+  route("session.get", "GET", "/api/session/:sessionID", "session"),
+  route("session.messages", "GET", "/api/session/:sessionID/message", "session", {
+    query: ["limit", "order", "cursor"],
+  }),
+  route("session.forms", "GET", "/api/session/:sessionID/form", "session"),
+  route("session.permissions", "GET", "/api/session/:sessionID/permission", "session"),
+  route("session.diff", "GET", "/api/session/:sessionID/diff", "session", {
+    query: ["from", "to", "context"],
+  }),
+  route("shell.list", "GET", "/api/shell", "project"),
+  route("shell.create", "POST", "/api/shell", "project", {
+    body: ["command", "cwd", "timeout", "metadata"],
+  }),
+  route("shell.get", "GET", "/api/shell/:shellID", "project"),
+  route("shell.output", "GET", "/api/shell/:shellID/output", "project", {
+    query: ["cursor", "limit"],
+  }),
+  route("shell.remove", "DELETE", "/api/shell/:shellID", "project"),
+  route("pty.create", "POST", "/api/pty", "project", { body: ["cwd", "title"] }),
+  route("pty.list", "GET", "/api/pty", "project"),
+  route("pty.get", "GET", "/api/pty/:ptyID", "project"),
+  route("pty.update", "PUT", "/api/pty/:ptyID", "project", { body: ["title", "size"] }),
+  route("pty.remove", "DELETE", "/api/pty/:ptyID", "project"),
+  route("pty.connect-token", "POST", "/api/pty/:ptyID/connect-token", "project"),
+  {
+    ...route("pty.connect", "GET", "/api/pty/:ptyID/connect", "project", {
+      query: ["ticket", "cursor"],
+    }),
+    websocket: true,
+  },
+  route("fs.read", "GET", "/api/fs/read/*file", "project"),
+  route("fs.list", "GET", "/api/fs/list", "project", { query: ["path"] }),
+  route("fs.find", "GET", "/api/fs/find", "project", { query: ["query", "type", "limit"] }),
+  route("vcs.status", "GET", "/api/vcs/status", "project"),
+  route("vcs.diff", "GET", "/api/vcs/diff", "project", { query: ["mode", "base", "context"] }),
 ];
 
-export const gatewayRoute = (method: string, path: string) =>
-  routes.find(([verb, pattern]) => verb === method && pattern.test(path))?.[2];
+const ID = /^[A-Za-z0-9_-]+$/;
 
-export const safePathCharacters = (value: string) =>
-  value.split("").every((character) => {
-    const code = character.charCodeAt(0);
+const matchPath = (template: string, path: string): Record<string, string> | undefined => {
+  const expected = template.split("/");
+  const actual = path.split("/");
+  const params: Record<string, string> = {};
 
-    return character !== "\\" && code > 31 && (code < 127 || code > 159);
-  });
+  for (const [index, part] of expected.entries()) {
+    if (part.startsWith("*")) {
+      const rest = actual.slice(index).join("/");
 
-export const canonicalDirectory = (directory: string) =>
-  directory.startsWith("/") &&
-  directory !== "/" &&
-  safePathCharacters(directory) &&
-  directory
-    .split("/")
-    .slice(1)
-    .every((part) => part !== "" && part !== "." && part !== "..");
+      if (!rest) return undefined;
+      params[part.slice(1)] = rest;
 
+      return params;
+    }
+
+    const value = actual[index];
+
+    if (value === undefined) return undefined;
+
+    if (part.startsWith(":")) {
+      if (!ID.test(value)) return undefined;
+      params[part.slice(1)] = value;
+    } else if (part !== value) return undefined;
+  }
+
+  return actual.length === expected.length ? params : undefined;
+};
+
+export const gatewayRoute = (method: string, path: string): GatewayMatch | undefined => {
+  for (const candidate of routes) {
+    if (candidate.method !== method) continue;
+    const params = matchPath(candidate.path, path);
+
+    if (params) return { route: candidate, params };
+  }
+};
+
+/** A Working-copy-relative path: never absolute, empty-segmented or climbing out with `..`. */
 export const relativeFile = (file: string) =>
   !file.startsWith("/") &&
   safePathCharacters(file) &&

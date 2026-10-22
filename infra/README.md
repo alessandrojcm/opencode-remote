@@ -40,8 +40,19 @@ one-month session setting. Alchemy's Organization resource updates only
 declared values; omitted settings are not managed. The explicit current name
 prevents an unintended display-name change.
 The GitHub IdP is named `OpenCode GitHub` to avoid taking over an unrelated
-account-wide `GitHub` integration. PIN is an account singleton: inspect the plan
-for reuse/rename of an existing PIN provider before applying it.
+account-wide `GitHub` integration. PIN (`onetimepin`) is an account singleton
+that other Access applications may already use. The stack declares it without a
+name, so Alchemy adopts an existing PIN provider with its observed display name
+(it creates one only if none exists), and with `RemovalPolicy.retain()`, so
+removing the declaration or destroying the stack drops it from Alchemy state
+without calling the provider's delete. Adoption still needs approval: inspect
+the plan for it before applying. The resource-plan test checks both the
+declaration and that a destroy never deletes it. Whether the account's PIN
+provider is shared is not verified here.
+
+`APP_ORIGIN` in `stack.ts` is the one public origin; the custom domain and the
+Access destinations derive from it. It is not a Worker binding. `BRAIN_ORIGIN`
+is validated with the same `privateSpriteOrigin` predicate the Worker uses.
 
 The GitHub IdP client credentials and Brain credentials are independent of the
 Cloudflare API token. Do not put Cloudflare API credentials in Worker bindings.

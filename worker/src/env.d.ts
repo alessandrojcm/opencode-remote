@@ -3,7 +3,6 @@ interface Env {
   GATEWAY_MODE?: string;
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUDIENCE?: string;
-  APP_ORIGIN?: string;
   BRAIN_ORIGIN?: string;
   BRAIN_SPRITE_TOKEN?: string;
   BRAIN_PASSWORD?: string;

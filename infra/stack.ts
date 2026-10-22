@@ -1,9 +1,13 @@
+import { privateSpriteOrigin } from "@remote-opencode/contracts";
 import * as Cloudflare from "alchemy/Cloudflare";
 import * as Output from "alchemy/Output";
+import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
 
+/** The public origin; the Worker custom domain and Access destinations both come from it. */
 const APP_ORIGIN = "https://opencode.alessandrojcm.dev";
+const APP_HOSTNAME = new URL(APP_ORIGIN).hostname;
 const ACCESS_SESSION_DURATION = "730h";
 const WORKER_FIRST_PATHS = ["/api/*", "/auth/*", "/oauth/*"];
 
@@ -40,10 +44,12 @@ export const infrastructure = (config: InfrastructureConfig) =>
       },
     });
 
+    // PIN is an account singleton that other Access apps may use. Omitting `name` keeps its
+    // observed display name on adoption; retaining it means removing this declaration or
+    // destroying the stack never calls the provider's delete.
     const emailPin = yield* Cloudflare.Access.IdentityProvider("EmailPin", {
-      name: "EmailPin",
       type: "onetimepin",
-    });
+    }).pipe(RemovalPolicy.retain());
 
     const githubOwner = yield* Cloudflare.Access.Policy("GitHubOwner", {
       name: "OpenCode owner via GitHub",
@@ -83,7 +89,7 @@ export const infrastructure = (config: InfrastructureConfig) =>
         notFoundHandling: "single-page-application",
         runWorkerFirst: WORKER_FIRST_PATHS,
       },
-      domain: { name: "opencode.alessandrojcm.dev", zoneId: config.zoneId },
+      domain: { name: APP_HOSTNAME, zoneId: config.zoneId },
       workersDev: false,
       // Automatic fetch traces persist url.full/url.query, including OpenCode's auth_token.
       observability: {
@@ -95,7 +101,6 @@ export const infrastructure = (config: InfrastructureConfig) =>
         GATEWAY_MODE: "production",
         ACCESS_TEAM_DOMAIN: Output.interpolate`https://${organization.authDomain}`,
         ACCESS_AUDIENCE: application.aud,
-        APP_ORIGIN,
         BRAIN_ORIGIN: brainOrigin,
         BRAIN_SPRITE_TOKEN: config.brainSpriteToken,
         BRAIN_PASSWORD: config.brainPassword,
@@ -111,20 +116,10 @@ export const infrastructure = (config: InfrastructureConfig) =>
   });
 
 function normalizeBrainOrigin(origin: string): string {
-  const parsed = URL.parse(origin);
+  const parsed = privateSpriteOrigin(origin);
 
-  if (
-    !parsed ||
-    parsed.protocol !== "https:" ||
-    !parsed.hostname.endsWith(".sprites.app") ||
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    parsed.pathname !== "/" ||
-    parsed.search !== "" ||
-    parsed.hash !== ""
-  ) {
+  if (!parsed)
     throw new Error("BRAIN_ORIGIN must be an https://<name>.sprites.app origin without a path");
-  }
 
   return parsed.origin;
 }

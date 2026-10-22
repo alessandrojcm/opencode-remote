@@ -3,7 +3,7 @@ import { FetchHttpClient } from "effect/http";
 import { exportJWK, generateKeyPair, importJWK, SignJWT } from "jose";
 import { beforeAll, describe, expect, test } from "vite-plus/test";
 import { testAudience, testIssuer, testJwks } from "../../tooling/test/jwt.ts";
-import { AccessJwt, Unauthorized } from "../src/access-jwt.ts";
+import { AccessJwt, AccessKeys, Unauthorized } from "../src/access-jwt.ts";
 
 let rsa: Awaited<ReturnType<typeof generateKeyPair>>;
 let publicRsa: Awaited<ReturnType<typeof exportJWK>>;
@@ -46,6 +46,7 @@ for (const local of [false, true]) {
       local
         ? AccessJwt.layerLocal(issuer, testAudience, JSON.stringify(testJwks))
         : AccessJwt.layer(issuer, testAudience).pipe(
+            Layer.provide(AccessKeys.layer),
             Layer.provide(
               Layer.succeed(FetchHttpClient.Fetch, async (input, init) => {
                 const request = new Request(input, init);
@@ -93,6 +94,7 @@ test("production rejects even a correctly signed local test key", async () => {
   const awaitToken = await sign(true, productionIssuer, testAudience);
 
   const layer = AccessJwt.layer(productionIssuer, testAudience).pipe(
+    Layer.provide(AccessKeys.layer),
     Layer.provide(
       Layer.succeed(FetchHttpClient.Fetch, async () => Response.json({ keys: [publicRsa] })),
     ),
