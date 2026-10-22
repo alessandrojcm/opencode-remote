@@ -29,7 +29,7 @@ is your established local workflow. Never commit the populated file.
 | `ACCESS_GITHUB_IDP_ID`                                   | Existing mode. The ID (UUID) of a GitHub IdP already configured in this account's Zero Trust organization; read it from the IdP list and confirm its type is `github`. The GitHub owner policy requires this exact login-method ID. The stack declares no GitHub IdP, never reads its OAuth secret and cannot update or delete it. An empty value counts as unset. |
 | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | Managed (bootstrap) mode, read only when `ACCESS_GITHUB_IDP_ID` is unset. OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value.                      |
 | `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                                                                                                                  |
-| `BRAIN_SPRITE_TOKEN`, `BRAIN_PASSWORD`                   | Restricted Brain Sprite bearer token and OpenCode password. They are redacted Worker secret bindings and are never stack outputs.                                                                                                                                                                                                                                  |
+| `BRAIN_SPRITE_TOKEN`, `BRAIN_PASSWORD`                   | Brain Sprite bearer token and OpenCode password. They are redacted Worker secret bindings and are never stack outputs. Prefer a prefix-restricted token; the current deployment's approved reuse is described below.                                                                                                                                               |
 
 Before the first apply, confirm the Alchemy profile's active account ID and
 that it owns both the supplied zone and the Access Organization. Do not rely on
@@ -83,6 +83,16 @@ also allows exec and destroy within that prefix, not just HTTP or proxy access.
 Store both through fnox/keychain, then verify their matching-host access and
 opposite-host rejection before injection. Sandboxes receive neither token.
 
+For the initial deployment, the User explicitly approved reusing the existing
+broad `SPRITE_TOKEN` on 2026-10-22. The fnox names `BRAIN_SPRITE_TOKEN` and
+`SANDBOX_SPRITE_TOKEN` therefore reference that same existing keychain item;
+their names do not imply separate restrictions. The Worker can reach both
+hosts, and the Brain's proxy credential can reach the Brain too. This is an
+accepted deployment exception, not proof of prefix isolation. The Brain reads
+its proxy token from a private `0600` file, its Sprite Service metadata contains
+only file paths, and the Sandbox receives no Sprite token. Switching those
+fnox references to separately restricted tokens remains the narrower option.
+
 ## Commands
 
 Build the PWA/Worker output first; Alchemy uploads the already-built files from
@@ -112,6 +122,23 @@ destinations, and `workers.dev` disablement in its output before deployment.
 `infra:deploy` is the only deployment command documented here and always uses
 the `production` stage. Both commands use the active Alchemy Cloudflare profile
 and the local `.env` / configured secret provider.
+
+On a new account/profile, bootstrap the shared state backend explicitly before
+planning product resources:
+
+```sh
+mise exec -- pnpm exec alchemy provider cloudflare bootstrap --profile default --no-input
+```
+
+This is a real infrastructure apply: it provisions `alchemy-state-store`, its
+Durable Object, the account Secrets Store (adopting one if present), and the
+named authentication/encryption secrets. It stores sensitive local state-store
+credentials in the Alchemy profile. In beta.83, `alchemy plan --no-input` cannot
+approve this first bootstrap and `plan` has no `--yes` flag; the separate
+bootstrap command handles it without an interactive confirmation. Omit
+`--force` when adopting an existing store. Review this shared infrastructure
+separately from the production gateway plan, and keep its state/credentials
+private. Do not tear it down as gateway cleanup.
 
 For local gateway development and signed test JWTs, use the Worker's existing
 dev server rather than Alchemy:

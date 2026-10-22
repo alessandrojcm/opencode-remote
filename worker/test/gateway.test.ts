@@ -552,6 +552,146 @@ test("Pty resize, connection tickets and removal require a terminal belonging to
   expect(ticket.headers.get("Origin")).toBe("https://brain-fixture.sprites.app");
 });
 
+// A deployed Worker sees a browser's bodyless mutation as a zero-byte stream, not a null body.
+const emptyBody = () =>
+  new ReadableStream<Uint8Array>({ start: (controller) => controller.close() });
+
+test("bodyless mutations arriving as an empty stream reach the owned handle without a Content-Type", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const path = new URL(call.url).pathname;
+
+    if (path === "/api/rpc/brain.gateway/authorize") {
+      const { input: argument } = Schema.decodeUnknownSync(
+        Schema.Struct({ input: BrainGatewayAuthorizeInput }),
+      )(await call.json());
+
+      return Response.json({
+        output: {
+          allowed:
+            argument.directory === "/projects/one" &&
+            (argument.sessionID === undefined || argument.sessionID === "ses_project"),
+        },
+      });
+    }
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: [] });
+    const id = path.split("/")[3] ?? "";
+    const cwd = id.endsWith("_brain") ? "/srv/brain" : "/projects/one";
+
+    if (call.method === "GET" && path.startsWith("/api/pty/"))
+      return Response.json({
+        location: { directory: "/projects/one" },
+        data: {
+          id,
+          command: "/bin/bash",
+          args: [],
+          cwd,
+          title: "Sandbox",
+          status: "running",
+          pid: 1,
+        },
+      });
+
+    if (call.method === "GET" && path.startsWith("/api/shell/"))
+      return Response.json({
+        location: { directory: "/projects/one" },
+        data: shellInfo(id, cwd),
+      });
+    forwarded.push(`${call.method} ${path} ${await call.text()}`);
+
+    return new Response(null, { status: 204 });
+  };
+
+  const send = (path: string, method: string, headers: Record<string, string> = {}) =>
+    request(`/api/oc${path}?location[directory]=/projects/one`, fetch, {
+      method,
+      headers: { "X-Requested-With": "XMLHttpRequest", ...headers },
+      body: emptyBody(),
+    });
+
+  const json = { "Content-Type": "application/json" };
+
+  for (const [path, method, headers, expected] of [
+    ["/api/pty/pty_one", "DELETE", json, 204],
+    ["/api/pty/pty_one", "DELETE", {}, 204],
+    ["/api/pty/pty_one/connect-token", "POST", {}, 204],
+    ["/api/session/ses_project/interrupt", "POST", {}, 204],
+    ["/api/shell/sh_one", "DELETE", json, 204],
+    // An empty body never widens ownership or authorization.
+    ["/api/pty/pty_brain", "DELETE", {}, 403],
+    ["/api/shell/sh_brain", "DELETE", {}, 403],
+    ["/api/session/ses_brain/interrupt", "POST", {}, 403],
+  ] as const)
+    expect((await send(path, method, headers)).status, `${method} ${path}`).toBe(expected);
+
+  expect(forwarded).toEqual([
+    "DELETE /api/pty/pty_one {}",
+    "DELETE /api/pty/pty_one {}",
+    "POST /api/pty/pty_one/connect-token {}",
+    "POST /api/session/ses_project/interrupt {}",
+    "DELETE /api/shell/sh_one {}",
+  ]);
+
+  // The Brain Task RPC still needs its `input` envelope.
+  expect(
+    (
+      await request("/api/brain/brain.task/holds", fetch, {
+        method: "POST",
+        headers: { "X-Requested-With": "XMLHttpRequest" },
+        body: emptyBody(),
+      })
+    ).status,
+  ).toBe(400);
+});
+
+test("non-empty bodies still need bounded JSON objects with the route's keys", async () => {
+  const forwarded: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const path = new URL(call.url).pathname;
+
+    if (path.includes("/api/rpc/")) return Response.json({ output: { allowed: true } });
+    forwarded.push(`${call.method} ${path}`);
+
+    return Response.json({ data: { id: "pty_one" } });
+  };
+
+  const create = (body: BodyInit, headers: Record<string, string> = {}) =>
+    request("/api/oc/api/pty?location[directory]=/projects/one", fetch, {
+      method: "POST",
+      headers: { "X-Requested-With": "XMLHttpRequest", ...headers },
+      body,
+    });
+
+  const json = { "Content-Type": "application/json" };
+
+  const failing = new ReadableStream<Uint8Array>({
+    start: (controller) => controller.error(new Error("client went away")),
+  });
+
+  for (const [label, body, headers, expected] of [
+    ["no Content-Type", '{"title":"t"}', {}, 400],
+    ["text/plain", '{"title":"t"}', { "Content-Type": "text/plain" }, 400],
+    ["whitespace", " ", json, 400],
+    ["not JSON", "not json", json, 400],
+    ["array", "[]", json, 400],
+    ["unknown key", '{"command":"/bin/sh"}', json, 403],
+    ["Brain cwd", '{"cwd":"/srv/brain"}', json, 403],
+    ["over 1 MiB", `{"title":"${"x".repeat(1_048_576)}"}`, json, 413],
+    ["stream error", failing, json, 400],
+  ] as const)
+    expect((await create(body, headers)).status, label).toBe(expected);
+
+  expect(forwarded).toEqual([]);
+  expect((await create('{"title":"t"}', json)).status).toBe(200);
+  expect((await create(emptyBody())).status).toBe(200);
+  expect(forwarded).toEqual(["POST /api/pty", "POST /api/pty"]);
+});
+
 test("Pty discovery hides Brain terminals even when they exist in a Project Location", async () => {
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const path = new URL(new Request(input, init).url).pathname;

@@ -34,15 +34,16 @@ type Body = Readonly<Record<string, Schema.Json>>;
 
 type OpenCodeClient = Effect.Success<ReturnType<typeof OpenCode.make>>;
 
-/** Bound JSON before decoding so prompts cannot make the Worker buffer an unbounded body. */
+/**
+ * Bound JSON before decoding so prompts cannot make the Worker buffer an unbounded body. A
+ * deployed Worker sees a bodyless mutation as a zero-byte stream rather than a null body, so
+ * emptiness is decided from the bytes read; only a non-empty body must be `application/json`.
+ */
 const readBody = Effect.fn("BrainRelay.readBody")(function* (request: Request) {
   if (!request.body) return {};
-
-  if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json"))
-    return yield* reject(400);
   const decoder = new TextDecoder();
 
-  const { text } = yield* Stream.fromReadableStream({
+  const { size, text } = yield* Stream.fromReadableStream({
     evaluate: () => request.body!,
     onError: () => reject(400),
   }).pipe(
@@ -57,6 +58,11 @@ const readBody = Effect.fn("BrainRelay.readBody")(function* (request: Request) {
       },
     ),
   );
+
+  if (size === 0) return {};
+
+  if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json"))
+    return yield* reject(400);
 
   return yield* Schema.decodeUnknownEffect(
     Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json)),

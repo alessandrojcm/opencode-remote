@@ -77,13 +77,24 @@ internal, not browser-callable. Configuration/credential/admin APIs, arbitrary
 RPC, pairing, Session relocation and persistent-Pty administration are denied.
 Tickets 36–46 must add their named methods deliberately when implemented.
 
-`BrainRelay` and `BrainRpc` add the restricted Sprite bearer and OpenCode's
+`BrainRelay` and `BrainRpc` add the server-side Sprite bearer and OpenCode's
 base64 `opencode:<password>` `auth_token` server-side. Redirects are never
 followed. Errors discard authenticated URLs and upstream messages/headers;
 successful responses copy only the content type and stream the body. SSE
 cancellation closes its upstream body. The relay is stateless: a client can
 retry after a transient Brain failure; it does not replay mutations or promise
 that a transient Pty process survives a Brain restart.
+
+Prefer separately restricted runtime bearers; the initial deployment's
+User-approved reuse of a broader Sprite credential is recorded in the
+[provisioning inputs](../infra/README.md#provisioning-inputs). Runtime alias names
+alone do not establish a prefix boundary.
+
+Bodyless mutations are accepted whether workerd supplies a null body or a
+zero-byte stream. Only non-empty bodies require `application/json` and a JSON
+object; all bodies remain bounded to 1 MiB and subject to route-specific key
+and ownership checks. Tests must exercise empty streams through the Worker
+handler, not just construct a null-body Request.
 
 Automatic URL-bearing traces/invocation logs are deliberately disabled because
 Cloudflare's fetch spans include `url.full`/`url.query`, which would retain the

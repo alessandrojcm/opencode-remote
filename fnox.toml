@@ -10,3 +10,5 @@ TIGRIS_PROBE_AWS_ACCESS_KEY_ID= { provider = "keychain", value = "TIGRIS_PROBE_A
 SPRITE_TOKEN= { provider = "keychain", value = "SPRITE_TOKEN" }
 SPRITES_TOKEN= { provider = "keychain", value = "SPRITES_TOKEN" }
 BRAIN_PASSWORD = { provider = "keychain", value = "REMOTE_OPENCODE_BRAIN_PASSWORD" }
+BRAIN_SPRITE_TOKEN = { provider = "keychain", value = "SPRITE_TOKEN" }
+SANDBOX_SPRITE_TOKEN = { provider = "keychain", value = "SPRITE_TOKEN" }
