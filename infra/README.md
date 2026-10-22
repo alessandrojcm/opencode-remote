@@ -13,6 +13,18 @@ gateway development uses the existing Worker Vite setup, which continues to
 verify signed local JWTs. It does not use `alchemy dev` to bypass production
 Access/JWT verification.
 
+## Current deployment state
+
+Ticket 33's gateway and authentication checks are complete. At the User's
+cleanup request on 2026-10-22, the validation Sprites `brain-remote-opencode`
+and `sbx-gateway-fixture` were destroyed; no Brain is currently provisioned.
+The Cloudflare gateway/assets/custom domain, Access configuration and shared
+Alchemy state backend remain. `BRAIN_ORIGIN` still names the deleted fixture,
+so relayed Brain API calls are unavailable until a replacement runtime is
+provisioned and the binding updated. Worker `/api/healthz` checks only the
+gateway and is not proof of a live Brain. Treat earlier Sprite URLs as
+historical evidence, not reusable live fixtures.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill

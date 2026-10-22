@@ -2,7 +2,7 @@
 
 Source: [initial spec](spec.md), especially [delivery slices](spec.md#10-proposed-delivery-slices-and-acceptance).
 
-Tickets 01–25 are the existing wayfinding/research record. Tickets 26–54 below are delivery work, not claims that the spikes shipped; tickets 26, 30, 31, 32, 50 and 51 are resolved and the rest remain open. Ticket 32 was closed at the User's request with its remaining live-Sprite checks explicitly unverified. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
+Tickets 01–25 are the existing wayfinding/research record. Tickets 26–54 below are delivery work, not claims that the spikes shipped; tickets 26, 30, 31, 32, 33, 50 and 51 are resolved and the rest remain open. Ticket 32 was closed at the User's request with its remaining live-Sprite checks explicitly unverified. Ticket 33 completed production gateway/auth/transport acceptance; its Brain and Sandbox fixtures were destroyed at the User's request, leaving the Cloudflare gateway without a live Brain backend. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
 
 ## A. Foundation and routed Brain
 

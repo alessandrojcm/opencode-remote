@@ -1,7 +1,7 @@
 # Build and deploy the Access-protected Worker gateway
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 30, 32
 Slice: B
 Spec: [§8, §10 B](../spec.md#8-security-stack-and-releases)
@@ -44,9 +44,9 @@ A deployed, deny-by-default gateway serving the public static shell while protec
 - Code review: Standards reported no actionable findings; Spec found a prompt-attachment Brain-read bypass. It was verified against pinned OpenCode, fixed and regression-tested; the Spec re-review confirmed that finding closed.
 - Verification: `mise exec -- pnpm run verify` passed (all workspace builds, typechecks, Effect-rule tests, 31 test files / 255 passing tests, and formatting/lint). Three existing platform-gated cases remain skipped: two Linux/procfs Service-wrapper tests on macOS and the Node-only Sprites SDK exec case in workerd. No new skipped tests were added. A second lint-fix/format pass was unchanged. Independent Brain plugin pack builds emit one file per plugin, without shared host chunks. The installed Sprites package's missing source-map warnings were noticed and left alone.
 
-### Still required before resolution
+### Final authentication evidence
 
-1. Confirm real gateway GitHub sign-in after the User's successful provider Test. The provider's Test pinpointed `GET https://api.github.com/user/emails returned 403`; the User granted User permissions → Email addresses → Read-only and confirmed Test now succeeds. The provider stays externally owned and was not modified by the agent; PIN gateway sign-in succeeds. The User requested no further browsing of their GitHub account, so they drive any GitHub-side authorization.
+The User confirmed fresh end-to-end GitHub gateway sign-in and both authenticated API checks succeed. The provider's earlier Test pinpointed `GET https://api.github.com/user/emails returned 403`; the User granted User permissions → Email addresses → Read-only and completed reauthorization themselves. The provider stays externally owned and was not modified by the agent; PIN gateway sign-in was also verified. The agent did not resume browsing the User's GitHub account.
 
 ### Opus review follow-up (2026-10-22)
 
@@ -120,3 +120,11 @@ A deployed, deny-by-default gateway serving the public static shell while protec
 - Parent live public-gateway proof: shell `sh_163f73ed9001crKV4lixehq07M` ran at `/projects/octocat/Hello-World`. Direct Sandbox `ps` showed bash `62462` with children `62464`/`62465`, all in PGID/SID `62462`. Bodyless authenticated gateway DELETE returned `204`, inventory no longer contained the handle, and direct Sandbox inspection confirmed no running leader or children remained in that session. Gateway health and preserved Session `ses_e9caf6b5affeNOQspdFNKcxPX4` returned `200` after the runtime upgrade, with the original Location intact and zero transient Ptys.
 - Removed `/tmp/spawner-fix-33` (isolated source/dev dependency/probe directory) from the Brain after installation and retest; no owned live test processes or Working-copy artifacts remain. The deployed runtime and rollback file remain, as do the approved persistent Sprites, production gateway/Access/backend and the two proof Sessions. No additional Sprite or checkpoint was created, and no model/provider call was run.
 - Best-effort limitations remain: a stop before its PID file is written can miss a command that subsequently starts; a remote command ignoring SIGTERM is not escalated by local `forceKillAfter`; without procfs there is no start-time reuse check; the unchanged boot sweep has its own exited-leader gate. These are not claims of universal or exactly-once cleanup. Ticket 33's implementation/deployment/transport acceptance is checked; a new gateway GitHub login (beyond the User's successful provider Test) is the remaining authentication evidence item.
+
+## Answer
+
+Resolved 2026-10-22 after the User confirmed the final fresh GitHub sign-in and authenticated `/api/healthz` plus `/api/oc/api/info` checks. All acceptance items are met: owner-only GitHub/PIN Access, real JWT verification and fetch expiry, deny-by-default route/RPC boundaries, live SSE/Sandbox shell/Pty/restart continuity, credential-free public assets, and documented production-only provisioning. The deployed gateway bodyless mutation fix and routed Brain lifetime correction are committed on `task/32-brain-plugins`; final product verification passed 297 tests with three existing platform skips. No push was requested or performed.
+
+At the User's explicit cleanup request, destroyed only `brain-remote-opencode` and `sbx-gateway-fixture` in organization `alessandro-cuppari` through the Sprite CLI, including their files, Services, rollback artifact and two proof Sessions. The follow-up inventory succeeded and was empty. No other Sprite, checkpoint, Connector, network policy, secret or Cloudflare resource was deleted.
+
+Retained the production gateway/custom domain/PWA assets, Access Organization/GitHub/PIN/policies/application and shared Alchemy state backend. The gateway's `BRAIN_ORIGIN` still refers to the now-deleted validation Brain: static shell/sign-in and Worker health remain deployed, but relayed Brain API calls are intentionally unavailable until a replacement Brain is authorized, provisioned and bound. Future agents must not treat the recorded live-check URLs as currently running Sprites. The remaining best-effort cleanup limits above and later product-client/release work stay deferred.
