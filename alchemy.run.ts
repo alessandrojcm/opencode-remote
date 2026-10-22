@@ -2,9 +2,8 @@ import * as Alchemy from "alchemy";
 import * as Cloudflare from "alchemy/Cloudflare";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
 import { Stage } from "alchemy/Stage";
-import { infrastructure } from "./infra/stack.ts";
+import { githubAccessConfig, infrastructure } from "./infra/stack.ts";
 
 export default Alchemy.Stack(
   "RemoteOpenCode",
@@ -24,11 +23,7 @@ export default Alchemy.Stack(
     const accessTeamDomain = yield* Config.String("ACCESS_TEAM_DOMAIN");
     const accessOrganizationName = yield* Config.String("ACCESS_ORGANIZATION_NAME");
     const ownerEmail = yield* Config.String("ACCESS_OWNER_EMAIL");
-    const githubClientId = yield* Config.String("ACCESS_GITHUB_CLIENT_ID");
-
-    const githubClientSecret = Redacted.value(
-      yield* Config.Redacted("ACCESS_GITHUB_CLIENT_SECRET"),
-    );
+    const github = yield* githubAccessConfig;
 
     const zoneId = yield* Config.String("CLOUDFLARE_ZONE_ID");
     const brainOrigin = yield* Config.String("BRAIN_ORIGIN");
@@ -39,8 +34,7 @@ export default Alchemy.Stack(
       accessTeamDomain,
       accessOrganizationName,
       ownerEmail,
-      githubClientId,
-      githubClientSecret,
+      github,
       zoneId,
       brainOrigin,
       brainSpriteToken,

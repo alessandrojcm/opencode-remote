@@ -2,8 +2,11 @@ import { privateSpriteOrigin } from "@remote-opencode/contracts";
 import * as Cloudflare from "alchemy/Cloudflare";
 import * as Output from "alchemy/Output";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
-import type * as Redacted from "effect/Redacted";
+import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
 
 /** The public origin; the Worker custom domain and Access destinations both come from it. */
 const APP_ORIGIN = "https://opencode.alessandrojcm.dev";
@@ -11,12 +14,45 @@ const APP_HOSTNAME = new URL(APP_ORIGIN).hostname;
 const ACCESS_SESSION_DURATION = "730h";
 const WORKER_FIRST_PATHS = ["/api/*", "/auth/*", "/oauth/*"];
 
+/**
+ * Which GitHub Access login method the owner policy requires. `existing` references an IdP that
+ * is configured and owned outside this stack by its (non-secret) ID; the stack never declares,
+ * updates or deletes it and never reads its OAuth credentials. `managed` keeps the bootstrap
+ * mode in which this stack owns an `OpenCode GitHub` IdP built from OAuth app credentials.
+ */
+export type GitHubAccess =
+  | { readonly kind: "existing"; readonly identityProviderId: string }
+  | {
+      readonly kind: "managed";
+      readonly clientId: string;
+      readonly clientSecret: Redacted.Redacted<string>;
+    };
+
+/**
+ * `ACCESS_GITHUB_IDP_ID` (a UUID) selects `existing`; the OAuth inputs are then not read. Without
+ * it, both `ACCESS_GITHUB_CLIENT_ID` and `ACCESS_GITHUB_CLIENT_SECRET` are required.
+ */
+export const githubAccessConfig: Config.Config<GitHubAccess> = Config.option(
+  Config.schema(Schema.String.check(Schema.isUUID()), "ACCESS_GITHUB_IDP_ID"),
+).pipe(
+  Config.flatMap(
+    Option.match({
+      onSome: (identityProviderId): Config.Config<GitHubAccess> =>
+        Config.succeed({ kind: "existing", identityProviderId }),
+      onNone: () =>
+        Config.all({
+          clientId: Config.String("ACCESS_GITHUB_CLIENT_ID"),
+          clientSecret: Config.Redacted("ACCESS_GITHUB_CLIENT_SECRET"),
+        }).pipe(Config.map((managed): GitHubAccess => ({ kind: "managed", ...managed }))),
+    }),
+  ),
+);
+
 export interface InfrastructureConfig {
   readonly accessTeamDomain: string;
   readonly accessOrganizationName: string;
   readonly ownerEmail: string;
-  readonly githubClientId: string;
-  readonly githubClientSecret: string;
+  readonly github: GitHubAccess;
   readonly zoneId: string;
   readonly brainOrigin: string;
   readonly brainSpriteToken: Redacted.Redacted<string>;
@@ -35,14 +71,18 @@ export const infrastructure = (config: InfrastructureConfig) =>
       sessionDuration: ACCESS_SESSION_DURATION,
     });
 
-    const github = yield* Cloudflare.Access.IdentityProvider("GitHub", {
-      name: "OpenCode GitHub",
-      type: "github",
-      config: {
-        clientId: config.githubClientId,
-        clientSecret: config.githubClientSecret,
-      },
-    });
+    const githubLoginMethodId =
+      config.github.kind === "existing"
+        ? config.github.identityProviderId
+        : (yield* Cloudflare.Access.IdentityProvider("GitHub", {
+            name: "OpenCode GitHub",
+            type: "github",
+            config: {
+              clientId: config.github.clientId,
+              // The pinned provider takes a plain string; it stays in secret-bearing state.
+              clientSecret: Redacted.value(config.github.clientSecret),
+            },
+          })).identityProviderId;
 
     // PIN is an account singleton that other Access apps may use. Omitting `name` keeps its
     // observed display name on adoption; retaining it means removing this declaration or
@@ -55,7 +95,7 @@ export const infrastructure = (config: InfrastructureConfig) =>
       name: "OpenCode owner via GitHub",
       decision: "allow",
       include: [{ email: config.ownerEmail }],
-      require: [{ loginMethod: { id: github.identityProviderId } }],
+      require: [{ loginMethod: { id: githubLoginMethodId } }],
     });
 
     const pinOwner = yield* Cloudflare.Access.Policy("PinOwner", {
