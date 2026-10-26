@@ -29,6 +29,25 @@ const request = async (path: string, fetch: typeof globalThis.fetch, init: Reque
   );
 };
 
+test("active Session state is an explicitly admitted read, not an arbitrary Session operation", async () => {
+  const fetch: typeof globalThis.fetch = async () =>
+    Response.json({ data: { ses_project: { type: "running" } } });
+
+  const response = await request("/api/oc/api/session/active", fetch);
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ data: { ses_project: { type: "running" } } });
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+  expect(
+    (
+      await request("/api/oc/api/session/active", fetch, {
+        method: "POST",
+        headers: { Origin: "http://localhost", "X-Requested-With": "XMLHttpRequest" },
+      })
+    ).status,
+  ).toBe(404);
+});
+
 test("relays only the allowed server-info route without browser credentials", async () => {
   const calls: Request[] = [];
 

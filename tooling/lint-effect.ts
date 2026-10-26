@@ -4,7 +4,13 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** Effect workspaces' production sources; `sandbox/` stays portable and Promise-based. */
-export const EFFECT_SOURCES = ["brain/src", "sprites/src", "worker/src", "contracts/src"];
+export const EFFECT_SOURCES = [
+  "brain/src",
+  "sprites/src",
+  "worker/src",
+  "contracts/src",
+  "pwa/src",
+];
 
 const CONFIG = "tooling/ast-grep/sgconfig.yml";
 

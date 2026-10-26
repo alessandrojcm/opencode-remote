@@ -26,6 +26,7 @@ Experiment: OpenCode V2 (unforked) embedded in our own server on a Fly.io **brai
 - Workerd can deliver bodyless POST/DELETE requests as zero-byte streams, while test-created Requests often have a null body. Decide emptiness from bytes read, and exercise an empty `ReadableStream` through the full Worker handler in mutation regressions.
 - Worker key caching shares only completed public keys and claim timestamps in the isolate's `AccessKeys` Layer. Fetches, timeouts and waits stay in each request's own fiber; Effect `Cache.get`/`refresh` can share pending lookup fibers across workerd requests and must not replace this value-only design.
 - PWA component tests use Vitest Browser Mode with Playwright Chromium; run `mise exec -- pnpm --filter @remote-opencode/pwa test:install` before local verification (Linux CI also needs `--with-deps`). See [frontend quality](docs/agents/frontend-quality.md) for shadcn-svelte generation and the named-export typecheck constraint.
+- PWA transport fixtures must enforce the pinned OpenCode pagination contract: message continuations send the opaque cursor without `order`; the cursor already encodes it.
 
 ## Version control
 

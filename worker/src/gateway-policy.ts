@@ -11,6 +11,7 @@ export type GatewayOperation =
   | "models"
   | "agents"
   | "session.list"
+  | "session.active"
   | "session.create"
   | "session.get"
   | "session.prompt"
@@ -94,6 +95,8 @@ const routes: readonly GatewayRoute[] = [
   route("session.list", "GET", "/api/session", "project", {
     query: ["limit", "order", "search", "parentID", "archived", "cursor"],
   }),
+  // Only running IDs, needed to reconcile after missing live events; no execution capability.
+  route("session.active", "GET", "/api/session/active", "global"),
   route("session.create", "POST", "/api/session", "project", {
     body: ["title", "agent", "model", "metadata", "location", "permissions"],
   }),

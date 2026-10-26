@@ -6,18 +6,32 @@ application server.
 
 ## Current implementation
 
-- A scaffold page stating that no Brain is connected.
+- A signed-in Project Session workspace on the pinned OpenCode V2 client: transcript,
+  composer, interrupt, Session creation, permissions/questions and model/agent selection.
+- One Effect `ManagedRuntime` in `src/lib/session/controller.svelte.ts`; transport and
+  live-state services own I/O and thin rune state exposes Promise-facing actions.
+- Initial authoritative fetch, visible-only global SSE, a capped ten-second reconnect
+  backoff and a fresh snapshot after `server.connected`. Text deltas patch reconciled
+  messages; events racing a read trigger another authoritative read without replaying
+  potentially duplicated deltas. Snapshots still publish progress during a busy stream.
+- Cloudflare Access Sign-in/expiry with the intended Session URL retained, an opaque
+  random localStorage Sign-in id sent as `x-sign-in-id`, delayed waking feedback and
+  a client/Brain version mismatch bar. No credentials or Session data go in storage.
+- DOMPurify-sanitised markdown with lazily imported, limited-language Shiki highlighting.
+  Images and executable/interactive HTML are not admitted from transcript content.
 - Client-only rendering (`ssr = false`) and `adapter-static`, producing `build/`
   with an `index.html` SPA fallback.
 - Svelte compiler/type checks that fail on warnings.
-- shadcn-svelte (Vega/neutral), Tailwind CSS 4 and locally hosted Inter, with
+- shadcn-svelte (Vega/neutral), Tailwind CSS 4 and locally hosted Geist, with
   global light/dark tokens in `src/routes/layout.css` and a generated Button.
 - Vitest Browser Mode with headless Playwright Chromium; Button interaction tests
   exercise clicks, keyboard focus/activation and disabled state in a real browser.
 
-The package does not yet implement sign-in, Project/Session screens, live updates,
-a service worker, offline caching or notifications. Its name describes the
-intended product; the current shell is not an installable offline PWA.
+The service worker pre-caches only the public shell and built assets. It never
+writes runtime responses, API/auth/OAuth data or Session URLs to Cache Storage.
+Returning offline can open the shell, not offline Session data. Push is ticket 45.
+Use already-provisioned Project fixtures; Project lifecycle UI, Files/diffs/Pty
+and provider/MCP login UI remain later tickets.
 
 ## Responsibilities and boundaries
 
@@ -42,16 +56,20 @@ mise exec -- pnpm --filter @remote-opencode/pwa typecheck
 mise exec -- pnpm --filter @remote-opencode/pwa typecheck:watch
 mise exec -- pnpm --filter @remote-opencode/pwa test:install
 mise exec -- pnpm --filter @remote-opencode/pwa test
+mise exec -- pnpm exec vp test run --project pwa-shell
 mise exec -- pnpm --filter @remote-opencode/pwa test:watch
 ```
 
-The initial build emits shared contracts before consumers need them. The dev
+The initial build emits shared contracts before consumers need them and is required
+before the `pwa-shell` test, which opens the built app in Chromium and inspects real
+service-worker Cache Storage. Component/service tests do not require a production
+build. The dev
 server provides live Svelte updates. The Worker instead serves the **built** PWA;
 rebuild to update that shell. Integrated gateway/frontend HMR is not wired yet.
 
 Install Chromium once after dependency installation (and again when Playwright
 changes). Linux CI uses `playwright install --with-deps chromium` to install OS
-libraries too. Root `pnpm run verify` includes the PWA browser project alongside
+libraries too. Root `pnpm run verify` includes the PWA browser and built-shell projects alongside
 the existing Worker, Brain, contracts and tooling checks. Tests in `src/` or
 `test/` named `*.test.ts` run in Chromium, not JSDOM. The setup loads the app CSS
 and `vitest-browser-svelte` with automatic component cleanup; use its `render`,

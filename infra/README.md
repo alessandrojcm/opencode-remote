@@ -15,15 +15,18 @@ Access/JWT verification.
 
 ## Current deployment state
 
-Ticket 33's gateway and authentication checks are complete. At the User's
-cleanup request on 2026-10-22, the validation Sprites `brain-remote-opencode`
-and `sbx-gateway-fixture` were destroyed; no Brain is currently provisioned.
-The Cloudflare gateway/assets/custom domain, Access configuration and shared
-Alchemy state backend remain. `BRAIN_ORIGIN` still names the deleted fixture,
-so relayed Brain API calls are unavailable until a replacement runtime is
-provisioned and the binding updated. Worker `/api/healthz` checks only the
-gateway and is not proof of a live Brain. Treat earlier Sprite URLs as
-historical evidence, not reusable live fixtures.
+Ticket 34's Session PWA and live-state acceptance completed on 2026-10-26.
+The production Worker/PWA at `https://opencode.alessandrojcm.dev` remains
+deployed, with Access resources unchanged. The User-authorized temporary
+Sprites `brain-session34` and `sbx-session34` were then destroyed; `sprite list`
+confirmed neither remains. Ticket 33's earlier fixtures were also destroyed.
+No Brain is currently provisioned. `BRAIN_ORIGIN` names the deleted
+`https://brain-session34-xmsi.sprites.app` fixture, so relayed Brain API calls
+are unavailable until a replacement runtime is provisioned and its binding
+and credentials updated. The custom domain, Access configuration and shared
+Alchemy state backend remain. Worker `/api/healthz` checks only the gateway,
+not a live Brain. See [ticket 34](../.scratch/remote-opencode/issues/34-session-pwa-and-live-state.md)
+for browser, Task-hold, shell-cache and deterministic real-turn evidence.
 
 ## Provisioning inputs
 

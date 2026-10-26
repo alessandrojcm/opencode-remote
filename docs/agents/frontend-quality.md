@@ -39,7 +39,8 @@ The sibling was read only; its application/backend choices were not copied.
   server remote functions, server hooks, database access or auth bypasses.
 - When service-worker code arrives, give it a separate TS project extending
   `$app/tsconfig/service-worker`; it is intentionally excluded from the app
-  tsconfig. There is no service-worker implementation to check yet.
+  tsconfig. The shell worker lives in `pwa/src/service-worker/`; the PWA typecheck
+  checks that TS project too, and `pwa-shell` exercises its built output in Chromium.
 
 ## Tests and lint rules
 

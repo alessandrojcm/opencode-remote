@@ -88,6 +88,7 @@ export default defineConfig({
   test: {
     projects: [
       "pwa/vite.config.ts",
+      "pwa/vite.shell.config.ts",
       "worker/vitest.config.ts",
       "brain/vite.config.ts",
       "contracts/vite.config.ts",

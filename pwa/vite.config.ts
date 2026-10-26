@@ -8,6 +8,23 @@ import { playwright } from "vite-plus/test/browser-playwright";
 
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),
+  optimizeDeps: {
+    include: [
+      "@opencode/client/effect",
+      "effect/http",
+      "effect/testing",
+      "dompurify",
+      "marked",
+      "shiki/core",
+      "shiki/engine/javascript",
+      "shiki/themes/github-light.mjs",
+      "shiki/langs/javascript.mjs",
+      "shiki/langs/typescript.mjs",
+      "shiki/langs/json.mjs",
+      "shiki/langs/bash.mjs",
+      "shiki/langs/css.mjs",
+    ],
+  },
   plugins: [
     tailwindcss(),
     sveltekit({ adapter: adapter({ fallback: "index.html" }), preprocess: vitePreprocess() }),
@@ -15,6 +32,7 @@ export default defineConfig({
   test: {
     name: "pwa",
     include: ["test/**/*.test.ts"],
+    exclude: ["test/shell.test.ts"],
     setupFiles: ["./test/setup.ts"],
     browser: {
       enabled: true,
