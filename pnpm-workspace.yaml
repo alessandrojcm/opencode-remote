@@ -25,6 +25,7 @@ minimumReleaseAgeExclude:
   - "@opencode/server@2.1.2"
   - "@opencode/simulation@2.1.2"
   - "@opencode/util@2.1.2"
+  - marked@18.1.2
 
 overrides:
   effect: 4.0.1

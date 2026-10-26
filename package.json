@@ -18,12 +18,15 @@
     "format:check": "vp fmt --check",
     "verify": "pnpm run check:versions && pnpm run build && pnpm run typecheck && pnpm run test && pnpm run check"
   },
+  "dependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.84"
+  },
   "devDependencies": {
     "@effect/platform-node": "4.0.1",
     "@oxlint/plugins": "1.88.0",
     "@remote-opencode/contracts": "workspace:*",
     "@types/node": "24.19.2",
-    "alchemy": "2.0.0-beta.83",
+    "alchemy": "2.0.0-beta.84",
     "effect": "4.0.1",
     "jose": "6.2.12",
     "miniflare": "5.20261012.1-beta",

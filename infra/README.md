@@ -1,6 +1,6 @@
 # Production Cloudflare infrastructure
 
-Alchemy is pinned at the workspace root (`2.0.0-beta.83`) and Node/pnpm are
+Alchemy and `@alchemy.run/cloudflare` are pinned at the workspace root (`2.0.0-beta.84`) and Node/pnpm are
 pinned by mise. This directory owns the production-only Alchemy stack in
 [`../alchemy.run.ts`](../alchemy.run.ts): the gateway Worker and PWA static
 assets, its custom domain, Access identity providers/policies/application, and

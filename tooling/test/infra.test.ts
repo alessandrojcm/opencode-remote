@@ -1,6 +1,6 @@
 import { scratchStack, toEffect, type MakeOptions } from "alchemy/Test/Core";
 import type * as Plan from "alchemy/Plan";
-import * as Cloudflare from "alchemy/Cloudflare";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Provider from "alchemy/Provider";
 import * as Output from "alchemy/Output";
 import type { ResourceClass, ResourceLike } from "alchemy/Resource";
