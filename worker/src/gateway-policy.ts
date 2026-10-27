@@ -21,6 +21,7 @@ export type GatewayOperation =
   | "session.permission.reply"
   | "session.form.reply"
   | "session.revert.stage"
+  | "session.revert.clear"
   | "session.revert.commit"
   | "session.messages"
   | "session.forms"
@@ -119,6 +120,7 @@ const routes: readonly GatewayRoute[] = [
   route("session.revert.stage", "POST", "/api/session/:sessionID/revert/stage", "session", {
     body: ["messageID", "files"],
   }),
+  route("session.revert.clear", "DELETE", "/api/session/:sessionID/revert", "session"),
   route("session.revert.commit", "POST", "/api/session/:sessionID/revert/commit", "session"),
   route("session.get", "GET", "/api/session/:sessionID", "session"),
   route("session.messages", "GET", "/api/session/:sessionID/message", "session", {

@@ -20,6 +20,7 @@
     "@remote-opencode/contracts": "workspace:*",
     "dompurify": "3.4.17",
     "effect": "4.0.1",
+    "ghostty-web": "0.4.0",
     "marked": "18.1.2",
     "shiki": "4.5.0",
     "svelte": "5.57.2"

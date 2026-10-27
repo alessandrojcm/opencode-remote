@@ -4,9 +4,11 @@ import { LiveSession, initialState, type Destination } from "./live.js";
 import { OpenCodeTransport } from "./opencode.js";
 import { Markdown } from "./markdown.js";
 import { sessionHref } from "./navigation.js";
-import type { Form, Permission } from "@opencode/client/effect";
+import type { Form, Permission, Pty, SessionMessage } from "@opencode/client/effect";
 import { modelOptions } from "./models.js";
 import { SignInIdentity } from "./identity.js";
+import { TerminalSessions } from "./terminal.js";
+import { createTerminalController } from "./terminal-controller.svelte.js";
 
 // effect-boundary: Svelte's reactive state and Promise-facing event handlers
 export function createSessionController(
@@ -23,19 +25,37 @@ export function createSessionController(
   ).pipe(Layer.provide(identity));
 
   const runtime = ManagedRuntime.make(
-    Layer.merge(
+    Layer.mergeAll(
       Markdown.layer,
+      transport.pipe(Layer.provide(http)),
+      TerminalSessions.layer(origin).pipe(Layer.provide(transport), Layer.provide(http)),
       LiveSession.layer.pipe(Layer.provide(transport), Layer.provide(http)),
     ),
   );
 
   let state = $state.raw(initialState);
   let destination = $state.raw<Destination>({ directory: "" });
+  let revertRevision = $state(0);
+  let revertKey = "";
 
   const observer = runtime.runFork(
     Effect.flatMap(LiveSession, (live) =>
       Stream.runForEach(live.changes, (value) =>
         Effect.sync(() => {
+          const nextKey = value.session?.revert
+            ? JSON.stringify([
+                value.directory,
+                value.session.id,
+                value.session.revert,
+                value.revertEventRevision,
+              ])
+            : "";
+
+          if (nextKey !== revertKey || (nextKey && value.connection !== state.connection)) {
+            revertRevision++;
+            revertKey = nextKey;
+          }
+
           state = value;
 
           if (value.session)
@@ -70,8 +90,32 @@ export function createSessionController(
     runtime.runPromiseExit(effect).then((exit) => Exit.isSuccess(exit) && exit.value);
 
   return {
+    terminal: (
+      directory: string,
+      output: (text: string) => void,
+      connected: () => void,
+      existing?: Pty.ID,
+    ) =>
+      createTerminalController(
+        (emit) =>
+          runtime.runPromise(
+            Effect.flatMap(TerminalSessions, (service) => service.open(directory, emit, existing)),
+          ),
+        (effect) => runtime.runPromise(effect),
+        output,
+        connected,
+      ),
+    terminals: (directory: string) =>
+      runtime.runPromise(Effect.flatMap(TerminalSessions, (service) => service.list(directory))),
+    removeTerminal: (directory: string, id: Pty.ID) =>
+      runtime.runPromise(
+        Effect.flatMap(TerminalSessions, (service) => service.remove(directory, id)),
+      ),
     get state() {
       return state;
+    },
+    get revertRevision() {
+      return revertRevision;
     },
     get signInHref() {
       return `/auth/login?returnTo=${encodeURIComponent(sessionHref(destination))}`;
@@ -79,6 +123,54 @@ export function createSessionController(
     get href() {
       return sessionHref(destination);
     },
+    files: (directory: string, path: string) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.files(directory, path))),
+    findFiles: (directory: string, query: string) =>
+      runtime.runPromise(
+        Effect.flatMap(OpenCodeTransport, (api) => api.findFiles(directory, query)),
+      ),
+    readFile: (directory: string, path: string) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.readFile(directory, path))),
+    changes: (directory: string) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.changes(directory))),
+    status: (directory: string) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.status(directory))),
+    diff: (directory: string, sessionID: NonNullable<typeof state.session>["id"]) =>
+      runtime.runPromise(
+        Effect.flatMap(OpenCodeTransport, (api) => api.diff(directory, sessionID)),
+      ),
+    revert: async (
+      directory: string,
+      sessionID: NonNullable<typeof state.session>["id"],
+      messageID: SessionMessage.ID,
+    ) => {
+      const result = await runtime.runPromise(
+        Effect.flatMap(OpenCodeTransport, (api) => api.revert(directory, sessionID, messageID)),
+      );
+
+      revertRevision++;
+
+      await runtime.runPromise(Effect.flatMap(LiveSession, (live) => live.refresh));
+
+      return result;
+    },
+    clearRevert: async (directory: string, sessionID: NonNullable<typeof state.session>["id"]) => {
+      await runtime.runPromise(
+        Effect.flatMap(OpenCodeTransport, (api) => api.clearRevert(directory, sessionID)),
+      );
+      revertRevision++;
+      await runtime.runPromise(Effect.flatMap(LiveSession, (live) => live.refresh));
+    },
+    createPty: (directory: string) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.createPty(directory))),
+    resizePty: (directory: string, id: Pty.ID, rows: number, cols: number) =>
+      runtime.runPromise(
+        Effect.flatMap(OpenCodeTransport, (api) => api.resizePty(directory, id, rows, cols)),
+      ),
+    removePty: (directory: string, id: Pty.ID) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.removePty(directory, id))),
+    ptyToken: (directory: string, id: Pty.ID) =>
+      runtime.runPromise(Effect.flatMap(OpenCodeTransport, (api) => api.ptyToken(directory, id))),
     open,
     visible,
     mount: (target: Destination) => {
@@ -139,9 +231,9 @@ export function createSessionController(
           return choice ? live.model(choice.ref) : Effect.succeed(false);
         }),
       ),
-    send: (text: string) =>
+    send: (text: string, paths: readonly string[] = []) =>
       runtime
-        .runPromiseExit(Effect.flatMap(LiveSession, (live) => live.send(text)))
+        .runPromiseExit(Effect.flatMap(LiveSession, (live) => live.send(text, paths)))
         .then((exit) => Exit.isSuccess(exit) && exit.value),
     interrupt: () =>
       runtime

@@ -6,10 +6,17 @@ import { Button } from "./ui/button/index.js";
 import Transcript from "./Transcript.svelte";
 import Approvals from "./Approvals.svelte";
 import Composer from "./Composer.svelte";
+import SessionTools from "./SessionTools.svelte";
+import SandboxTerminal from "./SandboxTerminal.svelte";
+import TerminalPicker from "./TerminalPicker.svelte";
+import type { Pty } from "@opencode/client/effect";
 import { modelKey, modelOptions } from "../session/models.js";
 import { clientVersion } from "../session/version.js";
 
 let { app, destination }: { app: SessionController; destination: Destination } = $props();
+let showTerminal = $state(false);
+let selectedTerminal = $state<Pty.ID>();
+let terminalError = $state(false);
 
 onMount(() => app.mount(destination));
 
@@ -148,7 +155,37 @@ const status = $derived(
           ></label
         >
       </div>
-      <Transcript {app} />
+      {#key `${app.state.directory}:${app.state.session.id}`}<SessionTools
+          {app}
+          directory={app.state.directory}
+          sessionID={app.state.session.id}
+        />{/key}
+      {#if terminalError}<p role="alert">
+          Could not remove a Sandbox terminal after leaving it. Reopen the Project and check its
+          terminal processes.
+        </p>{/if}
+      {#key app.state.directory}
+        {#if showTerminal}<SandboxTerminal
+            {app}
+            directory={app.state.directory}
+            existing={selectedTerminal}
+            cleanupError={() => {
+              terminalError = true;
+            }}
+            close={() => {
+              showTerminal = false;
+            }}
+          />{:else}<TerminalPicker
+            {app}
+            directory={app.state.directory}
+            {disabled}
+            open={(id) => {
+              selectedTerminal = id;
+              showTerminal = true;
+            }}
+          />{/if}
+      {/key}
+      {#key `${app.state.directory}:${app.state.session.id}`}<Transcript {app} />{/key}
       <Approvals {app} />
       {#key app.state.session.id}<Composer {app} />{/key}
     {:else if app.state.connection === "live"}

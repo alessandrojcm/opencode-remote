@@ -32,6 +32,7 @@ export interface Destination {
 }
 
 export interface SessionState {
+  readonly revertEventRevision: number;
   readonly connection: "loading" | "live" | "reconnecting" | "hidden" | "signed-out" | "error";
   readonly session?: Session.Info;
   readonly messages: readonly SessionMessage.Info[];
@@ -50,6 +51,7 @@ export interface SessionState {
 }
 
 export const initialState: SessionState = {
+  revertEventRevision: 0,
   connection: "loading",
   messages: [],
   pending: false,
@@ -80,7 +82,7 @@ export interface LiveSessionInterface {
   readonly state: Effect.Effect<SessionState>;
   readonly changes: Stream.Stream<SessionState>;
   readonly open: (destination: Destination) => Effect.Effect<void>;
-  readonly send: (text: string) => Effect.Effect<boolean>;
+  readonly send: (text: string, paths?: readonly string[]) => Effect.Effect<boolean>;
   readonly interrupt: Effect.Effect<boolean>;
   readonly visible: (visible: boolean) => Effect.Effect<void>;
   readonly refresh: Effect.Effect<void>;
@@ -256,6 +258,16 @@ export class LiveSession extends Context.Service<LiveSession, LiveSessionInterfa
         const receive = Effect.fn("LiveSession.receive")(function* (event: OpenCodeEvent) {
           if (!belongsTo(event, yield* SubscriptionRef.get(state), target)) return;
 
+          if (
+            event.type === "session.revert.staged" ||
+            event.type === "session.revert.cleared" ||
+            event.type === "session.revert.committed"
+          )
+            yield* SubscriptionRef.update(state, (current) => ({
+              ...current,
+              revertEventRevision: current.revertEventRevision + 1,
+            }));
+
           if (event.type === "server.connected") yield* Ref.set(connected, true);
           yield* Ref.update(revision, (value) => value + 1);
           const current = yield* SubscriptionRef.get(state);
@@ -385,8 +397,8 @@ export class LiveSession extends Context.Service<LiveSession, LiveSessionInterfa
           action((session) => transport.agent(session.location.directory, session.id, agent)),
         model: (model) =>
           action((session) => transport.model(session.location.directory, session.id, model)),
-        send: (text) =>
-          action((session) => transport.send(session.location.directory, session.id, text)),
+        send: (text, paths = []) =>
+          action((session) => transport.send(session.location.directory, session.id, text, paths)),
         interrupt: action((session) => transport.interrupt(session.location.directory, session.id)),
       });
     }),

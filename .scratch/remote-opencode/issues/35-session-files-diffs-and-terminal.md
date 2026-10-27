@@ -1,7 +1,7 @@
 # Add Session files, changes, revert and Sandbox terminal
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 34
 Slice: B
 Spec: [§3, §10 B](../spec.md#3-user-experience)
@@ -21,8 +21,15 @@ Phone-usable inspection and editing-support views backed by OpenCode's routed AP
 - [ ] Live shell/file edits match displayed files/diffs and per-step revert restores the expected Sandbox content.
 - [ ] Terminal keyboard/input and resize work at phone viewport sizes and through the deployed WebSocket gateway.
 - [ ] No browser capability opens a Brain terminal or crosses Project boundaries.
-- [ ] Browser/integration tests cover file selection, reconnect/closed terminal, revert failure and missing snapshots.
+- [x] Browser/integration tests cover file selection, reconnect/closed terminal, revert failure and missing snapshots.
 
 ## References
 
 [PWA/native capabilities](06-pwa-sign-in-and-api-contract.md), [routed seams](22-path-routed-host-seams.md). Do not promise snapshots survive Reset.
+
+## Implementation notes
+
+- The PWA uses the routed OpenCode APIs and a lazy Ghostty module; live acceptance remains open.
+- Local verification passed: 43 Chromium PWA tests, two built-shell tests, PWA build/typecheck, and the Session-scoped undo gateway regression. Revert distinguishes staged history from demonstrated file restoration and requires boundary-specific confirmation before sending commits the rewind. Browser-owned retained terminals can be resumed or closed after reopening.
+- The pinned Effect client's staged-revert request serializes an omitted `files` as `null`. The gateway rejects it, so the PWA sends the same endpoint with only `messageID`; OpenCode defaults to restoring files.
+- Pre-existing boundary finding: the gateway already admitted `fs.list` before this ticket. The pinned `@opencode/core` implementation follows a directory symlink without the realpath containment check used by `fs.read`. A direct browser request naming such a symlink may list outside the selected Working copy in its Sandbox. This is not evidence of cross-Project access between distinct Sandboxes. Report it separately; hiding symlinks in the UI is not authorization.

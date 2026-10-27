@@ -2,16 +2,23 @@ import {
   AbsolutePath,
   ClientError,
   OpenCode,
+  Session,
   type Agent,
   type Form,
+  type FileSystem,
   type Model,
   type OpenCodeEvent,
   type Permission,
   type Project,
-  type Session,
+  type Pty,
   type SessionMessage,
 } from "@opencode/client/effect";
-import type { SessionActiveOutput, SessionListOutput } from "@opencode/client/effect/api";
+import type {
+  SessionActiveOutput,
+  SessionListOutput,
+  SessionDiffOutput,
+  VcsStatusOutput,
+} from "@opencode/client/effect/api";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 
@@ -37,6 +44,37 @@ const WorkingDirectory = Context.Reference<string>("@remote-opencode/pwa/Working
 });
 
 export interface OpenCodeTransportInterface {
+  readonly files: (
+    directory: string,
+    path: string,
+  ) => Effect.Effect<readonly FileSystem.Entry[], ApiError>;
+  readonly findFiles: (
+    directory: string,
+    query: string,
+  ) => Effect.Effect<readonly FileSystem.Entry[], ApiError>;
+  readonly readFile: (directory: string, path: string) => Effect.Effect<string, ApiError>;
+  readonly changes: (directory: string) => Effect.Effect<SessionDiffOutput, ApiError>;
+  readonly status: (directory: string) => Effect.Effect<VcsStatusOutput["data"], ApiError>;
+  readonly diff: (
+    directory: string,
+    sessionID: Session.ID,
+  ) => Effect.Effect<SessionDiffOutput, ApiError>;
+  readonly revert: (
+    directory: string,
+    sessionID: Session.ID,
+    messageID: SessionMessage.ID,
+  ) => Effect.Effect<Session.Revert, ApiError>;
+  readonly clearRevert: (directory: string, sessionID: Session.ID) => Effect.Effect<void, ApiError>;
+  readonly createPty: (directory: string, title?: string) => Effect.Effect<Pty.Info, ApiError>;
+  readonly listPtys: (directory: string) => Effect.Effect<readonly Pty.Info[], ApiError>;
+  readonly resizePty: (
+    directory: string,
+    ptyID: Pty.ID,
+    rows: number,
+    cols: number,
+  ) => Effect.Effect<void, ApiError>;
+  readonly removePty: (directory: string, ptyID: Pty.ID) => Effect.Effect<void, ApiError>;
+  readonly ptyToken: (directory: string, ptyID: Pty.ID) => Effect.Effect<string, ApiError>;
   readonly sessions: (directory: string) => Effect.Effect<SessionListOutput, ApiError>;
   readonly events: Stream.Stream<OpenCodeEvent, ApiError>;
   readonly session: (
@@ -51,6 +89,7 @@ export interface OpenCodeTransportInterface {
     directory: string,
     sessionID: Session.ID,
     text: string,
+    paths: readonly string[],
   ) => Effect.Effect<void, ApiError>;
   readonly interrupt: (directory: string, sessionID: Session.ID) => Effect.Effect<void, ApiError>;
   readonly info: Effect.Effect<string, ApiError>;
@@ -147,6 +186,64 @@ export class OpenCodeTransport extends Context.Service<
           );
 
         return OpenCodeTransport.of({
+          files: (directory, path) =>
+            at(directory, client.file.list({ path })).pipe(Effect.map((result) => result.data)),
+          findFiles: (directory, query) =>
+            at(directory, client.file.find({ query, type: "file", limit: 50 })).pipe(
+              Effect.map((result) => result.data),
+            ),
+          readFile: (directory, path) =>
+            at(
+              directory,
+              scoped
+                .execute(
+                  HttpClientRequest.get(
+                    `${baseUrl}/api/fs/read/${path.split("/").map(encodeURIComponent).join("/")}`,
+                  ),
+                )
+                .pipe(Effect.flatMap((response) => response.text)),
+            ),
+          changes: (directory) =>
+            at(directory, client.vcs.diff({ mode: "working" })).pipe(
+              Effect.map((result) => result.data),
+            ),
+          status: (directory) =>
+            at(directory, client.vcs.status()).pipe(Effect.map((result) => result.data)),
+          diff: (directory, sessionID) => at(directory, client.session.diff({ sessionID })),
+          // The pinned Effect client serializes the optional `files` as null. The gateway
+          // rejects that shape; omit it so OpenCode uses its default file restoration.
+          revert: (directory, sessionID, messageID) =>
+            at(
+              directory,
+              scoped
+                .execute(
+                  HttpClientRequest.post(
+                    `${baseUrl}/api/session/${encodeURIComponent(sessionID)}/revert/stage`,
+                  ).pipe(HttpClientRequest.bodyJsonUnsafe({ messageID })),
+                )
+                .pipe(
+                  Effect.flatMap((response) => response.json),
+                  Effect.flatMap(
+                    Schema.decodeUnknownEffect(Schema.Struct({ data: Session.Revert })),
+                  ),
+                  Effect.map((result) => result.data),
+                ),
+            ),
+          clearRevert: (directory, sessionID) =>
+            at(directory, client.session.revert.clear({ sessionID })),
+          createPty: (directory, title) =>
+            at(directory, client.pty.create({ cwd: directory, title })).pipe(
+              Effect.map((result) => result.data),
+            ),
+          listPtys: (directory) =>
+            at(directory, client.pty.list()).pipe(Effect.map((result) => result.data)),
+          resizePty: (directory, ptyID, rows, cols) =>
+            at(directory, client.pty.update({ ptyID, size: { rows, cols } })).pipe(Effect.asVoid),
+          removePty: (directory, ptyID) => at(directory, client.pty.remove({ ptyID })),
+          ptyToken: (directory, ptyID) =>
+            at(directory, client.pty.connect.token({ ptyID, "x-opencode-ticket": "1" })).pipe(
+              Effect.map((result) => result.data.ticket),
+            ),
           info: client.server.info().pipe(
             Effect.map((info) => info.version),
             Effect.timeout(30_000),
@@ -203,8 +300,18 @@ export class OpenCodeTransport extends Context.Service<
 
             return messages;
           }),
-          send: (directory, sessionID, text) =>
-            at(directory, client.session.prompt({ sessionID, text })).pipe(Effect.asVoid),
+          send: (directory, sessionID, text, paths) =>
+            at(
+              directory,
+              client.session.prompt({
+                sessionID,
+                text,
+                files: paths.map((path) => ({
+                  uri: `file://${`${directory}/${path}`.split("/").map(encodeURIComponent).join("/")}`,
+                  name: path,
+                })),
+              }),
+            ).pipe(Effect.asVoid),
           interrupt: (directory, sessionID) =>
             at(directory, client.session.interrupt({ sessionID })).pipe(Effect.asVoid),
         });

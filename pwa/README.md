@@ -19,6 +19,12 @@ application server.
   a client/Brain version mismatch bar. No credentials or Session data go in storage.
 - DOMPurify-sanitised markdown with lazily imported, limited-language Shiki highlighting.
   Images and executable/interactive HTML are not admitted from transcript content.
+- Working copy Files, working and Session changes, file attachments, staged revert and a
+  lazy Ghostty Sandbox terminal use the gateway's routed OpenCode APIs. Old Session snapshots
+  may not survive a Reset. The terminal reconnects to the same Pty using its output cursor.
+  Browser storage retains a random terminal owner and created Pty IDs for explicit recovery;
+  disconnecting or closing a tab does not promise to stop the Sandbox shell. A matching owner
+  marker in the Pty title also permits recovery when a creation response was lost.
 - Client-only rendering (`ssr = false`) and `adapter-static`, producing `build/`
   with an `index.html` SPA fallback.
 - Svelte compiler/type checks that fail on warnings.
@@ -27,11 +33,12 @@ application server.
 - Vitest Browser Mode with headless Playwright Chromium; Button interaction tests
   exercise clicks, keyboard focus/activation and disabled state in a real browser.
 
-The service worker pre-caches only the public shell and built assets. It never
+The service worker pre-caches only the public shell and built assets, excluding
+the Ghostty dynamic assets identified by the client build manifest. It never
 writes runtime responses, API/auth/OAuth data or Session URLs to Cache Storage.
 Returning offline can open the shell, not offline Session data. Push is ticket 45.
-Use already-provisioned Project fixtures; Project lifecycle UI, Files/diffs/Pty
-and provider/MCP login UI remain later tickets.
+Use already-provisioned Project fixtures; Project lifecycle and provider/MCP login UI remain
+later tickets. Browser fixtures do not establish live Sandbox or deployed WebSocket behavior.
 
 ## Responsibilities and boundaries
 
