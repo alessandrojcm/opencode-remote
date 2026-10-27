@@ -61,6 +61,40 @@ const host = Layer.effect(
       brainDirectory: "/srv/brain",
       activeSessions: Effect.succeed(new Set()),
       authorizeProject: () => Effect.succeed(false),
+      configRepos: {
+        attach: () => Effect.void,
+        status: (kind) => Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
+        sync: (kind) => Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
+        startupSync: (kind) =>
+          Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
+        syncAll: Effect.succeed([]),
+        discoverBlueprints: Effect.succeed([]),
+      },
+      configRecovery: {
+        status: Effect.succeed({
+          candidate: {
+            bootId: "test",
+            revisions: { skills: null, opencode: null },
+            valid: false,
+            verified: false,
+          },
+          checkpoint: null,
+        }),
+        confirm: () => Effect.void,
+        invalidate: Effect.void,
+        pluginSetup: Effect.void,
+      },
+      secrets: {
+        names: Effect.succeed([]),
+        set: () => Effect.void,
+        remove: () => Effect.void,
+        tokenStatus: Effect.succeed({ configured: false }),
+        replaceToken: () => Effect.void,
+        applyToken: Effect.void,
+      },
+      configSyncErrors: Effect.succeed({}),
+      setConfigSyncError: () => Effect.void,
+      customizationStatus: Effect.succeed({ plugins: [] }),
       holds: yield* TaskHolds,
     });
   }),

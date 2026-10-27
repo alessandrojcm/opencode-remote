@@ -3,6 +3,9 @@ import type { BrainGatewayAuthorizeInput } from "@remote-opencode/contracts";
 import { Context, type Effect, type Scope } from "effect";
 import brainPackage from "../../package.json" with { type: "json" };
 import type { TaskHoldsInterface } from "../holds/task-holds.ts";
+import type { ConfigReposInterface, ConfigRepoKind } from "../config-repos/config-repos.ts";
+import type { SecretsInterface } from "../config-repos/secrets.ts";
+import type { ConfigRecoveryInterface } from "../config-recovery/checkpoint.ts";
 
 /**
  * The pinned OpenCode release whose internal layer nodes the seams replace: the Brain's exact
@@ -16,7 +19,7 @@ export const OPENCODE_VERSION = brainPackage.dependencies["@opencode/server"];
  * release. The loader refuses a file whose `serverVersion` differs, so a plugin built for
  * another server never runs. Bump the leading number when `BrainHostInterface` changes.
  */
-export const BRAIN_HOST_VERSION = `2+opencode-${OPENCODE_VERSION}`;
+export const BRAIN_HOST_VERSION = `5+opencode-${OPENCODE_VERSION}`;
 
 /**
  * Brain plugins whose loss breaks the app, Control plane features included. Config `remove`s
@@ -27,6 +30,7 @@ export const BRAIN_HOST_VERSION = `2+opencode-${OPENCODE_VERSION}`;
 export const GUARDED_BRAIN_PLUGINS: ReadonlySet<string> = new Set([
   "brain.task",
   "brain.gateway",
+  "brain.config",
   "brain.lifecycle",
   "brain.oauth",
   "brain.secrets",
@@ -48,6 +52,19 @@ export interface BrainHostInterface {
   readonly activeSessions: Effect.Effect<ReadonlySet<string>>;
   /** Whether an exact directory may be used as a Sandbox project relay target. */
   readonly authorizeProject: (input: BrainGatewayAuthorizeInput) => Effect.Effect<boolean>;
+  readonly configRepos: ConfigReposInterface;
+  readonly configRecovery: ConfigRecoveryInterface;
+  readonly secrets: SecretsInterface;
+  readonly configSyncErrors: Effect.Effect<Readonly<Partial<Record<ConfigRepoKind, string>>>>;
+  readonly setConfigSyncError: (kind: ConfigRepoKind, message?: string) => Effect.Effect<void>;
+  readonly customizationStatus: Effect.Effect<{
+    readonly plugins: readonly {
+      readonly id: string;
+      readonly status: string;
+      readonly error?: string;
+    }[];
+    readonly error?: string;
+  }>;
   /**
    * The shared pause holds every consumer takes instead of calling the Tasks API itself. They
    * survive a plugin reload but not a server restart: each plugin rebuilds its own holds at

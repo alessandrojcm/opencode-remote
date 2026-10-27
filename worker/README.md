@@ -6,6 +6,22 @@ Effect `HttpRouter` with request-scoped `WorkerEnv` bindings; Pty upgrades use
 plain `fetch` and return the native WebSocket response without terminating or
 buffering its frames.
 
+The User-only `/api/brain/brain.config/{status,attach,sync,blueprints,customizations}`
+POST routes are explicitly admitted by the Brain RPC relay and always target `/srv/brain`.
+They reject query parameters and unexpected input keys; attachment additionally requires a
+credential-free GitHub HTTPS URL. They do not authorize arbitrary RPCs or agent tools.
+
+The named `brain.secrets` routes are similarly limited to `list`, `set`, `remove`,
+`tokenStatus` and `replaceToken`. Responses contain names or status, not Secret values.
+Authenticated named Config RPCs expose the unverified boot candidate and explicit User checkpoint
+confirmation. `POST /api/recovery/config` accepts only an empty body and no query, verifies Access
+and same-origin mutation protection, and runs one fixed recovery command on the operator-configured
+`BRAIN_SPRITE_NAME` using `BRAIN_SPRITE_TOKEN`. Before exec, the Sprites metadata API must resolve that
+name to the configured `BRAIN_ORIGIN`; both bindings are required and the API name is never derived
+from the URL. It does not call OpenCode or expose arbitrary exec. The Brain name must have the
+`brain-` prefix. Exec or restart failures are generic and may have an
+unknown outcome; never automatically retry. Provisioning must set `BRAIN_SPRITE_NAME` explicitly.
+
 ## Authentication and public boundaries
 
 - `/api/healthz`, `/api/oc/*`, `/api/brain/*` and `/auth/login` verify

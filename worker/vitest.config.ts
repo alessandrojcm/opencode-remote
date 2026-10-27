@@ -1,6 +1,7 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vite-plus";
 import { testAudience, testIssuer, testJwks } from "../tooling/test/jwt";
+import { boundedWarmPool } from "../tooling/test/pool-warm.ts";
 import { spritesMetadataAlias } from "./sprites-alias.ts";
 
 export default defineConfig({
@@ -17,6 +18,13 @@ export default defineConfig({
         },
       },
     }),
+    {
+      name: "bounded-worker-warm-modules",
+      configureVitest({ project }) {
+        if (project.config.poolRunner)
+          project.config.poolRunner = boundedWarmPool(project.config.poolRunner);
+      },
+    },
   ],
   test: { name: "worker", include: ["test/**/*.test.ts"] },
 });

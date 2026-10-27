@@ -32,6 +32,18 @@ export default defineConfig({
       dts: false,
       clean: false,
     },
+    {
+      entry: { "brain-plugins/config": "src/brain-plugins/plugins/config.ts" },
+      platform: "node",
+      dts: false,
+      clean: false,
+    },
+    {
+      entry: { "brain-plugins/secrets": "src/brain-plugins/plugins/secrets.ts" },
+      platform: "node",
+      dts: false,
+      clean: false,
+    },
   ],
   test: { name: "brain", include: ["test/**/*.test.ts"], testTimeout: 30000 },
 });

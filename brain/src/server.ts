@@ -1,13 +1,24 @@
 // effect-boundary: NodeHttpServer.make adapts a Node `http.Server` and has no constructor of its own
 import { createServer } from "node:http";
-import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
+import { NodeFileSystem, NodeHttpServer, NodeServices } from "@effect/platform-node";
+import path from "node:path";
 import { SdkPlugins } from "@opencode/core/plugin/sdk";
 import { Session } from "@opencode/core/session";
 import { SessionRestart } from "@opencode/core/session/execution/restart";
 import { createRoutes } from "@opencode/server/routes";
 import { Global } from "@opencode/util/global";
 import { Health } from "@remote-opencode/contracts";
-import { Context, Effect, FileSystem, Layer, Option, Redacted, Schedule, Schema } from "effect";
+import {
+  Context,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+} from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -27,6 +38,10 @@ import { ensureNodePluginRuntime } from "./plugins/runtime.ts";
 import { agentFileBackend, findAgentBundle } from "./files/agent.ts";
 import { authorizeProject } from "./gateway-authority.ts";
 import { Seams } from "./seams.ts";
+import { ConfigRepoLock, ConfigRepos, type ConfigRepoKind } from "./config-repos/config-repos.ts";
+import { FnoxAge } from "./config-repos/fnox-age.ts";
+import { Secrets } from "./config-repos/secrets.ts";
+import { ConfigRecovery } from "./config-recovery/checkpoint.ts";
 
 export { OPENCODE_VERSION } from "./brain-plugins/host.ts";
 
@@ -123,6 +138,89 @@ const bootBrainLocation = Effect.fn("Brain.bootBrainLocation")(function* (
 export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfig) {
   yield* ensureNodePluginRuntime.pipe(Effect.provide(NodeFileSystem.layer));
 
+  const configPaths = {
+    skills: path.join(Global.Path.home, ".agents"),
+    opencode: Global.Path.config,
+    state: path.join(config.brainDirectory, "config-state"),
+  };
+
+  const configContext = yield* Layer.build(
+    Layer.merge(
+      ConfigRepos.layer(configPaths),
+      Secrets.layer(Global.Path.config, Option.getOrUndefined(config.sandboxTokenFile)),
+    ).pipe(
+      Layer.provide(FnoxAge.layer("fnox")),
+      Layer.provideMerge(ConfigRepoLock.layer),
+      Layer.provide(NodeServices.layer),
+    ),
+  );
+
+  const configRepos = Context.get(configContext, ConfigRepos);
+  const secrets = Context.get(configContext, Secrets);
+  const configErrors = yield* Ref.make<Partial<Record<ConfigRepoKind, string>>>({});
+  const configSyncFailed = yield* Ref.make(false);
+
+  const setConfigSyncError = (kind: ConfigRepoKind, message?: string) =>
+    Ref.update(configErrors, (errors) => {
+      const next = { ...errors };
+
+      if (message === undefined) delete next[kind];
+      else next[kind] = message;
+
+      return next;
+    });
+
+  // Sync before OpenCode loads customizations. Each failure is retained for status; the other
+  // repository still gets its chance, and a broken remote cannot prevent the Brain starting.
+  for (const kind of ["skills", "opencode"] as const) {
+    yield* configRepos.startupSync(kind).pipe(
+      Effect.tap((status) =>
+        status.recoveryPinned
+          ? setConfigSyncError(
+              kind,
+              `${kind} is recovery-pinned; startup sync is paused. Use Sync to resume remote pulls.`,
+            )
+          : Effect.void,
+      ),
+      Effect.catch((error) =>
+        Ref.set(configSyncFailed, true).pipe(
+          Effect.andThen(setConfigSyncError(kind, error.reason)),
+          Effect.andThen(
+            Effect.logWarning("Config repo startup sync failed", { kind, reason: error.reason }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // New SSH masters must read the current token file. Existing connections after an RPC
+  // replacement still need a restart; applying the file never claims to rotate them.
+  if (Option.isSome(config.sandboxTokenFile)) {
+    yield* Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+
+      if (!(yield* fs.exists(path.join(Global.Path.config, "fnox.toml")))) return;
+      const status = yield* secrets.tokenStatus;
+
+      if (status.configured) yield* secrets.applyToken;
+    }).pipe(
+      Effect.provide(NodeFileSystem.layer),
+      Effect.catch(() =>
+        Effect.logWarning("Brain token could not be applied; previous token file retained"),
+      ),
+    );
+  }
+
+  const recoveryContext = yield* Layer.build(
+    ConfigRecovery.layer(configPaths, !(yield* Ref.get(configSyncFailed))).pipe(
+      Layer.provide(Layer.succeed(ConfigRepos, configRepos)),
+      Layer.provide(Layer.succeed(ConfigRepoLock, Context.get(configContext, ConfigRepoLock))),
+      Layer.provide(NodeFileSystem.layer),
+    ),
+  );
+
+  const recovery = Context.get(recoveryContext, ConfigRecovery);
+
   const bundle = yield* findAgentBundle().pipe(Effect.provide(NodeFileSystem.layer));
 
   // Built in the server's scope: file backends (fs agents) close only when the Brain stops.
@@ -139,6 +237,40 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   const seams = Context.get(built, Seams);
 
   let url = "";
+
+  const customizationStatus = Effect.gen(function* () {
+    const client = yield* HttpClient.HttpClient;
+
+    const response = yield* HttpClientRequest.get(new URL("api/plugin", url).href).pipe(
+      HttpClientRequest.basicAuth("opencode", Redacted.value(config.password)),
+      HttpClientRequest.setHeader("x-opencode-directory", config.brainDirectory),
+      client.execute,
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap(HttpClientResponse.schemaBodyJson(PluginList)),
+    );
+
+    return {
+      plugins: response.data.flatMap((plugin) => {
+        if (!plugin.id) return [];
+
+        if (plugin.state.status === "failed")
+          return [
+            {
+              id: plugin.id,
+              status: plugin.state.status,
+              error: "Plugin failed to load; inspect Brain logs",
+            },
+          ];
+
+        return [{ id: plugin.id, status: plugin.state.status }];
+      }),
+    };
+  }).pipe(
+    Effect.provide(FetchHttpClient.layer),
+    Effect.catch(() =>
+      Effect.succeed({ plugins: [], error: "Cannot retrieve customization load status" }),
+    ),
+  );
 
   const context = yield* Layer.build(
     createRoutes(
@@ -183,6 +315,25 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
                   Effect.provideService(Session.Service, sessions),
                   Effect.provideService(Seams, seams),
                 ),
+              configRecovery: recovery,
+              configRepos: {
+                ...configRepos,
+                attach: (kind, url) =>
+                  recovery.invalidate.pipe(Effect.andThen(configRepos.attach(kind, url))),
+                sync: (kind) => recovery.invalidate.pipe(Effect.andThen(configRepos.sync(kind))),
+                syncAll: recovery.invalidate.pipe(Effect.andThen(configRepos.syncAll)),
+              },
+              secrets: {
+                ...secrets,
+                set: (name, value) =>
+                  recovery.invalidate.pipe(Effect.andThen(secrets.set(name, value))),
+                remove: (name) => recovery.invalidate.pipe(Effect.andThen(secrets.remove(name))),
+                replaceToken: (value, expiresAt) =>
+                  recovery.invalidate.pipe(Effect.andThen(secrets.replaceToken(value, expiresAt))),
+              },
+              configSyncErrors: Ref.get(configErrors),
+              setConfigSyncError,
+              customizationStatus,
               holds: yield* TaskHolds,
             });
           }),
@@ -237,7 +388,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   return {
     url,
     seams,
-    plugins,
+    plugins: { ...plugins, reload: recovery.invalidate.pipe(Effect.andThen(plugins.reload)) },
     holds: Context.get(brainPlugins, TaskHolds),
   };
 });

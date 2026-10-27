@@ -1,0 +1,34 @@
+import { Rpc } from "@opencode/schema/rpc";
+import { Schema } from "effect";
+
+export const SecretName = Schema.String.check(Schema.isPattern(/^[A-Z_][A-Z0-9_]{0,127}$/));
+const Result = Schema.Struct({ ok: Schema.Boolean, error: Schema.optional(Schema.String) });
+
+export const BrainSecretsRpc = Rpc.define({
+  id: "brain.secrets",
+  methods: {
+    list: {
+      input: Schema.Struct({}),
+      output: Schema.Struct({
+        names: Schema.Array(SecretName),
+        error: Schema.optional(Schema.String),
+      }),
+    },
+    set: { input: Schema.Struct({ name: SecretName, value: Schema.String }), output: Result },
+    remove: { input: Schema.Struct({ name: SecretName }), output: Result },
+    tokenStatus: {
+      input: Schema.Struct({}),
+      output: Schema.Struct({
+        configured: Schema.Boolean,
+        expiresAt: Schema.optional(Schema.String),
+        handoff: Schema.Literals(["not-applied", "restart-required"]),
+        error: Schema.optional(Schema.String),
+      }),
+    },
+    replaceToken: {
+      input: Schema.Struct({ value: Schema.NonEmptyString, expiresAt: Schema.String }),
+      output: Result,
+    },
+  },
+  events: {},
+});

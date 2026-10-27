@@ -1,8 +1,11 @@
 import { Health, safePathCharacters } from "@remote-opencode/contracts";
-import { Context, Effect, Layer, Redacted } from "effect";
+import { Context, Effect, Layer, Redacted, Result, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AccessJwt, AccessKeys } from "./access-jwt.ts";
 import { BrainRelay, GatewayError } from "./brain-relay.ts";
+import { ConfigRecovery } from "./config-recovery.ts";
+import { SpriteExec } from "./sprites-exec.ts";
+import { Sprites } from "@remote-opencode/sprites";
 
 /** The bindings workerd passes to this invocation's `fetch`; provided per request. */
 export class WorkerEnv extends Context.Service<WorkerEnv, Env>()("@remote-opencode/WorkerEnv") {}
@@ -85,6 +88,64 @@ const relayRequest = Effect.fn("Worker.relay")(function* (
 const relayRoute = HttpRouter.route("*", "/api/oc/*", relayRequest);
 const brainRpcRoute = HttpRouter.route("*", "/api/brain/*", relayRequest);
 
+const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
+  Effect.gen(function* () {
+    const url = new URL(request.originalUrl, "http://worker.invalid");
+
+    if (url.pathname !== "/api/recovery/config" || url.search || request.method !== "POST")
+      return yield* new GatewayError({ status: 404 });
+    yield* verifyJwt(request);
+    const origin = request.headers.origin;
+
+    if (
+      (origin && origin !== url.origin) ||
+      (!origin && request.headers["x-requested-with"] !== "XMLHttpRequest")
+    )
+      return yield* new GatewayError({ status: 403 });
+    const web = yield* HttpServerRequest.toWeb(request);
+
+    if (web.body) {
+      yield* Stream.fromReadableStream({
+        evaluate: () => web.body!,
+        onError: () => new GatewayError({ status: 400 }),
+      }).pipe(
+        Stream.runForEach((chunk) =>
+          chunk.byteLength ? Effect.fail(new GatewayError({ status: 400 })) : Effect.void,
+        ),
+        Effect.timeout("10 seconds"),
+        Effect.mapError(() => new GatewayError({ status: 400 })),
+      );
+    }
+
+    const env = yield* WorkerEnv;
+
+    if (!env.BRAIN_SPRITE_NAME || !env.BRAIN_SPRITE_TOKEN || !env.BRAIN_ORIGIN)
+      return yield* new GatewayError({ status: 503 });
+
+    const credential = { prefix: "brain-", token: Redacted.make(env.BRAIN_SPRITE_TOKEN) } as const;
+
+    const recovery = yield* ConfigRecovery.pipe(
+      Effect.provide(
+        ConfigRecovery.layer(env.BRAIN_SPRITE_NAME, env.BRAIN_ORIGIN, credential).pipe(
+          Layer.provide(Layer.merge(SpriteExec.layer, Sprites.layer(credential))),
+        ),
+      ),
+    );
+
+    const result = yield* Effect.result(recovery.restore);
+
+    if (Result.isFailure(result))
+      return HttpServerResponse.text(
+        "Recovery failed; Brain Service may be stopped or its state unknown. Inspect locally before retrying.",
+        { status: 502, headers: noStore },
+      );
+
+    return HttpServerResponse.text('{"ok":true}', {
+      headers: { ...noStore, "Content-Type": "application/json" },
+    });
+  }).pipe(respondToFailures),
+);
+
 const loginRoute = HttpRouter.route("GET", "/auth/login", (request) =>
   Effect.gen(function* () {
     yield* verifyJwt(request);
@@ -140,7 +201,14 @@ const fallbackRoute = HttpRouter.route("*", "*", (request) =>
  * keeps `/api/healthz` from also answering `/API/healthz/`.
  */
 export const { handler } = HttpRouter.toWebHandler(
-  HttpRouter.addAll([healthRoute, relayRoute, brainRpcRoute, loginRoute, fallbackRoute]).pipe(
+  HttpRouter.addAll([
+    healthRoute,
+    relayRoute,
+    brainRpcRoute,
+    recoveryRoute,
+    loginRoute,
+    fallbackRoute,
+  ]).pipe(
     // Built with the handler, so Access public keys are reused across this isolate's requests.
     Layer.provideMerge(AccessKeys.layer),
   ),

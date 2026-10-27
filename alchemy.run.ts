@@ -27,6 +27,7 @@ export default Alchemy.Stack(
 
     const zoneId = yield* Config.String("CLOUDFLARE_ZONE_ID");
     const brainOrigin = yield* Config.String("BRAIN_ORIGIN");
+    const brainSpriteName = yield* Config.String("BRAIN_SPRITE_NAME").pipe(Config.withDefault(""));
     const brainSpriteToken = yield* Config.Redacted("BRAIN_SPRITE_TOKEN");
     const brainPassword = yield* Config.Redacted("BRAIN_PASSWORD");
 
@@ -37,6 +38,7 @@ export default Alchemy.Stack(
       github,
       zoneId,
       brainOrigin,
+      brainSpriteName,
       brainSpriteToken,
       brainPassword,
     });

@@ -55,6 +55,8 @@ export interface InfrastructureConfig {
   readonly github: GitHubAccess;
   readonly zoneId: string;
   readonly brainOrigin: string;
+  /** Exact Sprite API name; omission keeps out-of-band recovery disabled. */
+  readonly brainSpriteName?: string;
   readonly brainSpriteToken: Redacted.Redacted<string>;
   readonly brainPassword: Redacted.Redacted<string>;
 }
@@ -62,6 +64,10 @@ export interface InfrastructureConfig {
 export const infrastructure = (config: InfrastructureConfig) =>
   Effect.gen(function* () {
     const brainOrigin = normalizeBrainOrigin(config.brainOrigin);
+    const brainSpriteName = config.brainSpriteName ?? "";
+
+    if (brainSpriteName !== "" && !/^brain-[a-z0-9-]+$/.test(brainSpriteName))
+      throw new Error("BRAIN_SPRITE_NAME must be an exact brain- Sprite name, or omitted");
 
     // Organization is a singleton. Supplying the currently-observed name
     // preserves it while changing only the requested global session lifetime.
@@ -142,6 +148,7 @@ export const infrastructure = (config: InfrastructureConfig) =>
         ACCESS_TEAM_DOMAIN: Output.interpolate`https://${organization.authDomain}`,
         ACCESS_AUDIENCE: application.aud,
         BRAIN_ORIGIN: brainOrigin,
+        BRAIN_SPRITE_NAME: brainSpriteName,
         BRAIN_SPRITE_TOKEN: config.brainSpriteToken,
         BRAIN_PASSWORD: config.brainPassword,
       },

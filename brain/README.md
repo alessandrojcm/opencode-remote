@@ -4,6 +4,77 @@
 that Project's Sandbox Sprite ([ADR 0004](../docs/adr/0004-embedded-opencode-with-path-routed-seams.md)).
 The Brain holds Sessions and credentials; it never holds a Working copy.
 
+## Config repos and recovery
+
+The guarded `brain.config` plugin exposes User-facing status, attachment, manual sync,
+Blueprint names and sanitized plugin load status at the Brain RPC Location. It registers no
+agent tools. The server attempts one rebase sync at startup for each existing checkout at
+`~/.agents` and the OpenCode global config directory; absent repos are optional and failures
+are reported in status without stopping startup. There is no periodic sync. Pull uses Git
+autostash and never cleans untracked files; a rebase or autostash conflict requires manual
+resolution. Attachment accepts credential-free GitHub HTTPS URLs and refuses a nonempty
+destination, including an existing unmanaged OpenCode config directory. Git uses the Sprite's
+configured Connector; no PAT is copied by this service.
+
+At boot, after startup sync and before OpenCode starts, `brain.config/recoveryStatus` exposes an
+unverified candidate containing a random boot ID and the clean revision (or null for an absent
+repo) of each Config repo. The User must validate the running Brain after that fresh restart and
+explicitly confirm the exact boot ID and revisions with `acknowledged: true`. Confirmation rechecks
+Git state and publishes `config-state/verified-checkpoint-v1.json` atomically; it never imports a
+legacy `known-good.json`. A later boot retains the old verified checkpoint until the User replaces it.
+Plugin health is not proof of the loaded generation: a failed reload can retain an older plugin.
+Observed customization edits, repo or Secret mutations, plugin reactivation and Service SIGHUP
+invalidate the current candidate, not a previously verified checkpoint. Watch failure invalidates
+the candidate. Filesystem notifications and Git checks are conservative operational checks, not
+race-free containment against trusted same-uid code; external symlink targets are not watched.
+
+The dedicated authenticated `POST /api/recovery/config` Worker endpoint runs only the fixed
+`brain/bin/brain-recover.mjs` command through Sprites exec, independently of OpenCode. The release
+must install that file and `brain/bin/recovery-git.mjs` at `/home/sprite/remote-opencode/brain/bin`;
+it requires Node and Git on PATH, the default Sprite home/config paths and `/srv/brain` state. It
+rejects missing or invalid verified checkpoints and refuses a formerly absent repo that is now
+nonempty. It preflights both repos before `sprite-env services stop brain`, waits for the wrapper's
+cleanup, writes recovery pins, rechecks Git state, restores the verified commits on new attached
+`recovery-active-*` branches, and calls `sprite-env services restart brain`. The active branch tracks
+the previous branch's upstream when one existed; the old branch is never moved or pushed.
+`config-state/recovery-pins/{skills,opencode}.json` contains `{ "version": 1, "revision": <sha-or-null> }`;
+the presence of a pin (including malformed content) pauses startup sync for that repo through future
+restarts. Status reports `recoveryPinned` and an actionable warning. A successful explicit User Sync
+or attach clears that repo's pin under the Config repo lock; Sync may deliberately reintroduce remote
+changes. A failed Sync leaves the pin. After any stop attempt, even an ambiguous failure, recovery
+attempts a best-effort restart without retrying Git mutations. A pin or restore failure is still
+reported as failure even if restart succeeds; if both restoration and restart fail, the original
+failure is retained. Pins may be incomplete if writing them failed before any checkout, so startup
+sync can still run for an unpinned repo. Service state can be stopped, running, or unknown after any
+failure or lost exec connection; inspect locally before retrying. A stale
+`config-state/recovery.lock` from a killed command requires operator review.
+
+The Git primitive retains the original HEAD in a `recovery-rescue-*`
+branch and staged, unstaged and untracked edits in `refs/brain-recovery/<id>` (also in Git's stash).
+To recover those edits, check out the rescue branch and use `git stash apply --index <ref>`; do not
+delete the ref until the edits are recovered. A failure partway through can leave one repo restored;
+rescue branches and refs remain available; a best-effort restart is attempted on a Git failure. No
+agent Config repo shell-routing guarantee follows
+from these RPCs. Blueprint names are discovery only, not a
+Blueprint format, version or Secret-injection contract.
+
+The `FnoxAge` encryption primitive is tested with a temporary SSH age identity. It uses fnox's
+`--from-file /dev/stdin` path to preserve trailing newlines without putting a value in argv or a
+plaintext file. The `brain.secrets` RPC manages age-backed values in the tracked `fnox.toml`;
+it requires distinct Brain and User recipients and a clean Config repo, and commits only that
+file before pushing exactly that commit to the configured upstream branch, including from a
+recovery branch. A failed push leaves the encrypted commit locally. Re-cloned ciphertext can be
+decrypted with either configured recipient's identity; private keys are not committed. Configure
+the identity path for the current host: fnox's explicit provider `key_file` takes precedence over
+`FNOX_AGE_KEY_FILE`, so an old Brain-only path must be changed locally when using the User's key.
+
+Set `BRAIN_SANDBOX_TOKEN_FILE` to the existing private file read by the Sandbox SSH ProxyCommand.
+Startup applies the encrypted token after Config repo sync and before Sandbox transports start.
+Replacement atomically updates that file with mode `0600`; decryption failure retains the previous
+file. Status reports `handoff: restart-required` when the current ciphertext was applied to the
+file, or `not-applied` otherwise. Existing SSH masters are not live-rotated: restart the Brain to
+adopt a replacement. Expiry is operator-supplied metadata; creation accounting remains deferred.
+
 ## Running
 
 ```sh
@@ -12,17 +83,18 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
   mise exec -- node brain/dist/index.mjs
 ```
 
-| Variable                                 | Meaning                                                                                   |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                 |
-| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.            |
-| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                 |
-| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                    |
-| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                 |
-| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`). |
-| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.            |
-| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                  |
-| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.            |
+| Variable                                 | Meaning                                                                                                     |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                   |
+| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                              |
+| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                   |
+| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                      |
+| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                   |
+| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                   |
+| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                              |
+| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                                    |
+| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller. |
+| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                              |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).

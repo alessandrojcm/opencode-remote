@@ -349,7 +349,7 @@ test("Files and Changes are Project-scoped and cannot read outside the Working c
   expect(forwarded).toHaveLength(4);
 });
 
-test("only the deliberate Brain Task RPC is exposed, fixed to /srv/brain", async () => {
+test("the Brain Task RPC is fixed to /srv/brain and other methods are denied", async () => {
   const calls: Request[] = [];
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -388,6 +388,104 @@ test("only the deliberate Brain Task RPC is exposed, fixed to /srv/brain", async
   }
 
   expect(calls).toHaveLength(1);
+});
+
+test("only named Config RPCs pass strict User request validation", async () => {
+  const calls: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    calls.push(call);
+    const method = new URL(call.url).pathname.split("/").at(-1);
+    let output = {};
+
+    switch (method) {
+      case "status":
+        output = { repos: [], errors: [] };
+        break;
+      case "blueprints":
+        output = { names: [] };
+        break;
+      case "customizations":
+        output = { plugins: [] };
+        break;
+      default:
+        output = { ok: true };
+    }
+
+    return Response.json({ output });
+  };
+
+  const post = (method: string, input: Schema.Json) =>
+    request(`/api/brain/brain.config/${method}`, fetch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+      body: JSON.stringify({ input }),
+    });
+
+  for (const [method, input] of [
+    ["status", {}],
+    ["blueprints", {}],
+    ["customizations", {}],
+    ["sync", { kind: "skills" }],
+    ["attach", { kind: "opencode", url: "https://github.com/org/repo.git" }],
+  ] as const)
+    expect((await post(method, input)).status, method).toBe(200);
+  expect(calls).toHaveLength(5);
+
+  for (const call of calls)
+    expect(new URL(call.url).searchParams.get("location[directory]")).toBe("/srv/brain");
+
+  for (const [method, input] of [
+    ["attach", { kind: "skills", url: "https://token@github.com/org/repo" }],
+    ["attach", { kind: "other", url: "https://github.com/org/repo" }],
+    ["sync", { kind: "skills", extra: true }],
+    ["status", { directory: "/tmp" }],
+  ] as const)
+    expect((await post(method, input)).status, method).toBe(400);
+  expect((await post("recordKnownGood", {})).status).toBe(404);
+  expect(calls).toHaveLength(5);
+});
+
+test("Secret RPC routes reject extra input and never echo values", async () => {
+  const forwarded: string[] = [];
+  const value = "local-secret-value";
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    forwarded.push(new URL(call.url).pathname);
+    const method = new URL(call.url).pathname.split("/").at(-1);
+
+    if (method === "list") return Response.json({ output: { names: ["API_KEY"] } });
+
+    if (method === "tokenStatus")
+      return Response.json({ output: { configured: false, handoff: "not-applied" } });
+
+    return Response.json({ output: { ok: true } });
+  };
+
+  const post = (method: string, input: Schema.Json) =>
+    request(`/api/brain/brain.secrets/${method}`, fetch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+      body: JSON.stringify({ input }),
+    });
+
+  for (const [method, input] of [
+    ["list", {}],
+    ["set", { name: "API_KEY", value }],
+    ["remove", { name: "API_KEY" }],
+    ["tokenStatus", {}],
+    ["replaceToken", { value, expiresAt: "2030-01-01T00:00:00.000Z" }],
+  ] as const) {
+    const response = await post(method, input);
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toContain(value);
+  }
+
+  expect((await post("set", { name: "API_KEY", value, extra: true })).status).toBe(400);
+  expect((await post("get", { name: "API_KEY" })).status).toBe(404);
+  expect(forwarded).toHaveLength(5);
 });
 
 test("cross-origin mutations and WebSocket handshakes are refused before contacting the Brain", async () => {

@@ -115,3 +115,9 @@ adapters as dependencies, but the selected runtime and embedded smoke are Node.
 Production Access/deployment (33), Sprites/RPC foundations (30), production
 OpenCode routing/boot (31), PWA services/stores/UI (34), service-worker/push behaviour and
 integrated gateway/frontend HMR remain later work.
+
+## Worker warm-module replies
+
+The Worker Vitest pool wraps the Cloudflare pool's optional `fetchWarmModules` replies with a conservative size budget. Workerd limits WebSocket messages to 32 MiB; filesystem-cache entries are inlined by the Cloudflare pool, and aliases count separately. Entries over the budget are fetched normally on demand. This does not disable or clear the filesystem cache. Reassess this adapter when upgrading Vitest or the Cloudflare pool, whose RPC and cache representation it follows.
+
+The adapter regression simulates a subsequent ordinary fetch at the pool seam; it does not itself observe workerd issuing that fetch. The Worker-plus-tooling run exercises workerd with the adapter and warmed graph, but does not trace which prefetch entries were omitted or fetched lazily.

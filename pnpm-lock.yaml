@@ -253,6 +253,9 @@ importers:
       glob:
         specifier: 13.0.5
         version: 13.0.5
+      smol-toml:
+        specifier: 1.9.0
+        version: 1.9.0
       typescript:
         specifier: 6.0.3
         version: 6.0.3
@@ -4370,6 +4373,10 @@ packages:
   smart-buffer@4.2.0:
     resolution: {integrity: sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==}
     engines: {node: '>= 6.0.0', npm: '>= 3.0.0'}
+
+  smol-toml@1.9.0:
+    resolution: {integrity: sha512-hpd+HLON7HdZXqYchMM/+LaTTbdK0AU3NngIJ4KVyWbY9bfQqdL9cD+4yf6dUoU2Ap4VsU0JkQi6FxAI1B2mXQ==}
+    engines: {node: '>= 18'}
 
   socket.io-client@4.8.4:
     resolution: {integrity: sha512-7wjKAvVXYOJsbmUgkWbnhPD4bFpkqrUR0++XOjpGFmqDqsqV1CI93VTraeExLxpjxEqrWgFoSRZu1ihjLWfkAA==}
@@ -8872,6 +8879,8 @@ snapshots:
       totalist: 3.0.1
 
   smart-buffer@4.2.0: {}
+
+  smol-toml@1.9.0: {}
 
   socket.io-client@4.8.4(supports-color@10.2.2):
     dependencies:

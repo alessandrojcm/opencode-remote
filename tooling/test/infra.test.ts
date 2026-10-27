@@ -77,6 +77,7 @@ const fixture: InfrastructureConfig = {
   },
   zoneId: "existing-zone-id",
   brainOrigin: "https://brain-123.sprites.app",
+  brainSpriteName: "brain-test",
   brainSpriteToken: Redacted.make("test-sprite-token"),
   brainPassword: Redacted.make("test-brain-password"),
 };
@@ -112,6 +113,7 @@ test("plans the production gateway declarations without applying them", async ()
     env: {
       GATEWAY_MODE: "production",
       BRAIN_ORIGIN: fixture.brainOrigin,
+      BRAIN_SPRITE_NAME: fixture.brainSpriteName,
     },
   });
   const gatewayEnv = gateway.props.env;
@@ -120,6 +122,7 @@ test("plans the production gateway declarations without applying them", async ()
     "ACCESS_TEAM_DOMAIN",
     "BRAIN_ORIGIN",
     "BRAIN_PASSWORD",
+    "BRAIN_SPRITE_NAME",
     "BRAIN_SPRITE_TOKEN",
     "GATEWAY_MODE",
   ]);
@@ -315,6 +318,23 @@ test("the Brain origin must be a bare private Sprite origin", async () => {
       ),
       brainOrigin,
     ).rejects.toThrow(/BRAIN_ORIGIN/);
+});
+
+test("recovery binds only an exact Brain Sprite name and can remain disabled", async () => {
+  for (const brainSpriteName of ["sbx-test", "brain-../other", "brain-test?cmd=x", "brain-test "])
+    await expect(
+      Effect.runPromise(
+        toEffect(scratch.plan(infrastructure({ ...fixture, brainSpriteName })), options),
+      ),
+      brainSpriteName,
+    ).rejects.toThrow(/BRAIN_SPRITE_NAME/);
+
+  const plan = await Effect.runPromise(
+    toEffect(scratch.plan(infrastructure({ ...fixture, brainSpriteName: "" })), options),
+  );
+
+  const resources = Object.values(plan.resources).filter(isPlannedResource);
+  expect(resourceOfType(resources, "Cloudflare.Worker").props.env.BRAIN_SPRITE_NAME).toBe("");
 });
 
 type PlannedResource = Plan.Create | Plan.Update | Plan.Replace;

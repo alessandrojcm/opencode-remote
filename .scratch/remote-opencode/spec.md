@@ -119,8 +119,8 @@ Sources: [11](issues/11-sandbox-scope-and-lifecycle.md), [ADR 0004](../../docs/a
 
 - The User may attach a skills Config repo at `~/.agents` and an OpenCode Config repo at `~/.config/opencode`. Both are optional live checkouts; the agent may edit them but never attach or swap them.
 - Changes load live and the agent commits/pushes them directly to `main`. Commands in these folders run on the Brain. This is trusted Brain-side execution, not Sandbox isolation.
-- Pull at Brain startup and on “Sync config”, rebasing unpushed commits. Never discard local changes; stop and report conflicts. Do not poll on a timer.
-- “Roll back config” bypasses OpenCode through Sprites exec: save uncommitted edits to a branch, restore the last revisions where all plugins loaded cleanly, and restart. It must work when OpenCode itself is broken.
+- Pull at Brain startup and on “Sync config”, rebasing unpushed commits. After rollback, keep restored Config repos locally pinned across restarts until an explicit successful User Sync or attach clears the pin; startup must not immediately pull the broken remote revision back. Never discard local changes; stop and report conflicts. Do not poll on a timer.
+- “Roll back config” bypasses OpenCode through Sprites exec: save uncommitted edits to a branch, restore verified config revisions, and restart. It must work when OpenCode itself is broken. The User explicitly verifies the exact clean revisions after a fresh Brain restart before they become rollback targets (User decision, 2026-10-27). A healthy plugin list after hot reload is not automatic verification: OpenCode can retain an older generation after a failed reload. Without verified revisions, rollback must refuse rather than guess.
 - Read Blueprints from `blueprints/` in the Brain's OpenCode Config repo. Keep Project setups in Project records on the Brain, not in Git. Report Blueprint usage/version and out-of-date Sandboxes over RPC.
 - Product Brain plugins are outside Config repos and change only through a product release. The product repository is an ordinary Project.
 

@@ -2,6 +2,8 @@ import { Context, Effect, Layer, Redacted, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 import {
   BrainGatewayRpc,
+  BrainConfigRpc,
+  BrainSecretsRpc,
   BrainTaskRpc,
   isCanonicalDirectory,
   privateSpriteOrigin,
@@ -257,22 +259,172 @@ export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>
           request: Request,
           url: URL,
         ) {
+          if (request.method !== "POST" || url.search) return yield* reject(404);
+
           if (
-            request.method !== "POST" ||
-            url.pathname !== "/api/brain/brain.task/holds" ||
-            url.search
+            ![
+              "/api/brain/brain.task/holds",
+              "/api/brain/brain.config/status",
+              "/api/brain/brain.config/recoveryStatus",
+              "/api/brain/brain.config/confirmRecovery",
+              "/api/brain/brain.config/attach",
+              "/api/brain/brain.config/sync",
+              "/api/brain/brain.config/blueprints",
+              "/api/brain/brain.config/customizations",
+              "/api/brain/brain.secrets/list",
+              "/api/brain/brain.secrets/set",
+              "/api/brain/brain.secrets/remove",
+              "/api/brain/brain.secrets/tokenStatus",
+              "/api/brain/brain.secrets/replaceToken",
+            ].includes(url.pathname)
           )
             return yield* reject(404);
 
-          const envelope = yield* Schema.decodeUnknownEffect(
-            Schema.Struct({ input: BrainTaskRpc.methods.holds.input }),
-            { onExcessProperty: "error" },
-          )(yield* readBody(request)).pipe(Effect.mapError(() => reject(400)));
+          const body = yield* readBody(request);
 
-          const output = yield* brain
-            .client(BrainTaskRpc)
-            .holds(envelope.input)
-            .pipe(Effect.mapError(() => reject(502)));
+          const input = yield* Schema.decodeUnknownEffect(
+            Schema.Record(Schema.String, Schema.Json),
+          )(body.input).pipe(Effect.mapError(() => reject(400)));
+
+          const allowed = url.pathname.endsWith("/confirmRecovery")
+            ? ["bootId", "revisions", "acknowledged"]
+            : url.pathname.endsWith("/replaceToken")
+              ? ["value", "expiresAt"]
+              : url.pathname.endsWith("/set")
+                ? ["name", "value"]
+                : url.pathname.endsWith("/remove")
+                  ? ["name"]
+                  : url.pathname.endsWith("/attach")
+                    ? ["kind", "url"]
+                    : url.pathname.endsWith("/sync")
+                      ? ["kind"]
+                      : [];
+
+          if (
+            Object.keys(body).some((key) => key !== "input") ||
+            Object.keys(input).some((key) => !allowed.includes(key))
+          )
+            return yield* reject(400);
+
+          const decode = <A, I>(schema: Schema.Codec<A, I>) =>
+            Schema.decodeUnknownEffect(Schema.Struct({ input: schema }), {
+              onExcessProperty: "error",
+            })(body).pipe(Effect.mapError(() => reject(400)));
+
+          const configs = brain.client(BrainConfigRpc);
+          const secrets = brain.client(BrainSecretsRpc);
+          let output;
+
+          switch (url.pathname) {
+            case "/api/brain/brain.config/recoveryStatus": {
+              const envelope = yield* decode(BrainConfigRpc.methods.recoveryStatus.input);
+              output = yield* configs
+                .recoveryStatus(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.config/confirmRecovery": {
+              const envelope = yield* decode(BrainConfigRpc.methods.confirmRecovery.input);
+              output = yield* configs
+                .confirmRecovery(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.task/holds": {
+              const envelope = yield* decode(BrainTaskRpc.methods.holds.input);
+              output = yield* brain
+                .client(BrainTaskRpc)
+                .holds(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.config/status": {
+              const envelope = yield* decode(BrainConfigRpc.methods.status.input);
+              output = yield* configs
+                .status(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.config/attach": {
+              const envelope = yield* decode(BrainConfigRpc.methods.attach.input);
+
+              if (
+                !/^https:\/\/github\.com\/[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(
+                  envelope.input.url,
+                )
+              )
+                return yield* reject(400);
+              output = yield* configs
+                .attach(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.config/sync": {
+              const envelope = yield* decode(BrainConfigRpc.methods.sync.input);
+              output = yield* configs.sync(envelope.input).pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.config/blueprints": {
+              const envelope = yield* decode(BrainConfigRpc.methods.blueprints.input);
+              output = yield* configs
+                .blueprints(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.config/customizations": {
+              const envelope = yield* decode(BrainConfigRpc.methods.customizations.input);
+              output = yield* configs
+                .customizations(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.secrets/list": {
+              const envelope = yield* decode(BrainSecretsRpc.methods.list.input);
+              output = yield* secrets.list(envelope.input).pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.secrets/set": {
+              const envelope = yield* decode(BrainSecretsRpc.methods.set.input);
+              output = yield* secrets.set(envelope.input).pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.secrets/remove": {
+              const envelope = yield* decode(BrainSecretsRpc.methods.remove.input);
+              output = yield* secrets
+                .remove(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.secrets/tokenStatus": {
+              const envelope = yield* decode(BrainSecretsRpc.methods.tokenStatus.input);
+              output = yield* secrets
+                .tokenStatus(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            case "/api/brain/brain.secrets/replaceToken": {
+              const envelope = yield* decode(BrainSecretsRpc.methods.replaceToken.input);
+              output = yield* secrets
+                .replaceToken(envelope.input)
+                .pipe(Effect.mapError(() => reject(502)));
+              break;
+            }
+
+            default:
+              return yield* reject(404);
+          }
 
           return json({ output });
         });

@@ -63,6 +63,8 @@ export interface BrainConfig {
   readonly pluginGuard: "on" | "off";
   /** The Sprite runtime's API socket for Task holds; none off a Sprite. */
   readonly spriteApi: Option.Option<string>;
+  /** Existing private file read by the configured Sandbox SSH ProxyCommand. */
+  readonly sandboxTokenFile: Option.Option<string>;
 }
 
 /** Reads and validates the routes file; no file means no routes. */
@@ -165,5 +167,6 @@ export const brainConfig: Effect.Effect<
     pluginDirectory,
     pluginGuard,
     spriteApi: yield* spriteApi,
+    sandboxTokenFile: yield* Config.option(Config.schema(AbsolutePath, "BRAIN_SANDBOX_TOKEN_FILE")),
   };
 });
