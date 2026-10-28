@@ -1,7 +1,7 @@
 # Add Session files, changes, revert and Sandbox terminal
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 34
 Slice: B
 Spec: [§3, §10 B](../spec.md#3-user-experience)
@@ -33,3 +33,9 @@ Phone-usable inspection and editing-support views backed by OpenCode's routed AP
 - Local verification passed: 43 Chromium PWA tests, two built-shell tests, PWA build/typecheck, and the Session-scoped undo gateway regression. Revert distinguishes staged history from demonstrated file restoration and requires boundary-specific confirmation before sending commits the rewind. Browser-owned retained terminals can be resumed or closed after reopening.
 - The pinned Effect client's staged-revert request serializes an omitted `files` as `null`. The gateway rejects it, so the PWA sends the same endpoint with only `messageID`; OpenCode defaults to restoring files.
 - Pre-existing boundary finding: the gateway already admitted `fs.list` before this ticket. The pinned `@opencode/core` implementation follows a directory symlink without the realpath containment check used by `fs.read`. A direct browser request naming such a symlink may list outside the selected Working copy in its Sandbox. This is not evidence of cross-Project access between distinct Sandboxes. Report it separately; hiding symlinks in the UI is not authorization.
+
+## Answer
+
+Resolved on 2026-10-28 at the User's explicit request. Implemented routed Files/Changes views, file mentions, staged per-step revert with confirmation, and lazy Ghostty terminals with retained-terminal recovery. Browser/integration coverage and local build/typecheck passed; final shared-workspace verification passed 403 tests with three existing skips, plus builds, typechecks, Effect lint, formatting and lint.
+
+Closure does not assert the unchecked live acceptance above: deployed shell/file/revert coherence, phone keyboard/resize through the WebSocket gateway, and the full browser capability boundary remain unverified. Target-phone integration remains with ticket 49. The pre-existing `fs.list` symlink-containment finding above is unchanged and is not isolation proof. No production deployment was performed for this ticket.
