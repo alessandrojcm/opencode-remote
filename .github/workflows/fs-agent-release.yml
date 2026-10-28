@@ -98,5 +98,8 @@ jobs:
           path: fs-agent/dist/
       - name: Publish the verified package through Alchemy (npm OIDC)
         run: pnpm exec alchemy deploy infra/fs-agent-release.run.ts --stage production --yes --no-input
+      - name: Report credential-safe npm OIDC failure diagnostics
+        if: failure()
+        run: node tooling/npm-publish-diagnostics.ts
       - name: Require the exact workspace artifact to be published before any Brain release
         run: pnpm run fs-agent:check-published

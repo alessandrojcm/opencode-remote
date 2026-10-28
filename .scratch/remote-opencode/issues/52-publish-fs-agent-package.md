@@ -176,3 +176,19 @@ without changing the agent runtime or protocol. Its initial local verification
 hit an unrelated PWA service-worker control timeout after reload; unchanged PWA
 tests and full product verification then passed (436 tests, three existing
 skips). No timeout or test behavior was modified to obtain green.
+
+### 2026-10-28 — First OIDC attempt reached publication but failed authentication
+
+PR 9's documentation Changeset passed both Linux checks and was merged. The
+version workflow (40779650890) generated release PR 10, correctly updating only
+the public agent to `0.1.1`, the Brain's exact pin, its lockfile and changelog.
+Its version script passed all 438 applicable Linux tests; local verification of
+the generated release passed 436 tests with three existing skips.
+
+After repeated CLI approval completion `E404`s, the User saved the trusted
+publisher through npm's package settings. PR 10 was merged at `37b994a`. The
+actual publish run 40783209035 passed full verification but npm returned
+`ENEEDAUTH`; no `0.1.1` publication is claimed. npm suppresses the distinguishing
+OIDC exchange failure by default. A failure-only, credential-safe diagnostic
+step is being added to separate missing request credentials from registry
+rejection without printing tokens, request URLs or raw npm debug logs.

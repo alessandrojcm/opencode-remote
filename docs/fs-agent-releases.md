@@ -94,6 +94,19 @@ Alchemy state and tarballs stay under ignored `.alchemy/`. A fresh CI state is
 safe because the Action checks the registry before publishing. Neither a plan nor
 local tests prove npm trust or a successful GitHub run.
 
+If the CLI browser approval repeatedly ends with `E404` at its completion URL,
+configure the publisher directly in npm's package settings instead of generating
+more approval links. Use GitHub owner `alessandrojcm`, repository
+`opencode-durable-objects`, workflow filename `fs-agent-release.yml`, no
+environment, and allow direct `npm publish`.
+
+An `ENEEDAUTH` from CI is not enough to identify a bad publisher configuration:
+npm also uses it when OIDC acquisition or token exchange fails. The publish job's
+failure-only diagnostics report environment-variable presence, npm version,
+exchange HTTP statuses and fixed outcome flags. They deliberately exclude token
+values, URLs, registry error text and raw npm debug logs. Verify trust with an
+actual publish, not `npm whoami`, which does not check OIDC permissions.
+
 ## Sources
 
 - [Changesets configuration](https://changesets.dev/guide/config)
