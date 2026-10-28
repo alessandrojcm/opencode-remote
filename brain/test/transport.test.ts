@@ -204,17 +204,39 @@ describe("SandboxTransports: ssh specifics", () => {
   test("a failed copy of a directory the Sandbox still has fails with its stderr", async () => {
     const directory = path.join(root, "unreadable", ".opencode");
     const secret = path.join(directory, "secret.ts");
+    const rsync = path.join(fake.bin, "rsync");
+    const previousPath = process.env.PATH;
 
     write(secret, "secret\n");
-    chmodSync(secret, 0o000);
+    // The fake ssh shares a disk with the Brain, so a real rsync can skip an identical
+    // unreadable file. Put a failing rsync ahead of PATH to exercise the actual copy process;
+    // fake ssh still answers the transport's subsequent remote `test -d` check.
+    writeFileSync(
+      rsync,
+      "#!/bin/sh\nprintf '%s\\n' 'rsync: controlled pull failure' >&2\nexit 23\n",
+    );
+    chmodSync(rsync, 0o755);
+    process.env.PATH = fake.env.PATH;
 
-    const exit = await runtime.runPromiseExit(transport("sbx-a").pull(directory));
+    try {
+      const before = fake.calls().length;
+      const exit = await runtime.runPromiseExit(transport("sbx-a").pull(directory));
 
-    chmodSync(secret, 0o644);
-
-    expect(Exit.isFailure(exit)).toBe(true);
-    expect(String(exit)).toMatch(/SandboxSyncError/);
-    expect(existsSync(secret)).toBe(true);
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(String(exit)).toMatch(/SandboxSyncError/);
+      expect(String(exit)).toContain("rsync: controlled pull failure");
+      expect(
+        fake
+          .calls()
+          .slice(before)
+          .some((call) => call.host === "sbx-a" && call.line === `test -d '${directory}'`),
+      ).toBe(true);
+      expect(existsSync(secret)).toBe(true);
+    } finally {
+      if (previousPath === undefined) delete process.env.PATH;
+      else process.env.PATH = previousPath;
+      rmSync(rsync, { force: true });
+    }
   });
 });
 

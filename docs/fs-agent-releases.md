@@ -65,6 +65,16 @@ Run the interactive publish from a real terminal. npm's web 2FA approval opens a
 `npmjs.com/auth/cli/...` link and needs that terminal's standard input, output and
 error streams. CI uses OIDC and remains non-interactive.
 
+Over SSH, copy the freshly printed approval link into a browser on your own device;
+opening it on the remote host is not sufficient. npm trust configuration requires
+a separate approval after publication. Links expire, so generate them only when
+the owner is ready to approve.
+
+npm can accept a publication before public registry metadata appears. The publish
+Action waits up to five minutes for an exact integrity match, retrying only 404
+responses with cache bypass. Auth/network/registry errors and mismatched bytes
+still fail immediately. The standalone deployment gate remains fail-fast.
+
 Alternatively configure the same identity in the package's npm settings. Select
 direct `npm publish` permission (not stage-only); do not configure an environment
 name unless the workflow also uses it. npm requires a new trusted publisher's

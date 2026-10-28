@@ -50,6 +50,26 @@ dependency/peer version, verified against installed metadata.
 
 ## Results and integration details
 
+### Verification tool installation
+
+Product verification needs the pinned structural-search CLI and fnox, not only
+Node/pnpm. CI verify/version jobs install all four through mise. The publication
+PTY regression also uses the system `python3` and `script` utilities available on
+the development host and Ubuntu runner image; these are test dependencies, not agent runtime
+dependencies.
+
+Keep fnox on the explicit `github:jdx/fnox` backend and select only its CLI
+archives, as configured in `mise.toml`. The unqualified Packslip backend under
+mise 2026.10.21 selected `skills/fnox/SKILL.md` from fnox 1.43.0 in run
+40721240593 instead of a runnable binary. The repository pins the locally
+verified fnox 1.40.0 and checks `fnox --version` before CI verification; upgrading
+must verify the actual binary on both platforms, not just a successful install.
+The [mise GitHub backend documentation](https://mise.jdx.dev/dev-tools/backends/github.html)
+defines the alias and archive matching options. No download/provenance checks
+are disabled.
+
+### Historical scaffold checks
+
 - `pnpm install --frozen-lockfile && pnpm run verify` passed in a separate clean
   directory without copied node_modules, generated types, build output, local
   secrets or task cache. Nineteen tests execute, none skipped; placeholder-copy

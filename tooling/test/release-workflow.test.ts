@@ -17,3 +17,10 @@ test.each([
 
   expect(installed).toEqual(expect.arrayContaining(["node", "pnpm", "ast-grep", "fnox"]));
 });
+
+test("fnox selects a pinned CLI archive rather than a Packslip skill artifact", () => {
+  const config = readFileSync("mise.toml", "utf8");
+
+  expect(config).toContain('fnox = "github:jdx/fnox"');
+  expect(config).toMatch(/fnox = \{ version = "1\.40\.0", matching_regex = '\^fnox-/);
+});

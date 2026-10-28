@@ -107,3 +107,23 @@ Fresh product verification passes 432 tests with the same three existing skips,
 plus build/typecheck/lint/format checks. The GitButler CLI required its vendored
 guide to be refreshed from 0.22.3 to 0.23.0; that documentation update is kept in
 a separate commit from the product changes.
+
+Initial publication of `0.1.0` succeeded after the User's browser approval. npm
+accepted the tarball with shasum `e019b9e4fda2eebb5b26f885ae299236910ebfd4` and
+reported asynchronous processing before public availability; the registry guard
+remains authoritative until those exact bytes are visible.
+
+PR 8 carries the package/release work above the existing product stack. Its first
+Linux run (40721240593) exposed two further prerequisites: mise's Packslip fnox
+backend installed a skill artifact rather than the CLI, and an existing rsync
+failure test depended on BSD rsync reading a mode-000 same-disk file. The User
+explicitly authorized correcting that test fixture. The fnox selection is now
+pinned to the verified 1.40.0 CLI archive through the GitHub backend, with
+verification/provenance checks retained; the transport test uses a controlled
+copy-process failure without changing production behavior or skipping coverage.
+
+The public registry now serves `0.1.0`, and its tarball integrity matches the
+workspace artifact exactly. A bounded, cache-bypassing visibility wait handles
+npm's asynchronous processing without retrying authentication errors or ignoring
+integrity failures. Trusted-publisher configuration uses a separate owner MFA
+approval; that step and the Linux CI rerun remain pending at this point.

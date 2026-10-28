@@ -2,6 +2,7 @@ import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Schema } from "effect";
 
@@ -29,6 +30,13 @@ export interface FsAgentArtifact {
   readonly integrity: string;
   readonly tarball: string;
 }
+
+export interface PublicationWaitOptions {
+  readonly attempts?: number;
+  readonly intervalMs?: number;
+}
+
+const publicationWaitDefaults = { attempts: 60, intervalMs: 5_000 } as const;
 
 function integrity(bytes: Uint8Array): string {
   return `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
@@ -80,7 +88,7 @@ export async function checkPublished(
 ): Promise<boolean> {
   const response = await fetch(
     `${registry}/${encodeURIComponent(artifact.name)}/${encodeURIComponent(artifact.version)}`,
-    { signal: AbortSignal.timeout(30_000) },
+    { cache: "no-store", signal: AbortSignal.timeout(30_000) },
   );
 
   if (response.status === 404) return false;
@@ -101,6 +109,34 @@ export async function checkPublished(
   return true;
 }
 
+/** npm may process a successful publication before its version endpoint is visible. */
+export async function waitForPublication(
+  artifact: FsAgentArtifact,
+  registry = NPM_REGISTRY,
+  options: PublicationWaitOptions = {},
+): Promise<true> {
+  const attempts = options.attempts ?? publicationWaitDefaults.attempts;
+  const intervalMs = options.intervalMs ?? publicationWaitDefaults.intervalMs;
+
+  if (!Number.isInteger(attempts) || attempts < 1)
+    throw new Error("Publication visibility attempts must be a positive integer");
+
+  if (!Number.isFinite(intervalMs) || intervalMs < 0)
+    throw new Error(
+      "Publication visibility interval must be a non-negative number of milliseconds",
+    );
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    if (await checkPublished(artifact, registry)) return true;
+
+    if (attempt < attempts) await sleep(intervalMs);
+  }
+
+  throw new Error(
+    `${artifact.name}@${artifact.version} was not visible after ${attempts} checks; npm may still be processing the publication`,
+  );
+}
+
 /** Retry-safe across lost Alchemy state: an identical published version is already complete. */
 export async function publishFsAgent(
   artifact: FsAgentArtifact,
@@ -111,8 +147,7 @@ export async function publishFsAgent(
 
   if (!(await checkPublished(artifact, registry))) await publishTarball(artifact.tarball, registry);
 
-  if (!(await checkPublished(artifact, registry)))
-    throw new Error("npm publication is not visible; do not release the Brain yet");
+  await waitForPublication(artifact, registry);
 
   return `${artifact.name}@${artifact.version}`;
 }

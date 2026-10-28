@@ -18,6 +18,7 @@ import {
   FS_AGENT_NAME,
   packFsAgent,
   publishFsAgent,
+  waitForPublication,
   type FsAgentArtifact,
 } from "../fs-agent-release.ts";
 import { pinFsAgent } from "../pin-fs-agent.ts";
@@ -52,6 +53,34 @@ async function registryFixture(
 
   try {
     await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+}
+
+async function registrySequenceFixture(
+  replies: ReadonlyArray<{ readonly status: number; readonly body: RegistryReply }>,
+  run: (url: string) => Promise<void>,
+): Promise<number> {
+  let calls = 0;
+
+  const server = createServer((_request, response) => {
+    const reply = replies[Math.min(calls++, replies.length - 1)]!;
+    response.writeHead(reply.status, { "content-type": "application/json" });
+    response.end(JSON.stringify(reply.body));
+  });
+
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  // SAFETY: the listening event above follows a TCP listen on 127.0.0.1, not a Unix socket.
+  const address = server.address() as AddressInfo;
+
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+
+    return calls;
   } finally {
     server.closeAllConnections();
     server.close();
@@ -134,6 +163,59 @@ test("requires the exact published name, version and artifact integrity", async 
   await registryFixture(200, { name: 123 }, async (url) => {
     await expect(checkPublished(artifact, url)).rejects.toThrow();
   });
+});
+
+test("waits for an npm publication to become visible", async () => {
+  const calls = await registrySequenceFixture(
+    [
+      { status: 404, body: {} },
+      { status: 404, body: {} },
+      {
+        status: 200,
+        body: {
+          name: artifact.name,
+          version: artifact.version,
+          dist: { integrity: artifact.integrity },
+        },
+      },
+    ],
+    async (url) => {
+      await expect(waitForPublication(artifact, url, { attempts: 3, intervalMs: 0 })).resolves.toBe(
+        true,
+      );
+    },
+  );
+
+  expect(calls).toBe(3);
+});
+
+test("fails clearly when npm publication processing exceeds its visibility budget", async () => {
+  const calls = await registrySequenceFixture([{ status: 404, body: {} }], async (url) => {
+    await expect(waitForPublication(artifact, url, { attempts: 3, intervalMs: 0 })).rejects.toThrow(
+      "was not visible after 3 checks",
+    );
+  });
+
+  expect(calls).toBe(3);
+});
+
+test("does not retry npm registry or integrity failures while awaiting visibility", async () => {
+  for (const reply of [
+    { status: 401, body: {} },
+    { status: 500, body: {} },
+    {
+      status: 200,
+      body: { name: artifact.name, version: artifact.version, dist: { integrity: "sha512-other" } },
+    },
+  ]) {
+    const calls = await registrySequenceFixture([reply], async (url) => {
+      await expect(
+        waitForPublication(artifact, url, { attempts: 3, intervalMs: 0 }),
+      ).rejects.toThrow();
+    });
+
+    expect(calls).toBe(1);
+  }
 });
 
 test("Alchemy plans one publish Action and no infrastructure resources", async () => {
