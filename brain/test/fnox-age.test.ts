@@ -7,18 +7,36 @@ import { Effect, Layer, ManagedRuntime, Redacted } from "effect";
 import { expect, test } from "vite-plus/test";
 import { FnoxAge, FnoxAgeError } from "../src/config-repos/fnox-age.ts";
 
-test("real fnox age encryption preserves values without placing them in argv", async () => {
+test("real fnox age encryption uses a FIFO stdin and preserves values without placing them in argv", async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "fnox-age-test-"));
   const binary = execFileSync("which", ["fnox"], { encoding: "utf8" }).trim();
+  const python = execFileSync("which", ["python3"], { encoding: "utf8" }).trim();
   const identity = path.join(root, "identity");
   const argvLog = path.join(root, "argv");
-  const wrapper = path.join(root, "fnox-wrapper");
+  const wrapper = path.join(root, "fnox wrapper");
   const secret = "local-test-only-SECRET\n\n";
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", identity]);
   const recipient = readFileSync(`${identity}.pub`, "utf8").trim();
-  writeFileSync(wrapper, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argvLog}'\nexec '${binary}' "$@"\n`, {
-    mode: 0o700,
-  });
+  writeFileSync(
+    wrapper,
+    `#!${python}
+import os
+import stat
+import sys
+
+if "set" in sys.argv and not stat.S_ISFIFO(os.fstat(0).st_mode):
+    print("fnox stdin must be a FIFO", file=sys.stderr)
+    sys.exit(1)
+
+with open(${JSON.stringify(argvLog)}, "w") as log:
+    log.write("\\n".join(sys.argv[1:]))
+
+os.execv(${JSON.stringify(binary)}, [${JSON.stringify(binary)}, *sys.argv[1:]])
+`,
+    {
+      mode: 0o700,
+    },
+  );
 
   const runtime = ManagedRuntime.make(
     FnoxAge.layer(wrapper).pipe(Layer.provide(NodeServices.layer)),

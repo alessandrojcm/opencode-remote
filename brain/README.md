@@ -73,7 +73,10 @@ flow. Storage verification progress is recorded in [ticket 36](../.scratch/remot
 Key provisioning is not automated. The selected repository must already track a fnox age
 configuration with distinct Brain and User public recipients; their private identities remain
 outside Git. Encryption runs on the Brain with those public recipients, using fnox's
-`--from-file /dev/stdin` path, so the value is not placed in argv or a plaintext temporary file.
+`--from-file /dev/stdin` path behind a real shell pipe, so the value is not placed in argv or a
+plaintext temporary file. Keep this pipe bridge: Node's child stdin is a Unix socket on Linux,
+and fnox cannot reopen that socket through `/dev/stdin` (`ENXIO`). The shell command stays static;
+the fnox executable and options are positional arguments, and the Secret travels only over stdin.
 Project file and Git operations belong on its Sandbox, not a copied checkout on the Brain.
 Writes require a clean repository and commit only the encrypted file before pushing the exact
 commit to its configured upstream. A failed push retains the encrypted commit locally.

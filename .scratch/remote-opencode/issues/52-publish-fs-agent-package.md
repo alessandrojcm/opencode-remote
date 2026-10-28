@@ -127,3 +127,26 @@ workspace artifact exactly. A bounded, cache-bypassing visibility wait handles
 npm's asynchronous processing without retrying authentication errors or ignoring
 integrity failures. Trusted-publisher configuration uses a separate owner MFA
 approval; that step and the Linux CI rerun remain pending at this point.
+
+### 2026-10-28 — Remaining Linux stdin failure diagnosed
+
+Run 40725546451 installed and executed fnox 1.40.0 successfully, and the portable
+rsync regression passed. Seven existing Secret tests still failed. A local Linux
+container reproduced the actual `FnoxAge` Layer failure, without using live
+Sprites or credentials: Node supplies a Unix socket as child stdin, while fnox's
+`--from-file /dev/stdin` reopens it and Linux returns `ENXIO`. This differs from
+macOS and from a shell pipeline, which supplies an actual FIFO.
+
+A synthetic real-fnox probe failed with the original invocation and passed with
+a static shell pipe bridge, including exact trailing-newline decryption. The User
+explicitly approved correcting this production Brain transport and adding a
+regression, preserving the no-plaintext-file and no-secret-in-argv boundaries.
+The product stack remains unmerged until the corrected Linux checks pass. npm
+trust approval expired again; setup is not claimed complete.
+
+The corrected `FnoxAge` Layer passes the same local Linux harness that failed
+before the change: empty values, trailing newlines and shell-looking text all
+decrypt byte-for-byte. The portable real-fnox regression requires a FIFO stdin
+and a command path containing spaces, and retains the existing argv secrecy and
+stderr-redaction checks. Targeted Brain tests, build, typecheck, lint and repeated
+format checks pass; full product verification and fresh GitHub CI follow.

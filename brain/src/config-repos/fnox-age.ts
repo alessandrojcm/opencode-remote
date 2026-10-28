@@ -64,8 +64,12 @@ export class FnoxAge extends Context.Service<FnoxAge, FnoxAgeInterface>()(
 
               const process = yield* spawner.spawn(
                 ChildProcess.make(
-                  command,
+                  "/bin/sh",
                   [
+                    "-c",
+                    'cat | "$@"',
+                    "fnox-stdin",
+                    command,
                     "--no-daemon",
                     "--non-interactive",
                     "-c",
