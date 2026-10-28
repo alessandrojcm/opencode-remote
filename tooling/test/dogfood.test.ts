@@ -1,0 +1,309 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, expect, test } from "vite-plus/test";
+import {
+  configDirectory,
+  ensureSprite,
+  loadState,
+  provision,
+  prepareOperator,
+  quote,
+  remote,
+  run,
+  settings,
+  stageRuntime,
+  verify,
+  type Command,
+} from "../dogfood/bootstrap.ts";
+
+const roots: string[] = [];
+const selected = settings({});
+const owner = "12345678-1234-1234-1234-123456789012";
+const state = { ...selected, owner };
+
+function fixture() {
+  const root = mkdtempSync(path.join(os.tmpdir(), "dogfood-test-"));
+  roots.push(root);
+
+  return root;
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+test("validates names, credential-free repository URLs and refs before provisioning", () => {
+  expect(selected.brain).toBe("brain-dogfood");
+
+  for (const input of [
+    { DOGFOOD_BRAIN: "sbx-wrong" },
+    { DOGFOOD_SANDBOX: "sbx-okay;echo nope" },
+    { DOGFOOD_ORG: "org\nother" },
+    { DOGFOOD_REPOSITORY: "https://token@github.com/o/r.git" },
+    { DOGFOOD_REPOSITORY: "https://github.com/o/r?token=value" },
+    { DOGFOOD_REF: "--all" },
+  ])
+    expect(() => settings(input)).toThrow();
+});
+
+test("private local ownership state survives reruns and rejects changed targets", () => {
+  const file = path.join(fixture(), "state.json");
+  const original = loadState(file, selected);
+  expect(loadState(file, selected).owner).toBe(original.owner);
+  expect(statSync(file).mode & 0o777).toBe(0o600);
+  expect(() => loadState(file, { ...selected, brain: "brain-other" })).toThrow("disagrees");
+  writeFileSync(file, JSON.stringify({ ...original, owner: "malformed" }));
+  expect(() => loadState(file, selected)).toThrow("ownership");
+});
+
+test("existing unowned Sprites are not adopted and failed inventory never creates", () => {
+  const calls: string[][] = [];
+
+  const command: Command = (_program, args) => {
+    calls.push([...args]);
+
+    return args[0] === "list" ? selected.brain : "somebody-else";
+  };
+
+  expect(() => ensureSprite(command, selected, selected.brain, owner)).toThrow("unowned");
+  expect(calls.some((args) => args[0] === "create")).toBe(false);
+
+  const failed: Command = () => {
+    throw new Error("inventory unavailable");
+  };
+
+  expect(() => ensureSprite(failed, selected, selected.brain, owner)).toThrow("inventory");
+});
+
+test("exact names, not prefix neighbors, determine create versus owned reuse", () => {
+  const calls: string[][] = [];
+
+  const command: Command = (_program, args) => {
+    calls.push([...args]);
+
+    return args[0] === "list" ? `${selected.brain}-other` : "";
+  };
+
+  ensureSprite(command, selected, selected.brain, owner);
+  expect(calls.some((args) => args[0] === "create" && args.at(-1) === selected.brain)).toBe(true);
+  expect(calls.some((args) => args.includes("destroy"))).toBe(false);
+  const existing: Command = (_program, args) => (args[0] === "list" ? selected.brain : owner);
+  ensureSprite(existing, selected, selected.brain, owner);
+});
+
+test("stdin, not argv, carries credentials; command errors never echo child output", () => {
+  const calls: Array<{ args: readonly string[]; input?: string }> = [];
+
+  const command: Command = (_program, args, input) => {
+    calls.push({ args, input });
+
+    return "okay";
+  };
+
+  remote(command, selected, selected.brain, "cat > private-file", "private-token");
+  expect(JSON.stringify(calls[0]?.args)).not.toContain("private-token");
+  expect(calls[0]?.input).toBe("private-token");
+  expect(calls[0]?.args).not.toContain("--no-stdin");
+  expect(() =>
+    run(process.execPath, ["-e", "console.error('private-token'); process.exit(1)"]),
+  ).toThrow(/^.*failed \(exit 1\); private diagnostic:/);
+});
+
+function runtimeFixture() {
+  const root = fixture();
+  writeFileSync(
+    path.join(root, "package.json"),
+    JSON.stringify({ engines: { node: "26.12.0" }, packageManager: "pnpm@12.14.0" }),
+  );
+  writeFileSync(path.join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
+  writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages: []\n");
+
+  for (const workspace of ["brain", "contracts", "sandbox", "sprites", "pwa", "worker"]) {
+    const directory = path.join(root, workspace);
+    mkdirSync(path.join(directory, "src"), { recursive: true });
+    writeFileSync(path.join(directory, "src", "private.ts"), "must not ship");
+    writeFileSync(
+      path.join(directory, "package.json"),
+      JSON.stringify({ dependencies: { "@opencode/server": "2.1.2" } }),
+    );
+
+    if (["brain", "contracts", "sandbox", "sprites"].includes(workspace)) {
+      mkdirSync(path.join(directory, "dist"));
+      writeFileSync(path.join(directory, "dist", "index.mjs"), "emitted");
+    }
+  }
+
+  mkdirSync(path.join(root, "brain", "bin"));
+  writeFileSync(path.join(root, "brain", "bin", "brain-service"), "service");
+  writeFileSync(path.join(root, ".env"), "must not ship");
+
+  return root;
+}
+
+test("Brain runtime staging contains emitted code and manifests, never source or local secrets", () => {
+  const root = runtimeFixture();
+  const staged = path.join(fixture(), "runtime");
+  const identity = stageRuntime(root, staged);
+  expect(stageRuntime(root, path.join(fixture(), "same"))).toBe(identity);
+  expect(readFileSync(path.join(staged, "brain", "dist", "index.mjs"), "utf8")).toBe("emitted");
+  expect(existsSync(path.join(staged, "brain", "src"))).toBe(false);
+  expect(existsSync(path.join(staged, ".env"))).toBe(false);
+  expect(existsSync(path.join(staged, "node_modules"))).toBe(false);
+  expect(existsSync(path.join(staged, "pwa", "src"))).toBe(false);
+});
+
+test("operator SSH sends only a public key and launches the TUI against the embedded server", () => {
+  const root = fixture();
+  const uploaded: string[] = [];
+
+  const command: Command = (program, args) => {
+    if (program === "ssh-keygen") {
+      const key = args.at(-1)!;
+      writeFileSync(key, "private-key", { mode: 0o600 });
+      writeFileSync(`${key}.pub`, "ssh-ed25519 AAAATESTKEY test");
+    }
+
+    if (program === "which") return "/usr/local/bin/sprite";
+
+    if (args[0] === "file") uploaded.push(args.at(-2)!);
+
+    return args.at(-1)?.includes(".pub") ? "ssh-ed25519 AAAATESTKEY test" : "";
+  };
+
+  prepareOperator(command, selected, root);
+  expect(uploaded).toContain(path.join(root, ".dogfood", "operator-key.pub"));
+  expect(uploaded).not.toContain(path.join(root, ".dogfood", "operator-key"));
+  const launcher = readFileSync(path.join(root, ".dogfood", "dogfood"), "utf8");
+  expect(launcher).toContain("--server http://127.0.0.1:4096");
+  expect(launcher).not.toContain("--standalone");
+  const ssh = readFileSync(path.join(root, ".dogfood", "ssh-config"), "utf8");
+  expect(ssh).toContain("StrictHostKeyChecking yes");
+  expect(ssh).toContain("HostKeyAlias brain-dogfood");
+});
+
+test("bootstrap preserves existing Working copies, pins SSH host keys and never forwards tokens to Sandbox", () => {
+  const calls: Array<{ program: string; args: readonly string[]; input?: string }> = [];
+
+  const command: Command = (program, args, input) => {
+    calls.push({ program, args, input });
+
+    if (program === "tar") {
+      execFileSync(program, args);
+
+      return "";
+    }
+
+    if (args[0] === "rev-parse") return "a".repeat(40);
+
+    if (args.at(-1)?.includes(".pub")) return "ssh-ed25519 AAAATESTKEY test";
+
+    return "";
+  };
+
+  const result = provision(command, selected, state, runtimeFixture(), "private-token");
+  expect(result.digest).toMatch(/^[a-f0-9]{64}$/);
+  expect(JSON.stringify(calls.map((call) => call.args))).not.toContain("private-token");
+  const secrets = calls.filter((call) => call.input === "private-token");
+  expect(secrets).toHaveLength(1);
+  expect(secrets[0]?.args).toContain(selected.brain);
+  const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
+  expect(lines).toContain(`if [ ! -e '${selected.directory}' ]; then`);
+  expect(lines).not.toContain("git reset");
+  expect(lines).not.toContain("destroy");
+  expect(lines).toContain("--frozen-lockfile");
+  expect(lines).toContain("mv -Tf");
+  expect(lines).toContain(`${configDirectory}/known_hosts`);
+});
+
+test("missing token stops before running any command", () => {
+  const command: Command = () => {
+    throw new Error("must not run");
+  };
+
+  expect(() => provision(command, selected, state, "/missing", "")).toThrow("required");
+});
+
+test("verification checks real SSH, absence of Brain checkout and an authenticated routed read", () => {
+  let line = "";
+
+  const command: Command = (_program, args) => {
+    line = args.at(-1) ?? "";
+
+    return "verified";
+  };
+
+  expect(verify(command, selected)).toBe("verified");
+  expect(line).toContain("ssh-config");
+  expect(line).toContain("test ! -e");
+  expect(line).toContain("/api/fs/read/package.json");
+  expect(line).toContain("x-opencode-directory");
+});
+
+test("shell quoting preserves hostile punctuation as data", () => {
+  const value = "a'b; $(echo unsafe)\n";
+  expect(execFileSync("sh", ["-c", `printf %s ${quote(value)}`], { encoding: "utf8" })).toBe(value);
+});
+
+test("remote setup scripts reject invalid invocations before touching the host", () => {
+  for (const [script, args] of [
+    ["setup-host.sh", ["wrong-role", "26.12.0", "12.14.0", "2.1.2"]],
+    ["setup-host.sh", ["brain", "bad-version", "12.14.0", "2.1.2"]],
+    ["setup-sshd.sh", ["relative-directory"]],
+  ] as const) {
+    const result = spawnSync("bash", [path.resolve("tooling/dogfood", script), ...args], {
+      encoding: "utf8",
+    });
+
+    expect(result.status).toBe(64);
+  }
+});
+
+test("Brain Service entrypoint fails closed when its runtime or credential files are absent", () => {
+  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: fixture() },
+  });
+
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Brain bootstrap prerequisite is missing");
+});
+
+test("SSH Service startup recreates volatile state and reconciles a stopped definition", () => {
+  const root = fixture();
+  const bin = path.join(root, "bin");
+  const config = path.join(root, "config");
+  const log = path.join(root, "services.log");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "sudo"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  writeFileSync(
+    path.join(bin, "sprite-env"),
+    `#!/bin/sh
+if [ "$2" = list ]; then
+  printf '%s\\n' '[{"name":"sshd","state":{"status":"stopped"}}]'
+else
+  printf '%s\\n' "$*" >> '${log}'
+fi
+`,
+    { mode: 0o700 },
+  );
+  execFileSync("bash", [path.resolve("tooling/dogfood/setup-sshd.sh"), config], {
+    env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
+  });
+  const startup = readFileSync(path.join(config, "start-sshd.sh"), "utf8");
+  expect(startup).toContain("install -d -m 755 /run/sshd");
+  expect(startup).toContain('exec /usr/sbin/sshd -D -e -f "$1"');
+  const commands = readFileSync(log, "utf8");
+  expect(commands).toContain("services delete sshd");
+  expect(commands).not.toContain("services stop sshd");
+  expect(commands).toContain(`/bin/bash,${config}/start-sshd.sh,${config}/sshd_config`);
+});

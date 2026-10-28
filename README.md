@@ -51,6 +51,17 @@ the product formatter's scope.
 
 ## Development
 
+### Persistent SSH/TUI dogfood environment
+
+`mise exec -- pnpm run dogfood:plan` previews an operator-managed Brain and one
+Sandbox for developing this repository. `dogfood:apply` runs verification before
+provisioning persistent Sprites; `dogfood:verify` checks the authenticated routed
+runtime. See [dogfood setup, SSH access and recovery](tooling/dogfood/README.md)
+for credentials, ownership state, costs and remaining acceptance limits. These
+commands do not change the production Cloudflare gateway.
+
+### Local development
+
 Use `mise exec -- pnpm run dev` for the live Svelte app. After a build, the
 equivalent built-in is `mise exec -- pnpm exec vp -C pwa dev`.
 

@@ -7,6 +7,12 @@ assets, its custom domain, Access identity providers/policies/application, and
 Worker bindings. Sprites are runtime infrastructure and are not managed by
 Alchemy.
 
+For an operator-managed persistent Brain and one self-development Sandbox, use
+the [dogfood bootstrap](../tooling/dogfood/README.md). It has separate plan/apply/
+verify commands, explicit ownership markers, private SSH/credential files and no
+destructive cleanup. It does not add Sprites to Alchemy or change the production
+gateway's backend binding.
+
 There is deliberately no staging Alchemy stack. The stack refuses any stage
 other than `production`; do not add a stage to get a preview environment. Local
 gateway development uses the existing Worker Vite setup, which continues to
@@ -20,13 +26,21 @@ The production Worker/PWA at `https://opencode.alessandrojcm.dev` remains
 deployed, with Access resources unchanged. The User-authorized temporary
 Sprites `brain-session34` and `sbx-session34` were then destroyed; `sprite list`
 confirmed neither remains. Ticket 33's earlier fixtures were also destroyed.
-No Brain is currently provisioned. `BRAIN_ORIGIN` names the deleted
+No Brain is currently connected to this gateway. `BRAIN_ORIGIN` names the deleted
 `https://brain-session34-xmsi.sprites.app` fixture, so relayed Brain API calls
 are unavailable until a replacement runtime is provisioned and its binding
 and credentials updated. The custom domain, Access configuration and shared
 Alchemy state backend remain. Worker `/api/healthz` checks only the gateway,
 not a live Brain. See [ticket 34](../.scratch/remote-opencode/issues/34-session-pwa-and-live-state.md)
 for browser, Task-hold, shell-cache and deterministic real-turn evidence.
+
+On 2026-10-28 the operator dogfood bootstrap provisioned persistent
+`brain-dogfood` and `sbx-dogfood` in `alessandro-cuppari`. They are intentionally
+retained for SSH/TUI self-development, not temporary acceptance fixtures. The
+Brain runs the emitted runtime; `/projects/remote-opencode` is checked out only
+on the Sandbox. Operator keys/state are local in ignored `.dogfood/`. Cloudflare
+bindings and Connector grants were not changed, so these Sprites do not restore
+the PWA's backend. See the [bootstrap evidence and limits](../tooling/dogfood/README.md).
 
 ## Provisioning inputs
 
