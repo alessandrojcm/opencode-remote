@@ -24,7 +24,7 @@ The fs agent is a published, self-contained npm package that the Brain pins to a
 - [x] `npm pack` output installs and runs on a clean machine with only `node`/`npm`, and serves `SandboxFilesRpcs` on stdio. Proven with an isolated temporary npm install on the development machine.
 - [x] The Brain's existing file contract tests pass against the packaged agent.
 - [ ] CI rejects a Brain that pins an fs agent version which isn't published, or doesn't match the workspace package.
-- [ ] Publication choice and credentials recorded; no registry token on Sandboxes unless publication is private.
+- [x] Publication choice and credentials recorded; no registry token on Sandboxes unless publication is private.
 
 ## References
 
@@ -150,3 +150,29 @@ decrypt byte-for-byte. The portable real-fnox regression requires a FIFO stdin
 and a command path containing spaces, and retains the existing argv secrecy and
 stderr-redaction checks. Targeted Brain tests, build, typecheck, lint and repeated
 format checks pass; full product verification and fresh GitHub CI follow.
+
+### 2026-10-28 — Product stack merged; main workflows green
+
+The User-approved seven-branch product stack landed on `main` at `da81bc6` through
+GitButler after both push (40729156474) and PR (40729167947) Linux checks passed.
+Linux verification passed 438 tests with one existing skip; local macOS
+verification passed 436 tests with three existing platform-dependent skips.
+Build, typecheck, lint and formatting passed in both environments.
+
+On `main`, product verification (40730028244) and the fs agent release workflow
+(40730028496) both passed. The latter found nothing to publish and confirmed that
+the Linux-built workspace artifact exactly matches public npm `0.1.0`. Its
+publish job correctly did not run: this is not proof of OIDC publication. No
+Cloudflare or Sprite deployment was performed.
+
+Ticket 52 remains claimed pending owner npm trusted-publisher setup and the first
+successful OIDC publication. The future Brain deployment gate remains an
+integration requirement for ticket 47, as documented above; no Brain deployment
+pipeline or ticket 53 registry installation switch is claimed here.
+
+The User completed a fresh npm browser approval. CLI confirmation is still
+pending. A documentation-only patch Changeset prepares the first CI publication
+without changing the agent runtime or protocol. Its initial local verification
+hit an unrelated PWA service-worker control timeout after reload; unchanged PWA
+tests and full product verification then passed (436 tests, three existing
+skips). No timeout or test behavior was modified to obtain green.

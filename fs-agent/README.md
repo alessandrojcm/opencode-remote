@@ -15,6 +15,10 @@ constant and file adapters for the Brain. That library entry uses the exact
 optional Effect peer declared in `package.json`; CLI-only installs do not install
 it. The package version, not the protocol version, identifies an install.
 
+Releases are public and immutable. Pin an exact package version; downloading and
+running the executable requires no npm credentials. Publication belongs to the
+repository's trusted GitHub Actions workflow, never to a Sandbox.
+
 For development, build this workspace before consumers. Normal tests pack and
 install the real tarball into an isolated directory, then exercise the installed
 executable and stdio RPC without installing Effect. Registry publication and
