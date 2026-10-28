@@ -15,7 +15,7 @@ An agreed, implementable contract for building and versioning Sandboxes. This is
 - What files/schema in `blueprints/` define installation, required Secrets and supported inputs?
 - What is a Blueprint version, how is the built version recorded, and what marks a Sandbox out of date?
 - What structure does the Brain-owned Project setup use, and what is the exact ordering of base setup, Blueprint, checkout and Project setup?
-- How are named Secrets delivered from fnox without logging values or putting management credentials on the Sandbox?
+- How are named Secrets decrypted/delivered from the selected Project repository's fnox configuration without logging values or putting management credentials on the Sandbox? Project Secret ownership is settled by the User's 2026-10-28 correction in ticket 36; a shared Blueprint requests names, not global values. Key provisioning and runtime delivery still need decisions.
 - How are definitions validated/tested before use? Decide whether any throwaway-build workflow is needed rather than silently reviving the deferred Smoke check.
 
 ## Acceptance

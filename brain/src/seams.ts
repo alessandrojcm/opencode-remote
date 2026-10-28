@@ -1,5 +1,5 @@
 import path from "node:path";
-import { NodeFileSystem } from "@effect/platform-node";
+import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { Context, Effect, Layer } from "effect";
 import type { LayerNode } from "@opencode/util/effect/layer-node";
 import type { RoutesFile } from "./config.ts";
@@ -23,6 +23,9 @@ import {
   sweepEarlierBoots,
 } from "./routing/spawner.ts";
 import { BrainProcess, SandboxTransports } from "./routing/transport.ts";
+import { ProjectSecrets, type ProjectSecretsInterface } from "./config-repos/project-secrets.ts";
+import { ConfigRepoLock } from "./config-repos/config-repos.ts";
+import { FnoxAge } from "./config-repos/fnox-age.ts";
 import { routedWatcherReplacement } from "./routing/watcher.ts";
 
 export interface SeamOptions {
@@ -36,6 +39,7 @@ export interface SeamOptions {
 }
 
 export interface RoutedSeams {
+  readonly projectSecrets: ProjectSecretsInterface;
   readonly router: Router;
   readonly guard: PluginWarnings;
   /** Shared with the Brain plugin loader, which records what it registers. */
@@ -84,6 +88,16 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
       Layer.provideMerge(base),
     );
 
+    const projectSecrets = ProjectSecrets.layer.pipe(
+      Layer.provideMerge(
+        Layer.mergeAll(
+          ConfigRepoLock.layer,
+          FnoxAge.layer("fnox").pipe(Layer.provide(NodeServices.layer)),
+        ),
+      ),
+      Layer.provideMerge(services),
+    );
+
     return Layer.effect(
       Seams,
       Effect.gen(function* () {
@@ -122,6 +136,7 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
         );
 
         return Seams.of({
+          projectSecrets: yield* ProjectSecrets,
           sweepSandboxes,
           router: yield* SandboxRouter,
           guard: yield* PluginGuard,
@@ -138,6 +153,6 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
           ],
         });
       }),
-    ).pipe(Layer.provide(services));
+    ).pipe(Layer.provide(projectSecrets));
   };
 }

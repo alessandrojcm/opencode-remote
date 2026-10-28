@@ -40,7 +40,7 @@ import { authorizeProject } from "./gateway-authority.ts";
 import { Seams } from "./seams.ts";
 import { ConfigRepoLock, ConfigRepos, type ConfigRepoKind } from "./config-repos/config-repos.ts";
 import { FnoxAge } from "./config-repos/fnox-age.ts";
-import { Secrets } from "./config-repos/secrets.ts";
+import { SecretError, Secrets } from "./config-repos/secrets.ts";
 import { ConfigRecovery } from "./config-recovery/checkpoint.ts";
 
 export { OPENCODE_VERSION } from "./brain-plugins/host.ts";
@@ -316,6 +316,38 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
                   Effect.provideService(Seams, seams),
                 ),
               configRecovery: recovery,
+              projectSecrets: {
+                names: (directory) =>
+                  authorizeProject(config.brainDirectory, { directory }).pipe(
+                    Effect.provideService(Session.Service, sessions),
+                    Effect.provideService(Seams, seams),
+                    Effect.flatMap((allowed) =>
+                      allowed
+                        ? seams.projectSecrets.names(directory)
+                        : Effect.fail(new SecretError({ reason: "Project is not authorized" })),
+                    ),
+                  ),
+                set: (directory, name, value) =>
+                  authorizeProject(config.brainDirectory, { directory }).pipe(
+                    Effect.provideService(Session.Service, sessions),
+                    Effect.provideService(Seams, seams),
+                    Effect.flatMap((allowed) =>
+                      allowed
+                        ? seams.projectSecrets.set(directory, name, value)
+                        : Effect.fail(new SecretError({ reason: "Project is not authorized" })),
+                    ),
+                  ),
+                remove: (directory, name) =>
+                  authorizeProject(config.brainDirectory, { directory }).pipe(
+                    Effect.provideService(Session.Service, sessions),
+                    Effect.provideService(Seams, seams),
+                    Effect.flatMap((allowed) =>
+                      allowed
+                        ? seams.projectSecrets.remove(directory, name)
+                        : Effect.fail(new SecretError({ reason: "Project is not authorized" })),
+                    ),
+                  ),
+              },
               configRepos: {
                 ...configRepos,
                 attach: (kind, url) =>

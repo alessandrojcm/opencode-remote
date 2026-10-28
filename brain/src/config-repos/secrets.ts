@@ -141,7 +141,7 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
           ).pipe(
             Effect.timeout("60 seconds"),
             Effect.mapError(() =>
-              fail("Git operation failed; check Config repo state and Connector"),
+              fail("Git operation failed; check repository state and Connector"),
             ),
           );
         });
@@ -195,18 +195,18 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
 
           if (status.code || status.stdout)
             return yield* fail(
-              "Config repo has local changes; preserve or commit them before managing Secrets",
+              "Repository has local changes; preserve or commit them before managing Secrets",
             );
           const tracked = yield* git(["ls-files", "--error-unmatch", "--", "fnox.toml"]);
 
           if (tracked.code)
-            return yield* fail("fnox.toml must already be tracked in the Config repo");
+            return yield* fail("fnox.toml must already be tracked in the repository");
           const branch = yield* git(["symbolic-ref", "--quiet", "--short", "HEAD"]);
           const branchName = branch.stdout.trim();
 
           if (branch.code || !branchName || branchName.includes("\n"))
             return yield* fail(
-              "Config repo must have an attached branch with one configured upstream",
+              "Repository must have an attached branch with one configured upstream",
             );
           const remote = yield* git(["config", "--get-all", `branch.${branchName}.remote`]);
           const merge = yield* git(["config", "--get-all", `branch.${branchName}.merge`]);
@@ -220,12 +220,12 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
             !upstream.startsWith("refs/heads/") ||
             upstream.includes("\n")
           )
-            return yield* fail("Config repo must have one configured remote branch as upstream");
+            return yield* fail("Repository must have one configured remote branch as upstream");
           const ref = yield* git(["check-ref-format", upstream]);
           const remotes = yield* git(["remote"]);
 
           if (ref.code || remotes.code || !remotes.stdout.split("\n").includes(remoteName))
-            return yield* fail("Config repo upstream is not a configured remote branch");
+            return yield* fail("Repository upstream is not a configured remote branch");
           const before = yield* read();
           const entries = before.doc.secrets ?? {};
 

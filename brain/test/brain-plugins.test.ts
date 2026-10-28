@@ -92,6 +92,11 @@ const host = Layer.effect(
         replaceToken: () => Effect.void,
         applyToken: Effect.void,
       },
+      projectSecrets: {
+        names: () => Effect.succeed([]),
+        set: () => Effect.void,
+        remove: () => Effect.void,
+      },
       configSyncErrors: Effect.succeed({}),
       setConfigSyncError: () => Effect.void,
       customizationStatus: Effect.succeed({ plugins: [] }),

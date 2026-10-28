@@ -14,7 +14,7 @@ The User can create/manage Projects and configure the Brain through the PWA rath
 
 - Add onboarding checklist and Projects/New Project/Project views with repository picker, Blueprint/setup inputs, Sessions and Sandbox status.
 - Surface Reset busy-Session/interruption confirmation, WIP/discard and optional history-deletion choices with clear progress/failures.
-- Add Config repo attachment/Sync/Rollback/load-error UI, Secrets by name and token status/manual replacement.
+- Add Config repo attachment/Sync/Rollback/load-error UI, Project-scoped Secrets by name and separate Brain token status/manual replacement. Require explicit Project selection for Secret management; encrypted values belong to that Project's repo, not global OpenCode config (ticket 36, User correction 2026-10-28).
 - Show read-only Blueprint versions, Secret requirements, usage and out-of-date indicators. Do not activate “Edit in a Session” without the deferred design.
 - Provide Settings extension points for provider/MCP, notifications and Brain recovery, owned by their respective tickets.
 

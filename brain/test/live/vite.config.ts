@@ -5,8 +5,7 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   test: {
     name: "brain-live",
-    include: ["test/live/*.ts"],
-    exclude: ["test/live/vite.config.ts"],
+    include: ["test/live/sandbox-contract.ts", "test/live/spawner.ts"],
     testTimeout: 60000,
   },
 });

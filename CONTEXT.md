@@ -63,13 +63,13 @@ A plugin that ships with this product, inside the Brain's server, and makes the 
 _Avoid_: Built-in plugin (OpenCode's own), global plugin (when meaning these)
 
 **Secret**:
-A named value a User stores once (e.g. `DATABASE_URL`) and makes available to their OpenCode config, their plugins, and the Sandboxes whose Blueprint asks for it by name. It lives encrypted in the User's OpenCode Config repo and is managed through the Control plane; anything the agent can run can read it. Separate from the model provider credentials the Brain uses itself.
+A sensitive named value belonging to one Project (e.g. `DATABASE_URL`), kept encrypted in that Project's repository and managed through the Control plane. A Blueprint may request its name, but the value belongs to the Project, not the Blueprint or a global Config repo. Code that receives a Secret can read it. Separate from the Brain's own credentials and credentials held by Connectors.
 _Avoid_: Env var (when meaning the stored value), credential (when meaning a provider login), token
 
 ### Keeping the Brain
 
 **Brain backup**:
-The continuously updated copy of the Brain's own state (its Sessions, logins and Project records), kept off the Brain so a new Brain can be restored from it. Customizations and Secrets aren't in it; they come back from the Config repos.
+The continuously updated copy of the Brain's own state (its Sessions, logins and Project records), kept off the Brain so a new Brain can be restored from it. Customizations come back from Config repos; Project Secrets come back from their Project repositories, with the appropriate decryption identities.
 _Avoid_: Checkpoint (a Sprite's, which dies with it), snapshot, WIP branch
 
 **Brain move**:

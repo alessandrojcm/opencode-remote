@@ -23,7 +23,7 @@ explicitly confirm the exact boot ID and revisions with `acknowledged: true`. Co
 Git state and publishes `config-state/verified-checkpoint-v1.json` atomically; it never imports a
 legacy `known-good.json`. A later boot retains the old verified checkpoint until the User replaces it.
 Plugin health is not proof of the loaded generation: a failed reload can retain an older plugin.
-Observed customization edits, repo or Secret mutations, plugin reactivation and Service SIGHUP
+Observed customization edits, Config repo or system credential mutations, plugin reactivation and Service SIGHUP
 invalidate the current candidate, not a previously verified checkpoint. Watch failure invalidates
 the candidate. Filesystem notifications and Git checks are conservative operational checks, not
 race-free containment against trusted same-uid code; external symlink targets are not watched.
@@ -58,15 +58,42 @@ agent Config repo shell-routing guarantee follows
 from these RPCs. Blueprint names are discovery only, not a
 Blueprint format, version or Secret-injection contract.
 
-The `FnoxAge` encryption primitive is tested with a temporary SSH age identity. It uses fnox's
-`--from-file /dev/stdin` path to preserve trailing newlines without putting a value in argv or a
-plaintext file. The `brain.secrets` RPC manages age-backed values in the tracked `fnox.toml`;
-it requires distinct Brain and User recipients and a clean Config repo, and commits only that
-file before pushing exactly that commit to the configured upstream branch, including from a
-recovery branch. A failed push leaves the encrypted commit locally. Re-cloned ciphertext can be
-decrypted with either configured recipient's identity; private keys are not committed. Configure
-the identity path for the current host: fnox's explicit provider `key_file` takes precedence over
-`FNOX_AGE_KEY_FILE`, so an old Brain-only path must be changed locally when using the User's key.
+## Project Secrets
+
+Project Secrets belong in the application's own repository, not the OpenCode Config repo (User
+decision, 2026-10-28). The `brain.secrets` named `list`, `set` and `remove` RPC inputs require an
+explicit Project directory; a missing scope cannot fall back to global configuration. The Worker
+authorizes the selected directory, and the Brain must validate the actual repository on its Sandbox
+before reading or mutating the fixed `fnox.toml` at that repository root. The current implementation
+accepts exact routed roots of ordinary repositories with their own `.git` directory. Linked
+worktrees, redirected Git metadata, subdirectories and symlinked roots/configs fail closed; they do
+not fall back to a different checkout. `SPRITE_TOKEN` remains reserved for the separate system-token
+flow. Storage verification progress is recorded in [ticket 36](../.scratch/remote-opencode/issues/36-config-repos-and-secrets.md).
+
+Key provisioning is not automated. The selected repository must already track a fnox age
+configuration with distinct Brain and User public recipients; their private identities remain
+outside Git. Encryption runs on the Brain with those public recipients, using fnox's
+`--from-file /dev/stdin` path, so the value is not placed in argv or a plaintext temporary file.
+Project file and Git operations belong on its Sandbox, not a copied checkout on the Brain.
+Writes require a clean repository and commit only the encrypted file before pushing the exact
+commit to its configured upstream. A failed push retains the encrypted commit locally.
+
+Two Projects may independently use the same Secret name. There is no implicit global inheritance
+or shared Blueprint value. Existing named ciphertext in global configuration is left untouched:
+moving it requires explicit ownership assignment, not copying every value to every Project.
+Cloning the Project repo recovers ciphertext, not the decryption identity. Configure the identity
+path for the current host: an explicit fnox provider `key_file` overrides `FNOX_AGE_KEY_FILE`.
+Deleting a current entry does not erase historical ciphertext from Git.
+
+This is storage and management, not runtime injection. Blueprint name resolution, private-key
+provisioning and delivery to Sandbox processes remain deferred; no Settings UI is added here.
+
+### Brain system credential
+
+The Brain's restricted Sprites token is not a Project Secret. The existing `tokenStatus` and
+`replaceToken` methods remain separate, with encrypted system configuration in the Brain's
+OpenCode Config repo. Project Secret calls cannot select or replace the Brain's private token
+file. Connector credentials and OpenCode provider logins keep their existing storage boundaries.
 
 Set `BRAIN_SANDBOX_TOKEN_FILE` to the existing private file read by the Sandbox SSH ProxyCommand.
 Startup applies the encrypted token after Config repo sync and before Sandbox transports start.
@@ -288,6 +315,38 @@ BRAIN_LIVE_SANDBOX=sbx-… mise exec -- pnpm --filter @remote-opencode/brain tes
 The ticket 31 live run (`.scratch/remote-opencode/issues/31-routed-brain-runtime.md`, Answer)
 records the rest of the real-Sprite checks. OpenSSH exits 255 when the remote command dies by a
 signal; the Sandbox spawner turns that into the stock `KilledBySignal` failure after its own kill.
+
+### Project Secret live acceptance
+
+`test:live:secrets` is a separate opt-in suite requiring **two distinct** Sandbox SSH aliases and
+an absolute path to an isolated SSH config. It runs the real Project Secret service on the test
+host (the Brain role) with production SSH and fs-agent capabilities against independent Sandbox
+disks. It creates and cleans only owned temporary repositories and local test age identities;
+the caller provisions and later destroys the two temporary Sprites. Their existing filesystem,
+credentials and Connector configuration are not used as test data.
+
+Use key-only OpenSSH bound to `127.0.0.1:2222` inside each fixture, reached with a
+`sprite proxy -W :2222 -s <name>` SSH `ProxyCommand`, as in the earlier live setup. Use an absolute
+path to the Sprite binary, explicit organization selection and `BatchMode yes`. Keep fixture-only
+host-key and connection options in this isolated config, not the User's ordinary SSH config.
+The locked `sprite` account requires `UsePAM yes` even with password and keyboard-interactive
+authentication disabled. Fresh Sprite shells need `$HOME/.local/bin:/.sprite/bin` on PATH; the
+production transport adds it. The native `sprite proxy --ssh` emulator is not a verified substitute:
+the 2026-10-28 probe failed on variable-bearing compound shell commands before exercising Secrets.
+
+```sh
+BRAIN_LIVE_SECRETS_A=sbx-your-fixture-a \
+BRAIN_LIVE_SECRETS_B=sbx-your-fixture-b \
+BRAIN_LIVE_SECRETS_SSH_CONFIG=/absolute/path/to/fixture-ssh-config \
+SPRITE_TOKEN="$(mise exec -- fnox --no-daemon --non-interactive get SPRITE_TOKEN)" \
+mise exec -- pnpm --filter @remote-opencode/brain test:live:secrets
+```
+
+This checks independent same-name Secrets, encrypted remote commits/pushes, User-identity
+decryption, removal isolation, no plaintext/private age identity in the owned remote repositories,
+and no Working copy at those paths on the Brain. Its upstreams are bare Git repos on the Sandbox,
+so this is **not** GitHub Connector acceptance, a production Worker/UI check, key provisioning or
+runtime Secret injection. The ordinary one-Sandbox `test:live` command is unchanged.
 
 ## OpenCode internals audit
 

@@ -12,7 +12,12 @@ They reject query parameters and unexpected input keys; attachment additionally 
 credential-free GitHub HTTPS URL. They do not authorize arbitrary RPCs or agent tools.
 
 The named `brain.secrets` routes are similarly limited to `list`, `set`, `remove`,
-`tokenStatus` and `replaceToken`. Responses contain names or status, not Secret values.
+`tokenStatus` and `replaceToken`. Named Secret `list`/`set`/`remove` inputs require the canonical
+directory of an explicitly selected Project; the Worker authorizes it through the Brain and
+the Brain validates the Sandbox repository before touching that Project's encrypted `fnox.toml`.
+Unscoped calls fail; there is no global Config repo fallback. System `tokenStatus`/`replaceToken`
+remain separate and accept no Project directory. Responses contain names or status, not Secret
+values. These are backend operations; Settings UI and Blueprint runtime injection remain deferred.
 Authenticated named Config RPCs expose the unverified boot candidate and explicit User checkpoint
 confirmation. `POST /api/recovery/config` accepts only an empty body and no query, verifies Access
 and same-origin mutation protection, and runs one fixed recovery command on the operator-configured

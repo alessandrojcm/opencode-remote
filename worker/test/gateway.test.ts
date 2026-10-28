@@ -397,6 +397,7 @@ test("only named Config RPCs pass strict User request validation", async () => {
     const call = new Request(input, init);
     calls.push(call);
     const method = new URL(call.url).pathname.split("/").at(-1);
+
     let output = {};
 
     switch (method) {
@@ -456,6 +457,8 @@ test("Secret RPC routes reject extra input and never echo values", async () => {
     forwarded.push(new URL(call.url).pathname);
     const method = new URL(call.url).pathname.split("/").at(-1);
 
+    if (method === "authorize") return Response.json({ output: { allowed: true } });
+
     if (method === "list") return Response.json({ output: { names: ["API_KEY"] } });
 
     if (method === "tokenStatus")
@@ -472,9 +475,9 @@ test("Secret RPC routes reject extra input and never echo values", async () => {
     });
 
   for (const [method, input] of [
-    ["list", {}],
-    ["set", { name: "API_KEY", value }],
-    ["remove", { name: "API_KEY" }],
+    ["list", { directory: "/projects/one" }],
+    ["set", { directory: "/projects/one", name: "API_KEY", value }],
+    ["remove", { directory: "/projects/one", name: "API_KEY" }],
     ["tokenStatus", {}],
     ["replaceToken", { value, expiresAt: "2030-01-01T00:00:00.000Z" }],
   ] as const) {
@@ -484,8 +487,54 @@ test("Secret RPC routes reject extra input and never echo values", async () => {
   }
 
   expect((await post("set", { name: "API_KEY", value, extra: true })).status).toBe(400);
+  expect((await post("list", {})).status).toBe(400);
+  expect((await post("list", { directory: "../other" })).status).toBe(403);
   expect((await post("get", { name: "API_KEY" })).status).toBe(404);
-  expect(forwarded).toHaveLength(5);
+  expect(forwarded).toHaveLength(8);
+});
+
+test("Project Secret calls fail closed without Project authorization or scope", async () => {
+  const calls: string[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const call = new Request(input, init);
+    const pathname = new URL(call.url).pathname;
+    calls.push(pathname);
+
+    expect(pathname).toBe("/api/rpc/brain.gateway/authorize");
+
+    return Response.json({ output: { allowed: false } });
+  };
+
+  const post = (method: string, input: Schema.Json) =>
+    request(`/api/brain/brain.secrets/${method}`, fetch, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "http://localhost" },
+      body: JSON.stringify({ input }),
+    });
+
+  for (const [method, input] of [
+    ["list", {}],
+    ["set", { name: "API_KEY", value: "local-test-key" }],
+    ["remove", { name: "API_KEY" }],
+  ] as const) {
+    expect((await post(method, input)).status).toBe(400);
+
+    for (const directory of ["/projects/denied", "/srv/brain", "/home/sprite/.config/opencode"])
+      expect((await post(method, { ...input, directory })).status).toBe(403);
+  }
+
+  expect((await post("tokenStatus", { directory: "/projects/one" })).status).toBe(400);
+  expect(
+    (
+      await post("replaceToken", {
+        directory: "/projects/one",
+        value: "local-test-key",
+        expiresAt: "2030-01-01T00:00:00.000Z",
+      })
+    ).status,
+  ).toBe(400);
+  expect(calls).toHaveLength(9);
 });
 
 test("cross-origin mutations and WebSocket handshakes are refused before contacting the Brain", async () => {

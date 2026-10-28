@@ -15,18 +15,18 @@ export default Plugin.define<Scope.Scope | BrainHost>({
     const secrets = host.secrets;
     yield* context.rpc
       .register(BrainSecretsRpc, {
-        list: () =>
-          secrets.names.pipe(
+        list: ({ directory }) =>
+          host.projectSecrets.names(directory).pipe(
             Effect.map((names) => ({ names })),
             Effect.catch((error) => Effect.succeed({ names: [], error: error.reason })),
           ),
-        set: ({ name, value }) =>
-          secrets.set(name, Redacted.make(value)).pipe(
+        set: ({ directory, name, value }) =>
+          host.projectSecrets.set(directory, name, Redacted.make(value)).pipe(
             Effect.as({ ok: true }),
             Effect.catch((error) => Effect.succeed({ ok: false, error: error.reason })),
           ),
-        remove: ({ name }) =>
-          secrets.remove(name).pipe(
+        remove: ({ directory, name }) =>
+          host.projectSecrets.remove(directory, name).pipe(
             Effect.as({ ok: true }),
             Effect.catch((error) => Effect.succeed({ ok: false, error: error.reason })),
           ),

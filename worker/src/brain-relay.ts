@@ -291,14 +291,16 @@ export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>
             : url.pathname.endsWith("/replaceToken")
               ? ["value", "expiresAt"]
               : url.pathname.endsWith("/set")
-                ? ["name", "value"]
+                ? ["directory", "name", "value"]
                 : url.pathname.endsWith("/remove")
-                  ? ["name"]
-                  : url.pathname.endsWith("/attach")
-                    ? ["kind", "url"]
-                    : url.pathname.endsWith("/sync")
-                      ? ["kind"]
-                      : [];
+                  ? ["directory", "name"]
+                  : url.pathname === "/api/brain/brain.secrets/list"
+                    ? ["directory"]
+                    : url.pathname.endsWith("/attach")
+                      ? ["kind", "url"]
+                      : url.pathname.endsWith("/sync")
+                        ? ["kind"]
+                        : [];
 
           if (
             Object.keys(body).some((key) => key !== "input") ||
@@ -313,6 +315,20 @@ export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>
 
           const configs = brain.client(BrainConfigRpc);
           const secrets = brain.client(BrainSecretsRpc);
+
+          const authorizeSecretProject = Effect.fn("BrainRelay.authorizeSecretProject")(function* (
+            directory: string,
+          ) {
+            if (!isCanonicalDirectory(directory)) return yield* reject(403);
+
+            const decision = yield* brain
+              .client(BrainGatewayRpc)
+              .authorize({ directory })
+              .pipe(Effect.mapError(() => reject(502)));
+
+            if (!decision.allowed) return yield* reject(403);
+          });
+
           let output;
 
           switch (url.pathname) {
@@ -388,18 +404,21 @@ export class BrainRelay extends Context.Service<BrainRelay, BrainRelayInterface>
 
             case "/api/brain/brain.secrets/list": {
               const envelope = yield* decode(BrainSecretsRpc.methods.list.input);
+              yield* authorizeSecretProject(envelope.input.directory);
               output = yield* secrets.list(envelope.input).pipe(Effect.mapError(() => reject(502)));
               break;
             }
 
             case "/api/brain/brain.secrets/set": {
               const envelope = yield* decode(BrainSecretsRpc.methods.set.input);
+              yield* authorizeSecretProject(envelope.input.directory);
               output = yield* secrets.set(envelope.input).pipe(Effect.mapError(() => reject(502)));
               break;
             }
 
             case "/api/brain/brain.secrets/remove": {
               const envelope = yield* decode(BrainSecretsRpc.methods.remove.input);
+              yield* authorizeSecretProject(envelope.input.directory);
               output = yield* secrets
                 .remove(envelope.input)
                 .pipe(Effect.mapError(() => reject(502)));

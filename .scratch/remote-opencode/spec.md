@@ -45,7 +45,7 @@ Preview URL ── Access / wake / readiness ── Tunnel ── Project Sandbo
 |---|---|---|
 | Brain | OpenCode Sessions and credentials, Project records and setups, Sandbox mappings, Preview definitions, presence and push subscriptions | A checkout of Project code or an executor of Project commands |
 | Sandbox | One Project's Working copies, toolchain, processes and per-step snapshot stores | A Session database or holder of model-provider, GitHub or Sprites tokens |
-| Config repos | Global Customizations, Blueprints and age-encrypted Secrets | Product Brain plugin delivery |
+| Config repos | Global Customizations, Blueprints and separately managed Brain credential configuration | Project Secret storage or product Brain plugin delivery |
 | Control plane | Static PWA, Sign-in enforcement, allowlisted proxy, Preview routing, MCP callback relay, Brain move/rebuild orchestration | A second source of truth for product records |
 | Optional Brain backup | An off-Brain copy through a selected adapter | An assumed always-on recovery guarantee |
 
@@ -76,7 +76,7 @@ Sources: [22](issues/22-path-routed-host-seams.md), [23](issues/23-explicit-sand
 | New Project | GitHub repository picker through Brain RPC; choose Blueprint and enter Project setup |
 | Project | Sessions with running/waiting/idle state; create Session; Reset; remove Project; edit Project setup; Preview controls |
 | Session | Transcript, composer, interrupt, permissions/questions, model/agent pickers, Changes, Files, Revert to here, `@file`, terminal |
-| Settings | Config repos and load errors; Secrets by name; read-only Blueprints; provider/MCP logins; token status; Brain recovery and orphans; notifications |
+| Settings | Config repos and load errors; Secrets by name scoped to an explicitly selected Project; read-only Blueprints; provider/MCP logins; token status; Brain recovery and orphans; notifications |
 
 - Rebuild Session views in Svelte on `@opencode/client`; do not embed the stock Solid app.
 - Use OpenCode's routed Pty, `fs.*`, `vcs.*` and `session.diff`. Do not expose a Brain terminal or substitute Sprites TTY/filesystem APIs for these views.
@@ -128,14 +128,15 @@ Sources: [11](issues/11-sandbox-scope-and-lifecycle.md), [ADR 0004](../../docs/a
 
 - No Sprite holds a GitHub token. Use a fine-grained PAT stored in two Custom API Connectors for `git` and the GitHub API; admit Brain/Sandboxes through the `github` label. Use the `gh` shim where needed.
 - Keep model-provider credentials in OpenCode's auth store on the Brain. Offer API keys and device flow, not localhost browser callbacks.
-- Store named Secrets and the Brain's Sprites token age-encrypted through fnox in the OpenCode Config repo, decryptable by the Brain and User. Settings lists names only and permits set/replace/remove through Brain RPC and a Git push.
-- Sandboxes receive only the Secrets their Blueprint requests. The transport/injection mechanism is unresolved. Do not imply these values are hidden from code that uses them.
+- Store named Project Secrets age-encrypted through fnox alongside the application in that Project's Git repository (User decision, 2026-10-28). A Secret belongs to a Project, not the global OpenCode Config repo or a shared Blueprint. Project-scoped Brain RPC lists names only and permits set/replace/remove with an encrypted Git commit/push through that Project's Sandbox. A missing Project scope must fail rather than fall back to global configuration. Existing global ciphertext is not automatically copied, deleted or assigned to Projects.
+- Keep the Brain's Sprites token as a separate system credential; it is not a Project Secret and must never be copied into a Project repository. Its encrypted system configuration and private runtime credential file remain separate from the Project Secret API. Connector-managed credentials and OpenCode provider logins keep their existing boundaries.
+- A Blueprint resolves requested Secret names within the selected Project. Encrypted files travel with its repository; decryption identities remain outside Git. Runtime decryption/injection and key provisioning remain unresolved. Storing ciphertext in a Sandbox's Working copy does not deliver plaintext to its processes. Do not imply values are hidden from code that uses them.
 - Relay remote MCP OAuth through the Control plane's public callback, validate pending `state`, then pass it through Brain RPC to OpenCode's loopback listener. Hold the Brain awake while login is pending. Flag missing redirect/callback-port configuration; use manual client registration if the provider rejects dynamic registration with the HTTPS callback.
 
 ### Brain move, rebuild and backup
 
 - Backup is an **optional Brain plugin with selectable adapters**, not mandatory Litestream. A daily age-encrypted copy is a demonstrated option; Litestream has an unexplained pause-related data gap and is not a proven lossless default.
-- Recover Sessions, credentials, Project records/setups and mappings from the selected copy mechanism. Re-clone Customizations and encrypted Secrets from Config repos. Do not use a Brain checkpoint restore, which rolls back the live Session database.
+- Recover Sessions, credentials, Project records/setups and mappings from the selected copy mechanism. Re-clone Customizations from Config repos and encrypted Project Secrets from their owning Project repositories; recover decryption identities separately. Do not use a Brain checkpoint restore, which rolls back the live Session database.
 - The Control plane orchestrates Brain move/rebuild through Sprites even when OpenCode is unavailable. Move copies the age key from the old Brain; rebuild asks the User for it. Never persist that key on Cloudflare.
 - Restore Project-to-Sandbox associations using live Sandbox identity/generation; list orphans and never destroy them automatically. Keep the old Brain until the User verifies the replacement and destroys it.
 - With no backup adapter enabled, move/rebuild needs another explicit state-copy source. Do not offer a recovery guarantee from a missing or stale backup. Exact consistency, cutover and adapter contracts remain open.

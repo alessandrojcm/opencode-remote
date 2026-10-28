@@ -8,14 +8,24 @@ export const BrainSecretsRpc = Rpc.define({
   id: "brain.secrets",
   methods: {
     list: {
-      input: Schema.Struct({}),
+      input: Schema.Struct({ directory: Schema.NonEmptyString }),
       output: Schema.Struct({
         names: Schema.Array(SecretName),
         error: Schema.optional(Schema.String),
       }),
     },
-    set: { input: Schema.Struct({ name: SecretName, value: Schema.String }), output: Result },
-    remove: { input: Schema.Struct({ name: SecretName }), output: Result },
+    set: {
+      input: Schema.Struct({
+        directory: Schema.NonEmptyString,
+        name: SecretName,
+        value: Schema.String,
+      }),
+      output: Result,
+    },
+    remove: {
+      input: Schema.Struct({ directory: Schema.NonEmptyString, name: SecretName }),
+      output: Result,
+    },
     tokenStatus: {
       input: Schema.Struct({}),
       output: Schema.Struct({
