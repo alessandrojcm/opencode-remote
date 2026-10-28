@@ -12,7 +12,7 @@ import {
 import { rpcSandboxFiles, SandboxFilesRpcs, type SandboxFilesClient } from "./rpc.ts";
 import { SandboxFileBackend } from "./sandbox-files.ts";
 
-/** The bundled fs agent and the content-addressed path it is uploaded to on each Sandbox. */
+/** The bundled fs agent and the path it is uploaded to on each Sandbox. */
 export interface AgentBundle {
   readonly source: Uint8Array;
   readonly path: string;
@@ -29,21 +29,26 @@ export class AgentBundleMissing extends Schema.TaggedError<AgentBundleMissing>()
   { searched: Schema.Array(Schema.String) },
 ) {
   override get message() {
-    return `fs agent bundle missing (looked in ${this.searched.join(", ")}); run the Brain build first`;
+    return `fs agent bundle missing (looked in ${this.searched.join(", ")}); run pnpm run build first`;
   }
 }
 
 /**
- * Reads the fs agent bundle: beside the running module in the emitted server
- * (`dist/index.mjs`), or in the package's `dist` when running from source (resolved from
- * this file, `src/files/agent.ts`, so it does not depend on the caller).
+ * Reads the fs agent bundle from the pinned package, in the Brain workspace or beside its
+ * emitted server. The package version is the agent install identity.
  */
 export const findAgentBundle = Effect.fn("AgentFileBackend.findAgentBundle")(function* () {
   const fs = yield* FileSystem.FileSystem;
 
   const searched = [
-    new URL("./fs-agent.mjs", import.meta.url),
-    new URL("../../dist/fs-agent.mjs", import.meta.url),
+    new URL(
+      "../../node_modules/@alessandrojcm/remote-opencode-fs-agent/dist/fs-agent.mjs",
+      import.meta.url,
+    ),
+    new URL(
+      "../node_modules/@alessandrojcm/remote-opencode-fs-agent/dist/fs-agent.mjs",
+      import.meta.url,
+    ),
   ].map((url) => fileURLToPath(url));
 
   for (const candidate of searched)
@@ -58,7 +63,7 @@ export class AgentUploadError extends Schema.TaggedError<AgentUploadError>()("Ag
   stderr: Schema.String,
 }) {}
 
-/** Copies the bundle to the Sandbox unless it already has this exact version. */
+/** Copies the bundle to the Sandbox unless it already has this exact bundle. */
 const upload = Effect.fn("AgentFileBackend.upload")(function* (
   transport: SandboxTransport,
   bundle: AgentBundle,
@@ -154,7 +159,7 @@ const agentClient = Effect.fn("AgentFileBackend.agentClient")(function* (
 });
 
 /**
- * The default file backend: per Sandbox, a bundled agent (`src/files/fs-agent.ts`) started
+ * The default file backend: per Sandbox, a published bundled agent started
  * through the Sandbox's transport and spoken to with `SandboxFilesRpcs` on its stdio. One
  * connection per Sandbox, kept for the layer's lifetime.
  */

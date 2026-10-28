@@ -2,6 +2,7 @@ packages:
   - pwa
   - worker
   - brain
+  - fs-agent
   - contracts
   - sprites
   - sandbox

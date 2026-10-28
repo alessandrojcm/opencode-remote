@@ -254,17 +254,17 @@ environment (read through Effect's `ConfigProvider`), so tests fix both.
 ## Sandbox file backend
 
 Every file operation on a Sandbox goes through one interface, `SandboxFiles`
-(`src/files/sandbox-files.ts`): Effect's `FileSystem` plus `lstat`, `readDirectoryEntries`,
+(`../fs-agent/src/sandbox-files.ts`, re-exported by `src/files/sandbox-files.ts`): Effect's `FileSystem` plus `lstat`, `readDirectoryEntries`,
 `scan` (FSUtil's `glob` semantics) and `watchTarget` (OpenCode's native watcher semantics). The
 interface also fixes the error contract (node-shaped `PlatformError`s with errno on `cause`) and
 forbids caching. A file backend is a `SandboxFileBackend` layer, `(sandbox) => SandboxFiles`;
 how it reaches the Sandbox is its own business. `Seams.layer({ files })` takes it, so swapping
 backends is a composition-root change; nothing else in the Brain knows which one runs.
 
-| Backend                                 | Module                                                | Wiring                                                                                                                                                                                                                                                                                                      |
-| --------------------------------------- | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agentFileBackend(bundle)` (production) | `files/agent.ts`, `files/rpc.ts`, `files/fs-agent.ts` | Uploads the bundled agent (Effect included, so the Sandbox needs only `node`) content-addressed to `/tmp/oc-fs-agent-<hash>.mjs`, runs it over the Sandbox's transport, and speaks `SandboxFilesRpcs` (ndjson Effect RPC) on its stdio. The client reconnects, re-uploading if needed; watches resubscribe. |
-| `LocalFileBackend`                      | `files/local.ts`                                      | This machine's disk. The agent serves exactly this, so a backend is tested by running the same contract against it.                                                                                                                                                                                         |
+| Backend                                 | Module                                                               | Wiring                                                                                                                                                                                                                                                                                                                                                                              |
+| --------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentFileBackend(bundle)` (production) | `files/agent.ts`, `../fs-agent/src/rpc.ts`, `../fs-agent/src/cli.ts` | Uploads the pinned package's bundled agent (Effect included, so the Sandbox needs only `node`) content-addressed to `/tmp/oc-fs-agent-<hash>.mjs`, runs it over the Sandbox's transport, and speaks `SandboxFilesRpcs` (ndjson Effect RPC) on its stdio. The client reconnects, re-uploading if needed; watches resubscribe. Registry installation replaces uploading in ticket 53. |
+| `LocalFileBackend`                      | `../fs-agent/src/local.ts`                                           | This machine's disk. The agent serves exactly this, so a backend is tested by running the same contract against it.                                                                                                                                                                                                                                                                 |
 
 `test/sandbox-files.test.ts` is the interface contract; it runs against the local adapter, the RPC
 adapter in process (`RpcTest`) and the agent over the local transport. A new backend joins that
@@ -281,7 +281,7 @@ routed implementation of [the Sandbox package](../sandbox/README.md).
 ## Tests
 
 ```sh
-mise exec -- pnpm --filter @remote-opencode/brain build   # tests read dist/fs-agent.mjs and dist/index.mjs
+mise exec -- pnpm --filter @remote-opencode/brain... build   # builds the pinned fs-agent/dist bundle and Brain dist/index.mjs
 mise exec -- pnpm --filter @remote-opencode/brain test
 ```
 

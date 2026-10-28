@@ -9,6 +9,10 @@
     "check:versions": "node tooling/check-versions.ts",
     "infra:plan": "pnpm run build && pnpm exec alchemy plan --stage production",
     "infra:deploy": "pnpm run build && pnpm exec alchemy deploy --stage production",
+    "fs-agent:plan": "pnpm --filter @alessandrojcm/remote-opencode-fs-agent build && pnpm exec alchemy plan infra/fs-agent-release.run.ts --stage production",
+    "fs-agent:publish": "pnpm run verify && pnpm exec alchemy deploy infra/fs-agent-release.run.ts --stage production && pnpm run fs-agent:check-published",
+    "fs-agent:check-published": "node tooling/fs-agent-release.ts",
+    "release:version": "changeset version && node tooling/pin-fs-agent.ts && pnpm install --lockfile-only && pnpm run verify",
     "dogfood:plan": "node tooling/dogfood.ts plan",
     "dogfood:apply": "pnpm run verify && node tooling/dogfood.ts apply",
     "dogfood:verify": "node tooling/dogfood.ts verify",
@@ -25,6 +29,7 @@
     "@alchemy.run/cloudflare": "2.0.0-beta.84"
   },
   "devDependencies": {
+    "@changesets/cli": "3.0.3",
     "@effect/platform-node": "4.0.1",
     "@oxlint/plugins": "1.88.0",
     "@remote-opencode/contracts": "workspace:*",

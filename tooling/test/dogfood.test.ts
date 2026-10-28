@@ -128,7 +128,15 @@ function runtimeFixture() {
   writeFileSync(path.join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages: []\n");
 
-  for (const workspace of ["brain", "contracts", "sandbox", "sprites", "pwa", "worker"]) {
+  for (const workspace of [
+    "brain",
+    "contracts",
+    "sandbox",
+    "sprites",
+    "fs-agent",
+    "pwa",
+    "worker",
+  ]) {
     const directory = path.join(root, workspace);
     mkdirSync(path.join(directory, "src"), { recursive: true });
     writeFileSync(path.join(directory, "src", "private.ts"), "must not ship");
@@ -137,7 +145,7 @@ function runtimeFixture() {
       JSON.stringify({ dependencies: { "@opencode/server": "2.1.2" } }),
     );
 
-    if (["brain", "contracts", "sandbox", "sprites"].includes(workspace)) {
+    if (["brain", "contracts", "sandbox", "sprites", "fs-agent"].includes(workspace)) {
       mkdirSync(path.join(directory, "dist"));
       writeFileSync(path.join(directory, "dist", "index.mjs"), "emitted");
     }
@@ -156,6 +164,9 @@ test("Brain runtime staging contains emitted code and manifests, never source or
   const identity = stageRuntime(root, staged);
   expect(stageRuntime(root, path.join(fixture(), "same"))).toBe(identity);
   expect(readFileSync(path.join(staged, "brain", "dist", "index.mjs"), "utf8")).toBe("emitted");
+  expect(readFileSync(path.join(staged, "fs-agent", "dist", "index.mjs"), "utf8")).toBe("emitted");
+  expect(existsSync(path.join(staged, "fs-agent", "package.json"))).toBe(true);
+  expect(existsSync(path.join(staged, "fs-agent", "src"))).toBe(false);
   expect(existsSync(path.join(staged, "brain", "src"))).toBe(false);
   expect(existsSync(path.join(staged, ".env"))).toBe(false);
   expect(existsSync(path.join(staged, "node_modules"))).toBe(false);

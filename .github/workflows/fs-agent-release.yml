@@ -1,0 +1,100 @@
+name: Release fs agent
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: fs-agent-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  select-mode:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: changesets/action/select-mode@v2
+        id: mode
+
+  version:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode == 'version'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: node pnpm ast-grep fnox
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @remote-opencode/pwa exec playwright install --with-deps chromium
+      - uses: changesets/action/version@v2
+        with:
+          script: pnpm run release:version
+          pr-title: Release fs agent
+          commit-message: Version fs agent and update the Brain pin
+
+  verify:
+    needs: select-mode
+    if: needs.select-mode.outputs.mode != 'version'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: node pnpm ast-grep fnox
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @remote-opencode/pwa exec playwright install --with-deps chromium
+      - run: pnpm run verify
+      - name: Reject unversioned artifact drift even when Changesets finds nothing to publish
+        if: needs.select-mode.outputs.mode == 'none'
+        run: pnpm run fs-agent:check-published
+      - uses: actions/upload-artifact@v4
+        if: needs.select-mode.outputs.mode == 'publish'
+        with:
+          name: fs-agent-dist
+          path: fs-agent/dist/
+          if-no-files-found: error
+
+  publish:
+    needs: [select-mode, verify]
+    if: needs.select-mode.outputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: fs-agent-dist
+          path: fs-agent/dist/
+      - name: Publish the verified package through Alchemy (npm OIDC)
+        run: pnpm exec alchemy deploy infra/fs-agent-release.run.ts --stage production --yes --no-input
+      - name: Require the exact workspace artifact to be published before any Brain release
+        run: pnpm run fs-agent:check-published

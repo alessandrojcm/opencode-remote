@@ -1,7 +1,7 @@
 # Publish the fs agent as a pinned npm package
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 31
 Slice: A
 Spec: [§8](../spec.md#8-security-stack-and-releases)
@@ -21,11 +21,89 @@ The fs agent is a published, self-contained npm package that the Brain pins to a
 
 ## Acceptance
 
-- [ ] `npm pack` output installs and runs on a clean machine with only `node`/`npm`, and serves `SandboxFilesRpcs` on stdio.
-- [ ] The Brain's existing file contract tests pass against the packaged agent.
+- [x] `npm pack` output installs and runs on a clean machine with only `node`/`npm`, and serves `SandboxFilesRpcs` on stdio. Proven with an isolated temporary npm install on the development machine.
+- [x] The Brain's existing file contract tests pass against the packaged agent.
 - [ ] CI rejects a Brain that pins an fs agent version which isn't published, or doesn't match the workspace package.
 - [ ] Publication choice and credentials recorded; no registry token on Sandboxes unless publication is private.
 
 ## References
 
 [ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), [release contract](28-brain-release-contract.md), [release pipeline](47-release-pipeline-and-emergency-rollback.md).
+
+## Comments
+
+### 2026-10-28 — Publication and versioning decisions
+
+The User approved public publication under their npm username `alessandrojcm`:
+`@alessandrojcm/remote-opencode-fs-agent`. They requested CI and versioning as part
+of this ticket. Implementation uses Changesets for explicit semver release PRs
+and a separate Alchemy Action stack for npm publication; it does not select the
+Brain release/recovery contract from tickets 28/47. The private GitHub repository
+remains private; GitHub OIDC avoids npm tokens on Sandboxes and in CI, but cannot
+generate npm provenance from this private repository.
+
+Actual publication requires owner npm login/initial publication and a trusted
+publisher for `alessandrojcm/opencode-durable-objects`, workflow
+`fs-agent-release.yml`. The local npm identity was unauthenticated at task start.
+See [release setup](../../../docs/fs-agent-releases.md).
+
+### 2026-10-28 — Local implementation verified; publication remains blocked
+
+The new workspace owns the filesystem implementation, RPC contract and protocol
+constant. Its CLI bundles all dependencies, reports protocol 1 on stderr, leaves
+stdout as ndjson RPC and exits on stdin EOF. The installed executable is tested
+through npm's generated bin link, without an installed Effect peer. Existing
+Brain import paths re-export the package's single contract; its dependency is
+exactly `workspace:0.1.0`. Dogfood runtime staging now carries the emitted package
+alongside the Brain; no live dogfood resources were changed.
+
+Changesets 3 opens semver release PRs and a version step updates the private
+Brain pin/lockfile without versioning the Brain. The separate Alchemy Action
+publishes through npm, checks immutable tarball integrity and accepts only an
+identical existing version on retry. Only the publish CI job gets npm OIDC;
+product verification runs first in a separate job. The release guard rejects an
+unpublished version, a drifting Brain pin and different bytes at an existing
+version. Release candidates remain locally testable before publication; ticket
+47 must place the registry guard before any actual Brain release.
+
+Verification: frozen installation and `mise exec -- pnpm run verify` pass, with
+428 passing tests and three pre-existing skips, including the existing Brain
+file contracts and isolated package install/RPC test. Local tests exercise a
+real Changesets patch bump, pin preservation, registry failures/integrity and a
+side-effect-free Alchemy plan. The actual Alchemy plan contains exactly one
+Action and no Cloudflare resources. Changesets' publish plan lists only the fs
+agent. Existing PWA chunk-size/npm config warnings are unchanged.
+
+The explicit `pnpm run fs-agent:check-published` gate fails as intended:
+`@alessandrojcm/remote-opencode-fs-agent@0.1.0 is not published; release it first`.
+The package is not published, npm trust is not configured, and the GitHub
+workflow has not been pushed/run. The last two acceptance items therefore remain
+unchecked; this ticket stays claimed, not resolved. No production deployment,
+real-Sprite acceptance or ticket 53 registry install/launch switch is claimed.
+
+### 2026-10-28 — Publication setup follow-up
+
+The User authenticated npm as `alessandrojcm` and authorized merging the product
+stack to activate the new release workflow. All version-control operations use
+GitButler. GitHub Actions may now create/approve release PRs; the repository's
+default workflow permission remains read-only. Native stacked PRs reject GitHub
+auto-merge, so whole-stack integration needs GitButler's merge operation rather
+than a GitHub API workaround.
+
+The initial Alchemy publish reproduced npm `EOTP`: npm login does not satisfy
+the separate publish/browser approval, and captured child stdio prevented the
+interactive handoff. A direct PTY publish exposed the browser challenge, but it
+expired before completion; publication/trusted-publisher setup is still pending.
+
+Reviewing the earlier failed GitHub verification found the workflow installed
+only Node/pnpm while `lint:effect` needs the pinned structural-search CLI and
+Secret tests need fnox. The shared verify job and new release verify/version
+jobs now install both tools. A three-case configuration regression failed on the
+old setup and passes with the correction; no product runtime behavior was changed.
+
+The publisher now inherits terminal stdio and reports a tagged publication error;
+its subprocess regression exercises real PTY streams and a nonzero npm exit.
+Fresh product verification passes 432 tests with the same three existing skips,
+plus build/typecheck/lint/format checks. The GitButler CLI required its vendored
+guide to be refreshed from 0.22.3 to 0.23.0; that documentation update is kept in
+a separate commit from the product changes.

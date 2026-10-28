@@ -1,0 +1,47 @@
+{
+  "name": "@alessandrojcm/remote-opencode-fs-agent",
+  "version": "0.1.0",
+  "description": "Remote OpenCode Sandbox filesystem RPC agent",
+  "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alessandrojcm/opencode-durable-objects.git",
+    "directory": "fs-agent"
+  },
+  "bin": {
+    "remote-opencode-fs-agent": "./dist/fs-agent.mjs"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "vp pack",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vp test run"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "4.0.1",
+    "effect": "4.0.1",
+    "glob": "13.0.5",
+    "typescript": "6.0.3"
+  },
+  "peerDependencies": {
+    "effect": "4.0.1"
+  },
+  "peerDependenciesMeta": {
+    "effect": {
+      "optional": true
+    }
+  }
+}

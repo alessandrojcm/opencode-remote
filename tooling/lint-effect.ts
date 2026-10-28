@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 /** Effect workspaces' production sources; `sandbox/` stays portable and Promise-based. */
 export const EFFECT_SOURCES = [
   "brain/src",
+  "fs-agent/src",
   "sprites/src",
   "worker/src",
   "contracts/src",

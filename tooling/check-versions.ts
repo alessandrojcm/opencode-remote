@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { Schema } from "effect";
 import { spritesSdkVersion } from "../sprites/src/metadata.ts";
+import { FS_AGENT_NAME } from "./fs-agent-release.ts";
 
 const DependencyVersions = Schema.Record(Schema.String, Schema.String);
 
@@ -27,6 +28,7 @@ export function checkVersions(root: string): string[] {
     "contracts/package.json",
     "sprites/package.json",
     "sandbox/package.json",
+    "fs-agent/package.json",
   ].map(read);
 
   const errors: string[] = [];
@@ -35,6 +37,21 @@ export function checkVersions(root: string): string[] {
     manifest.dependencies?.[name] ?? manifest.devDependencies?.[name];
 
   const rootManifest = manifests[0]!;
+
+  const fsAgent = Schema.decodeUnknownSync(
+    Schema.Struct({ name: Schema.String, version: Schema.String }),
+  )(JSON.parse(readFileSync(resolve(root, "fs-agent/package.json"), "utf8")));
+
+  const fsAgentPin = dependency(manifests[3]!, FS_AGENT_NAME);
+
+  if (fsAgent.name !== FS_AGENT_NAME || !/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(fsAgent.version))
+    errors.push("The fs agent must use its canonical npm name and an exact package version");
+
+  if (fsAgentPin !== `workspace:${fsAgent.version}`)
+    errors.push("Brain fs agent pin must exactly match the workspace package version");
+
+  if (Object.keys(manifests[7]!.dependencies ?? {}).length > 0)
+    errors.push("The fs agent package must have zero runtime dependencies");
 
   const workspace = Schema.decodeUnknownSync(Workspace)(
     parse(readFileSync(resolve(root, "pnpm-workspace.yaml"), "utf8")),

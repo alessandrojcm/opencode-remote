@@ -44,7 +44,7 @@ export const configDirectory = `${home}/.config/remote-opencode-dogfood`;
 export const uploadDirectory = `${home}/remote-opencode-bootstrap`;
 export const runtimeDirectory = `${home}/remote-opencode-runtime`;
 export const projectDirectory = "/projects/remote-opencode";
-const workspaces = ["brain", "contracts", "sandbox", "sprites", "pwa", "worker"];
+const workspaces = ["brain", "contracts", "sandbox", "sprites", "fs-agent", "pwa", "worker"];
 
 export function settings(environment: NodeJS.ProcessEnv): Settings {
   const value = Schema.decodeUnknownSync(Settings)({
@@ -130,7 +130,7 @@ export function stageRuntime(root: string, target: string): string {
     mkdirSync(destination);
     cpSync(path.join(root, workspace, "package.json"), path.join(destination, "package.json"));
 
-    if (["brain", "contracts", "sandbox", "sprites"].includes(workspace))
+    if (["brain", "contracts", "sandbox", "sprites", "fs-agent"].includes(workspace))
       cpSync(path.join(root, workspace, "dist"), path.join(destination, "dist"), {
         recursive: true,
       });

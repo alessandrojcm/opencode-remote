@@ -1,6 +1,6 @@
 # Effect architecture
 
-Applies to the Effect workspaces' production code: `brain/src`, `sprites/src`, `worker/src` and
+Applies to the Effect workspaces' production code: `brain/src`, `fs-agent/src`, `sprites/src`, `worker/src` and
 `contracts/src` and `pwa/src`. `sandbox/` stays portable and Promise-based. The PWA's one
 `ManagedRuntime` lives in `session/controller.svelte.ts`; components use that Promise-facing
 adapter, not Effect programs. Service-worker event callbacks are a separate browser context
@@ -37,7 +37,7 @@ a test. Every seam has all of these:
   provide `FetchHttpClient.Fetch` instead of injecting a `fetch` parameter
   (`worker/src/brain-rpc.ts`).
 
-Reference: `SandboxFiles` in `brain/src/files/sandbox-files.ts` (interface plus `SandboxFileBackend`
+Reference: `SandboxFiles` in `fs-agent/src/sandbox-files.ts` (interface plus `SandboxFileBackend`
 service), its agent and local backends, and `brain/test/sandbox-files.test.ts` (one contract, three
 implementations).
 

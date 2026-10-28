@@ -91,6 +91,7 @@ export default defineConfig({
       "pwa/vite.shell.config.ts",
       "worker/vitest.config.ts",
       "brain/vite.config.ts",
+      "fs-agent/vite.config.ts",
       "contracts/vite.config.ts",
       "sprites/vite.config.ts",
       "sandbox/vite.config.ts",

@@ -3,6 +3,7 @@ node_modules/
 .idea/
 .wrangler/
 dist/
+fs-agent/*.tgz
 build/
 .svelte-kit/
 .vite/

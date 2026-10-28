@@ -1,0 +1,331 @@
+import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { once } from "node:events";
+import type { AddressInfo } from "node:net";
+import { Effect, Layer } from "effect";
+import { scratchStack, toEffect } from "alchemy/Test/Core";
+import { InMemoryService, State } from "alchemy/State";
+import { expect, test } from "vite-plus/test";
+import { parse } from "yaml";
+import { PublishFsAgent } from "../../infra/fs-agent-release.run.ts";
+import {
+  checkPublished,
+  FS_AGENT_NAME,
+  packFsAgent,
+  publishFsAgent,
+  type FsAgentArtifact,
+} from "../fs-agent-release.ts";
+import { pinFsAgent } from "../pin-fs-agent.ts";
+
+const artifact: FsAgentArtifact = {
+  name: FS_AGENT_NAME,
+  version: "1.2.3",
+  integrity: "sha512-fixture",
+  tarball: "/not-a-real-tarball.tgz",
+};
+
+interface RegistryReply {
+  readonly name?: string | number;
+  readonly version?: string;
+  readonly dist?: { readonly integrity: string };
+}
+
+async function registryFixture(
+  status: number,
+  body: RegistryReply,
+  run: (url: string) => Promise<void>,
+) {
+  const server = createServer((_request, response) => {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
+  });
+
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  // SAFETY: the listening event above follows a TCP listen on 127.0.0.1, not a Unix socket.
+  const address = server.address() as AddressInfo;
+
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+}
+
+async function runInPty(command: string, args: string[], env: NodeJS.ProcessEnv) {
+  // BSD `script` accepts a command argv; util-linux requires its `-c` command
+  // string and `-e` propagates the command's exit status.
+  const scriptArgs =
+    process.platform === "darwin"
+      ? ["-q", "/dev/null", command, ...args]
+      : [
+          "-q",
+          "-e",
+          "-c",
+          [command, ...args]
+            .map((argument) => `'${argument.replaceAll("'", "'\"'\"'")}'`)
+            .join(" "),
+          "/dev/null",
+        ];
+  // `script` makes the terminal seen by npm. Python gives `script` a terminal too
+  // when this test runner's own stdio is a pipe.
+
+  const child = spawn(
+    "python3",
+    [
+      "-c",
+      "import os, pty, sys; raise SystemExit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))",
+      "script",
+      ...scriptArgs,
+    ],
+    { env },
+  );
+
+  let output = "";
+  child.stdout.on("data", (chunk: Buffer) => (output += chunk));
+  child.stderr.on("data", (chunk: Buffer) => (output += chunk));
+
+  const code = await new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  });
+
+  return { code, output };
+}
+
+test("only registry 404 means an unpublished fs agent", async () => {
+  await registryFixture(404, {}, async (url) => {
+    await expect(checkPublished(artifact, url)).resolves.toBe(false);
+  });
+
+  for (const status of [401, 403, 429, 500])
+    await registryFixture(status, {}, async (url) => {
+      await expect(checkPublished(artifact, url)).rejects.toThrow(`HTTP ${status}`);
+    });
+});
+
+test("requires the exact published name, version and artifact integrity", async () => {
+  const published = {
+    name: artifact.name,
+    version: artifact.version,
+    dist: { integrity: artifact.integrity },
+  };
+
+  await registryFixture(200, published, async (url) => {
+    await expect(checkPublished(artifact, url)).resolves.toBe(true);
+  });
+
+  for (const bad of [
+    { ...published, name: "unexpected-package" },
+    { ...published, version: "1.2.4" },
+    { ...published, dist: { integrity: "sha512-other" } },
+  ])
+    await registryFixture(200, bad, async (url) => {
+      await expect(checkPublished(artifact, url)).rejects.toThrow("bump the fs agent version");
+    });
+
+  await registryFixture(200, { name: 123 }, async (url) => {
+    await expect(checkPublished(artifact, url)).rejects.toThrow();
+  });
+});
+
+test("Alchemy plans one publish Action and no infrastructure resources", async () => {
+  const options = {
+    providers: Layer.empty,
+    state: Layer.succeed(State, InMemoryService({})),
+    stage: "test_fs_agent_release",
+    sidecar: false,
+  };
+
+  const scratch = scratchStack(options, "fs-agent-release");
+  const plan = await Effect.runPromise(toEffect(scratch.plan(PublishFsAgent(artifact)), options));
+
+  expect(Object.keys(plan.resources)).toEqual([]);
+  expect(Object.keys(plan.actions)).toEqual(["PublishFsAgent"]);
+});
+
+test("packs reproducibly and rejects a tarball changed after planning before any registry call", async () => {
+  const first = await packFsAgent(process.cwd());
+  const second = await packFsAgent(process.cwd());
+
+  expect(second.integrity).toBe(first.integrity);
+  expect(second.name).toBe(FS_AGENT_NAME);
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-altered-"));
+
+  try {
+    const tarball = resolve(root, "agent.tgz");
+    writeFileSync(tarball, "changed bytes");
+    await expect(publishFsAgent({ ...first, tarball })).rejects.toThrow("changed after planning");
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("publication retries accept an identical existing version without npm authentication", async () => {
+  const packed = await packFsAgent(process.cwd());
+
+  const published = {
+    name: packed.name,
+    version: packed.version,
+    dist: { integrity: packed.integrity },
+  };
+
+  await registryFixture(200, published, async (url) => {
+    await expect(publishFsAgent(packed, url)).resolves.toBe(`${packed.name}@${packed.version}`);
+    await expect(publishFsAgent(packed, url)).resolves.toBe(`${packed.name}@${packed.version}`);
+  });
+});
+
+test("npm publication inherits a terminal and surfaces its live 2FA error", async () => {
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-publish-pty-"));
+
+  try {
+    const bin = resolve(root, "bin");
+    mkdirSync(bin);
+    const tarball = resolve(root, "agent.tgz");
+    writeFileSync(tarball, "packed tarball");
+    writeFileSync(
+      resolve(bin, "npm"),
+      `#!/usr/bin/env node
+process.stderr.write("npm ERR! code EOTP\\nnpm ERR! Open https://npmjs.com/auth/cli/test\\n");
+process.stdout.write(JSON.stringify({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY, stderr: process.stderr.isTTY }) + "\\n");
+process.exitCode = 42;
+`,
+    );
+    chmodSync(resolve(bin, "npm"), 0o755);
+
+    const helper = resolve(root, "publish-helper.mts");
+    writeFileSync(
+      helper,
+      `import { publishFsAgent } from ${JSON.stringify(pathToFileURL(resolve("tooling/fs-agent-release.ts")).href)};
+try {
+  await publishFsAgent({
+    name: ${JSON.stringify(FS_AGENT_NAME)},
+    version: "1.2.3",
+    integrity: process.argv[2],
+    tarball: process.argv[3],
+  }, process.argv[4]);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
+}
+`,
+    );
+    const integrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
+    let result: Awaited<ReturnType<typeof runInPty>> | undefined;
+
+    await registryFixture(404, {}, async (url) => {
+      result = await runInPty(process.execPath, [helper, integrity, tarball, url], {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+      });
+    });
+
+    expect(result?.code).toBe(1);
+    expect(result?.output).toContain("npm ERR! code EOTP");
+    expect(result?.output).toContain('"stdin":true,"stdout":true,"stderr":true');
+    expect(result?.output).toContain("npm publish failed with exit code 42");
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("the publication gate refuses a drifting Brain pin before packing or contacting npm", async () => {
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-pin-"));
+
+  try {
+    mkdirSync(resolve(root, "brain"));
+    mkdirSync(resolve(root, "fs-agent"));
+    writeFileSync(
+      resolve(root, "fs-agent/package.json"),
+      JSON.stringify({ name: FS_AGENT_NAME, version: "0.1.0" }),
+    );
+    writeFileSync(
+      resolve(root, "brain/package.json"),
+      JSON.stringify({ dependencies: { [FS_AGENT_NAME]: "workspace:*" } }),
+    );
+    await expect(packFsAgent(root)).rejects.toThrow("Brain fs agent pin must exactly match");
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("Changesets bumps only the public package and the version step updates the private Brain pin", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-version-"));
+
+  try {
+    for (const directory of ["fs-agent", "brain", ".changeset"])
+      mkdirSync(resolve(root, directory));
+
+    writeFileSync(
+      resolve(root, "package.json"),
+      JSON.stringify({ private: true, packageManager: "pnpm@12.14.0" }),
+    );
+    writeFileSync(resolve(root, "pnpm-workspace.yaml"), "packages:\n  - fs-agent\n  - brain\n");
+    writeFileSync(
+      resolve(root, "fs-agent/package.json"),
+      JSON.stringify({ name: FS_AGENT_NAME, version: "0.1.0" }),
+    );
+    writeFileSync(
+      resolve(root, "brain/package.json"),
+      JSON.stringify({
+        name: "@remote-opencode/brain",
+        version: "0.0.0",
+        private: true,
+        description: "keep this metadata",
+        dependencies: { [FS_AGENT_NAME]: "workspace:0.1.0" },
+      }),
+    );
+    writeFileSync(resolve(root, ".changeset/config.json"), readFileSync(".changeset/config.json"));
+    writeFileSync(
+      resolve(root, ".changeset/fix.md"),
+      `---\n"${FS_AGENT_NAME}": patch\n---\n\nFix file reads.\n`,
+    );
+
+    const result = spawnSync(
+      process.execPath,
+      [resolve("node_modules/@changesets/cli/bin.js"), "version"],
+      { cwd: root, encoding: "utf8" },
+    );
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    pinFsAgent(root);
+    const agent = JSON.parse(readFileSync(resolve(root, "fs-agent/package.json"), "utf8"));
+    const brain = JSON.parse(readFileSync(resolve(root, "brain/package.json"), "utf8"));
+
+    expect(agent.version).toBe("0.1.1");
+    expect(brain.version).toBe("0.0.0");
+    expect(brain.description).toBe("keep this metadata");
+    expect(brain.dependencies[FS_AGENT_NAME]).toBe("workspace:0.1.1");
+    expect(readFileSync(resolve(root, "fs-agent/CHANGELOG.md"), "utf8")).toContain(
+      "Fix file reads.",
+    );
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("the release workflow separates verification and GitHub writes from npm OIDC", () => {
+  const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
+
+  expect(workflow.on.push.branches).toEqual(["main"]);
+  expect(workflow.permissions).toEqual({});
+  expect(workflow.jobs.verify.permissions).toEqual({ contents: "read" });
+  expect(workflow.jobs.version.permissions).toEqual({
+    contents: "write",
+    "pull-requests": "write",
+  });
+  expect(workflow.jobs.publish.permissions).toEqual({ contents: "read", "id-token": "write" });
+  expect(workflow.jobs.publish.needs).toEqual(["select-mode", "verify"]);
+  expect(workflow.jobs.publish.if).toBe("needs.select-mode.outputs.mode == 'publish'");
+  expect(workflow.jobs.verify.if).toBe("needs.select-mode.outputs.mode != 'version'");
+  expect(workflow.jobs.publish.steps.at(-1).run).toBe("pnpm run fs-agent:check-published");
+  expect(JSON.stringify(workflow)).not.toContain("NPM_TOKEN");
+});

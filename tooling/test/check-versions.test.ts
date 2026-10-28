@@ -22,6 +22,32 @@ test("rejects a Sprites SDK pin that drifts from its workerd metadata shim", () 
   });
 });
 
+test("rejects an fs agent workspace version that differs from the Brain's exact pin", () => {
+  withVersionFixture((root) => {
+    const file = resolve(root, "brain/package.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    manifest.dependencies["@alessandrojcm/remote-opencode-fs-agent"] = "workspace:*";
+    writeFileSync(file, JSON.stringify(manifest));
+
+    expect(checkVersions(root)).toContain(
+      "Brain fs agent pin must exactly match the workspace package version",
+    );
+  });
+});
+
+test("rejects runtime dependencies in the standalone fs agent package", () => {
+  withVersionFixture((root) => {
+    const file = resolve(root, "fs-agent/package.json");
+    const manifest = JSON.parse(readFileSync(file, "utf8"));
+    manifest.dependencies = { effect: "4.0.1" };
+    writeFileSync(file, JSON.stringify(manifest));
+
+    expect(checkVersions(root)).toContain(
+      "The fs agent package must have zero runtime dependencies",
+    );
+  });
+});
+
 function withVersionFixture(run: (root: string) => void) {
   const root = mkdtempSync(resolve(tmpdir(), "remote-opencode-versions-"));
 
@@ -35,6 +61,7 @@ function withVersionFixture(run: (root: string) => void) {
       "contracts/package.json",
       "sprites/package.json",
       "sandbox/package.json",
+      "fs-agent/package.json",
       "brain/node_modules/@opencode/server/package.json",
       "pwa/node_modules/@opencode/client/package.json",
       "node_modules/vite-plus/package.json",

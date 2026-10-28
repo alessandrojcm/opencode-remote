@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * The fs agent: this machine's files served as `SandboxFilesRpcs` (newline-delimited JSON
  * RPC) on stdin/stdout. The Brain's agent file backend uploads the bundle to a Sandbox and
@@ -10,7 +11,21 @@ import * as NodeStdio from "@effect/platform-node/NodeStdio";
 import { Layer } from "effect";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 import { LocalFiles } from "./local.ts";
-import { SandboxFilesHandlers, SandboxFilesRpcs } from "./rpc.ts";
+import { SANDBOX_FILES_PROTOCOL_VERSION, SandboxFilesHandlers, SandboxFilesRpcs } from "./rpc.ts";
+
+// effect-boundary: Node process entrypoint reports its protocol before the ndjson RPC stream.
+function reportStartup() {
+  process.stderr.write(`${JSON.stringify({ protocolVersion: SANDBOX_FILES_PROTOCOL_VERSION })}\n`);
+}
+
+// effect-boundary: Node process entrypoint must terminate when its stdio RPC peer closes stdin.
+function terminateOnEof() {
+  process.stdin.once("end", () => process.exit(0));
+}
+
+reportStartup();
+
+terminateOnEof();
 
 RpcServer.layer(SandboxFilesRpcs).pipe(
   Layer.provide(SandboxFilesHandlers),
