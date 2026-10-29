@@ -1,7 +1,7 @@
 # Publish the fs agent as a pinned npm package
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 31
 Slice: A
 Spec: [§8](../spec.md#8-security-stack-and-releases)
@@ -23,7 +23,7 @@ The fs agent is a published, self-contained npm package that the Brain pins to a
 
 - [x] `npm pack` output installs and runs on a clean machine with only `node`/`npm`, and serves `SandboxFilesRpcs` on stdio. Proven with an isolated temporary npm install on the development machine.
 - [x] The Brain's existing file contract tests pass against the packaged agent.
-- [ ] CI rejects a Brain that pins an fs agent version which isn't published, or doesn't match the workspace package.
+- [x] CI rejects a Brain that pins an fs agent version which isn't published, or doesn't match the workspace package.
 - [x] Publication choice and credentials recorded; no registry token on Sandboxes unless publication is private.
 
 ## References
@@ -211,3 +211,13 @@ packing refuses a non-executable `bin` entry, and a patch Changeset releases
 `0.1.2`. Branch `task/52-bin-mode` is stacked on `fix-keepalive`; it has not been
 pushed. The remaining acceptance item closes once `0.1.2` is published by CI and a
 subsequent no-release `main` run passes the check.
+
+### 2026-10-29 — Resolved: 0.1.2 published through OIDC
+
+PRs 12–13 landed on `main` through GitButler. Release PR 15 bumped only the agent
+to `0.1.2` and the Brain pin; its merge ran release run 40869299230, whose verify
+and OIDC publish jobs passed and whose in-job check confirmed the published bytes.
+`0.1.2` is `latest` on npm with an executable bin. A fresh macOS build passes
+`fs-agent:check-published`, and a manual no-release run (40870300748) passed the
+same gate on Linux. `0.1.1` remains published with a `0644` bin; npm sets bin
+modes on install, so it is left in place. Brain release gating stays with ticket 47.
