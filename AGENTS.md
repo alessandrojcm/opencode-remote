@@ -6,6 +6,7 @@ Experiment: OpenCode V2 (unforked) embedded in our own server on a Fly.io **brai
 
 ## Product development
 
+- `.opencode/plugins/entire.ts` is Entire's dual V1/V2 template from `entireio/cli` main (PR #2854). The pinned `entire` 0.12.2 only writes the V1-only plugin, which OpenCode 2 rejects, so don't run `entire enable` with it. Wait for a release with OpenCode 2 support; it also moves the file to `.opencode/plugin/`. Turn-end transcript export also needs that release.
 - Local OpenCode V2 plugins import `@opencode/plugin`, supplied by the host runtime; plain Node resolution checks bypass that loader and cannot establish a missing plugin dependency. Verify loading with `opencode plugin list`.
 - Node runs both the Brain and tooling; pnpm is the sole package manager, with both pinned through mise. Node-executed TypeScript scripts need explicit `.ts` relative imports. Keep Effect's node-shared/SQL overrides aligned with its OpenCode-pinned version; newer patches can require exports missing from that version.
 - Sprites workerd consumers need `spritesMetadataAlias()` in build/test configs and the scoped `SpriteExec` service (`worker/src/sprites-exec.ts`) instead of the Node-only `Sprites.exec`; read [Sprites integration](sprites/README.md) before changing either transport or running the resource-creating live smoke.

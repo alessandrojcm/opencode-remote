@@ -1,5 +1,6 @@
 [tools]
 ast-grep = "0.51.0"
+entire = "0.12.3-nightly.202610290619.38ef30056"
 flyctl = "latest"
 fnox = { version = "1.40.0", matching_regex = '^fnox-.*\.(tar\.gz|zip)$' }
 node = "26.12.0"
