@@ -115,7 +115,9 @@ See [compatibility results](docs/toolchain-26.md) for exact versions and probes.
 
 The fs agent has its own [Changesets/Alchemy release workflow](docs/fs-agent-releases.md):
 reviewed semver release PRs, exact Brain pins and npm OIDC publishing. It is separate
-from Cloudflare deployment and the still-undecided Brain release pipeline.
+from Cloudflare deployment and the Brain release pipeline. The
+[product update proposal](docs/product-updates.md) records coordinated release
+delivery and safe PWA activation; the release contract and implementation remain open.
 
 Frontend/Svelte conventions and the anti-slop checks are documented in
 [frontend quality](docs/agents/frontend-quality.md). All generic and Effect

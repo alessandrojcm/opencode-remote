@@ -189,7 +189,7 @@ Source: [12](issues/12-previews-and-background-jobs.md). Warm wake and browser H
 - Pin the OpenCode client to the Brain's exact OpenCode version and pin Effect with it. CI checks alignment; the PWA shows a startup version-mismatch bar.
 - Wrap `@fly/sprites` in an Effect service. In workerd, replace its package-metadata read through a bundler alias and use our own exec WebSocket upgrade path. Use documented Sprites interfaces only.
 - Alchemy v2, exactly pinned, owns Cloudflare deployment resources. Runtime Preview/Tunnel changes use the Control plane runtime service, not an Alchemy reconciliation loop. No Alchemy-managed Sprites.
-- GitHub Actions releases PWA/Worker together after the Brain; keep RPC changes additive for one release. Brain plugin releases hot-reload; server changes restart. Brain delivery and broken-release recovery mechanics remain undecided.
+- GitHub Actions releases PWA/Worker together after the Brain; keep RPC changes additive for one release. Brain plugin releases hot-reload; server changes restart. The [recorded product update proposal](../../docs/product-updates.md) recommends CI-delivered verified Brain artifacts, separate staging/activation and out-of-band recovery; ticket 28 still settles the exact delivery/recovery contract. Ticket 47 owns the pipeline and ticket 55 owns product update detection and safe PWA refresh, distinct from the upstream OpenCode-version warning.
 - Production plus local development only. Local auth uses JWTs signed by a test key; never disable verification. Vitest, Cloudflare's Vitest plugin and Playwright against a local seams server are the planned test tools.
 
 Sources: [04](issues/04-credentials-and-rebuild.md), [05](issues/05-worker-to-sprite-proxy.md), [06](issues/06-pwa-sign-in-and-api-contract.md), [25](issues/25-control-plane-stack.md).
@@ -201,7 +201,7 @@ These are not permission to choose a new architecture silently. Resolve each bef
 | Item | What is missing | Affects |
 |---|---|---|
 | Blueprint contract | Format, version identity, Project setup structure, validation/testing and Secret injection | Project creation, Reset, out-of-date detection |
-| Brain releases | Delivery transport, retained versions, rollback and recovery when deploy itself breaks | Safe production updates |
+| Brain releases | [Update direction recorded](../../docs/product-updates.md); artifact authentication, retention, safe activation, compatibility metadata and migration/rollback policy remain with ticket 28 | Safe production updates and browser activation (47/55) |
 | Non-Project Sessions | Config repo editing and loose-chat design | “Edit in a Session” and in-app config conflict resolution |
 | Backup/recovery contract | Adapter/copy selection, coverage, consistency/cutover, recovery-point expectations; unexplained Litestream gap | Move/rebuild guarantees |
 | Push production protocol | Contract specified ([ticket 44](issues/44-push-delivery-contract.md), [push delivery contract](../../docs/push-delivery.md)). Still unverified: the implementation, a real tap/wake through a sleeping Brain and an expired Sign-in, provider-specific responses, and visible OS delivery | Reliable away-from-phone workflow; iOS remains parked |
@@ -214,7 +214,7 @@ Cold wake latency has not been characterised. Existing timings are probe evidenc
 
 ## 10. Proposed delivery slices and acceptance
 
-Implementation tickets: [delivery backlog](delivery.md) (26–49). Open decisions have separate prerequisite tickets; parked work remains deferred.
+Implementation tickets: [delivery backlog](delivery.md) (26–55). Open decisions have separate prerequisite tickets; parked work remains deferred.
 
 Each slice must pass build, typecheck and relevant tests. Run deployed integration checks where a local fake cannot prove the boundary. Reuse spike findings, not their proof status.
 
@@ -249,4 +249,7 @@ Each slice must pass build, typecheck and relevant tests. Run deployed integrati
 
 - Resolve push coordination and prove durable subscription ownership, visible-Session suppression, completion/permission/question delivery, bounded failure handling and actual notification tap through sleep/expired Sign-in. Report visible desktop delivery separately; do not gate on parked iOS proof.
 - Resolve Brain release/recovery mechanics and selected backup/copy contract. Exercise upgrade, failed-release recovery, Brain move/rebuild, credential restoration and orphan reporting without automatic deletion.
+- Exercise product update detection and coherent browser refresh across the
+  Brain-first release window, including unsent input, multiple tabs and clients
+  beyond the supported compatibility window (ticket 55).
 - Re-check routed internals at the chosen OpenCode pin, verify client compatibility, apply the concrete egress policy and measure real usage/cost before calling the product a daily driver.
