@@ -1,6 +1,6 @@
 {
   "name": "@alessandrojcm/remote-opencode-fs-agent",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Remote OpenCode Sandbox filesystem RPC agent",
   "license": "UNLICENSED",
   "repository": {
