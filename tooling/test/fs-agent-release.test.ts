@@ -339,6 +339,38 @@ test("the publication gate refuses a drifting Brain pin before packing or contac
   }
 });
 
+test("packing refuses an fs agent bin that lost its executable mode", async () => {
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-mode-"));
+
+  try {
+    mkdirSync(resolve(root, "brain"));
+    mkdirSync(resolve(root, "fs-agent/dist"), { recursive: true });
+    writeFileSync(
+      resolve(root, "fs-agent/package.json"),
+      JSON.stringify({
+        name: FS_AGENT_NAME,
+        version: "0.1.0",
+        bin: { agent: "./dist/agent.mjs" },
+        files: ["dist"],
+      }),
+    );
+    writeFileSync(
+      resolve(root, "brain/package.json"),
+      JSON.stringify({ dependencies: { [FS_AGENT_NAME]: "workspace:0.1.0" } }),
+    );
+    const bin = resolve(root, "fs-agent/dist/agent.mjs");
+    writeFileSync(bin, "#!/usr/bin/env node\n");
+
+    chmodSync(bin, 0o644);
+    await expect(packFsAgent(root)).rejects.toThrow("dist/agent.mjs is not executable");
+
+    chmodSync(bin, 0o755);
+    await expect(packFsAgent(root)).resolves.toMatchObject({ version: "0.1.0" });
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
 test("Changesets bumps only the public package and the version step updates the private Brain pin", () => {
   const root = mkdtempSync(resolve(tmpdir(), "fs-agent-version-"));
 
@@ -410,4 +442,19 @@ test("the release workflow separates verification and GitHub writes from npm OID
   expect(workflow.jobs.verify.if).toBe("needs.select-mode.outputs.mode != 'version'");
   expect(workflow.jobs.publish.steps.at(-1).run).toBe("pnpm run fs-agent:check-published");
   expect(JSON.stringify(workflow)).not.toContain("NPM_TOKEN");
+});
+
+test("the release artifact carries the verified build as a mode-preserving tar", () => {
+  const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
+
+  const upload = workflow.jobs.verify.steps.find(
+    (step: { uses?: string }) => step.uses === "actions/upload-artifact@v4",
+  );
+
+  const runs = (job: string) =>
+    workflow.jobs[job].steps.map((step: { run?: string }) => step.run ?? "").join("\n");
+
+  expect(upload.with.path).toBe("fs-agent-dist.tar");
+  expect(runs("verify")).toContain("tar -cf fs-agent-dist.tar -C fs-agent dist");
+  expect(runs("publish")).toContain("tar -xf fs-agent-dist.tar -C fs-agent");
 });

@@ -192,3 +192,22 @@ actual publish run 40783209035 passed full verification but npm returned
 OIDC exchange failure by default. A failure-only, credential-safe diagnostic
 step is being added to separate missing request credentials from registry
 rejection without printing tokens, request URLs or raw npm debug logs.
+
+### 2026-10-29 — OIDC publication succeeded; artifact dropped the bin mode
+
+The diagnostics on run 40785298594 showed GitHub OIDC credentials present and a
+404 from npm's token exchange: the package had no trusted publisher. The User
+created one from the CLI (`npm trust github … --file fs-agent-release.yml
+--repo alessandrojcm/opencode-durable-objects --allow-publish`), and rerunning the
+failed job published `0.1.1` through OIDC, followed by a passing in-job
+`fs-agent:check-published`.
+
+A fresh local build still failed that check with different bytes. The contents
+match, but `dist/fs-agent.mjs` is `0644` in `0.1.1` and `0755` in fresh builds
+and in `0.1.0`: `actions/upload-artifact` drops file modes between the verify and
+publish jobs. Every later no-release push to `main` would therefore fail the
+check against the immutable `0.1.1`. The workflow now carries `dist` as a tar,
+packing refuses a non-executable `bin` entry, and a patch Changeset releases
+`0.1.2`. Branch `task/52-bin-mode` is stacked on `fix-keepalive`; it has not been
+pushed. The remaining acceptance item closes once `0.1.2` is published by CI and a
+subsequent no-release `main` run passes the check.

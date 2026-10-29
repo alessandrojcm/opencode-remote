@@ -70,11 +70,15 @@ jobs:
       - name: Reject unversioned artifact drift even when Changesets finds nothing to publish
         if: needs.select-mode.outputs.mode == 'none'
         run: pnpm run fs-agent:check-published
+      # Upload a tar, not the directory: Actions artifacts drop file modes such as the bin's +x.
+      - name: Archive the verified fs agent build with its file modes
+        if: needs.select-mode.outputs.mode == 'publish'
+        run: tar -cf fs-agent-dist.tar -C fs-agent dist
       - uses: actions/upload-artifact@v4
         if: needs.select-mode.outputs.mode == 'publish'
         with:
           name: fs-agent-dist
-          path: fs-agent/dist/
+          path: fs-agent-dist.tar
           if-no-files-found: error
 
   publish:
@@ -95,7 +99,8 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: fs-agent-dist
-          path: fs-agent/dist/
+      - name: Restore the verified fs agent build with its file modes
+        run: tar -xf fs-agent-dist.tar -C fs-agent && rm fs-agent-dist.tar
       - name: Publish the verified package through Alchemy (npm OIDC)
         run: pnpm exec alchemy deploy infra/fs-agent-release.run.ts --stage production --yes --no-input
       - name: Report credential-safe npm OIDC failure diagnostics

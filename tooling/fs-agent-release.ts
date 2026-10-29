@@ -10,12 +10,20 @@ const exec = promisify(execFile);
 export const NPM_REGISTRY = "https://registry.npmjs.org";
 export const FS_AGENT_NAME = "@alessandrojcm/remote-opencode-fs-agent";
 
-const Manifest = Schema.Struct({ name: Schema.String, version: Schema.String });
+const Manifest = Schema.Struct({
+  name: Schema.String,
+  version: Schema.String,
+  bin: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+});
 
 const BrainManifest = Schema.Struct({ dependencies: Schema.Record(Schema.String, Schema.String) });
 
 const PackResult = Schema.Array(
-  Schema.Struct({ filename: Schema.String, integrity: Schema.String }),
+  Schema.Struct({
+    filename: Schema.String,
+    integrity: Schema.String,
+    files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.Number })),
+  }),
 );
 
 const Published = Schema.Struct({
@@ -73,12 +81,21 @@ export async function packFsAgent(root: string): Promise<FsAgentArtifact> {
   if (packs.length !== 1 || !pack || pack.filename !== pack.filename.split("/").at(-1))
     throw new Error("npm pack did not return exactly one tarball filename");
 
+  // Tar modes are part of the integrity; a CI artifact round-trip once dropped the bin's +x.
+  for (const target of Object.values(manifest.bin ?? {})) {
+    const path = target.replace(/^\.\//, "");
+    const file = pack.files.find((entry) => entry.path === path);
+
+    if (!file || (file.mode & 0o111) === 0)
+      throw new Error(`fs agent bin ${path} is not executable in the packed tarball`);
+  }
+
   const tarball = resolve(destination, pack.filename);
   const actual = integrity(await readFile(tarball));
 
   if (actual !== pack.integrity) throw new Error("npm pack integrity does not match its tarball");
 
-  return { ...manifest, tarball, integrity: actual };
+  return { name: manifest.name, version: manifest.version, tarball, integrity: actual };
 }
 
 /** Only a 404 means unpublished; auth, registry and network failures must stop a release. */
