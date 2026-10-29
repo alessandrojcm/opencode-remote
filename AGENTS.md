@@ -38,6 +38,7 @@ Experiment: OpenCode V2 (unforked) embedded in our own server on a Fly.io **brai
 
 - Use **GitButler (`but`)** for commits, branches, merges, history edits and pushes. Load the `gitbutler` skill before version-control writes; read-only Git inspection is fine. Keep the existing GitButler workspace setup rather than reinitialising it.
 - Inspect selected dirty changes with `but diff`; use `but status` for stack/branch placement. Commit only the requested files/hunks to an explicit target branch, preserving unrelated work. Run product verification before committing or pushing; neither is authorised unless the User asks.
+- If `but` prints `AGENT ACTION REQUIRED` for an outdated skill, run `but skill check --update` once and reload the skill; it refreshes `.agents/skills/gitbutler/` from the installed CLI.
 
 ## Project references
 

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type HoldInfo, type HoldOwner } from "@remote-opencode/contracts";
 import { Context, Duration, Effect, Layer, Ref, Schedule, Semaphore, type Scope } from "effect";
-import { SpriteTasks } from "./sprite-tasks.ts";
+import { isSpriteTaskName, SpriteTasks } from "./sprite-tasks.ts";
 
 export interface AcquireOptions {
   /** How long the hold lasts without a renewal: an owner that stops renewing has abandoned it. */
@@ -42,16 +42,24 @@ export interface TaskHoldsOptions {
 const key = (owner: HoldOwner) => `${owner.kind}\u0000${owner.id}`;
 
 /**
- * The Sprite Task name for an owner: `brain-<kind>-<id>` when the ID is already in the Tasks
- * API's safe alphabet, otherwise a readable prefix plus a hash of the exact owner, so two owners
- * never share (and so never release) one Task.
+ * The Sprite Task name for an owner: `brain-<kind>-<id>` when the ID already uses the Tasks API's
+ * lowercase, numeric, and dash alphabet, otherwise a readable normalized prefix plus a hash of
+ * the exact owner, so two owners never share (and so never release) one Task.
  */
 export function taskName(owner: HoldOwner) {
-  if (/^[A-Za-z0-9_.-]{1,120}$/.test(owner.id)) return `brain-${owner.kind}-${owner.id}`;
+  if (owner.id.length <= 120 && isSpriteTaskName(owner.id))
+    return `brain-${owner.kind}-${owner.id}`;
 
   const hash = createHash("sha256").update(key(owner)).digest("hex").slice(0, 16);
 
-  return `brain-${owner.kind}-${owner.id.replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 80)}-${hash}`;
+  const readable = owner.id
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+    .replace(/-+$/g, "");
+
+  return `brain-${owner.kind}-${readable ? `${readable}-` : ""}${hash}`;
 }
 
 interface Held {

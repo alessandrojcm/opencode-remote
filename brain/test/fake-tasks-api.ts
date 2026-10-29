@@ -20,6 +20,14 @@ export function fakeTasksApi(socket: string) {
 
       const name = decodeURIComponent(request.url?.replace(/^\/v1\/tasks\/?/, "") ?? "");
 
+      if (name && !/^[a-z0-9-]+$/.test(name)) {
+        response
+          .writeHead(400)
+          .end("task name must contain only lowercase letters, numbers, and dashes");
+
+        return;
+      }
+
       if (request.method === "PUT" && name) {
         const { expire } = Schema.decodeUnknownSync(Upsert)(body);
 

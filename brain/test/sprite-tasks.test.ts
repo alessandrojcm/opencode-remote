@@ -49,6 +49,16 @@ function contract(name: string, layer: () => Layer.Layer<SpriteTasks>) {
       await run(Effect.flatMap(SpriteTasks, (tasks) => tasks.remove("brain-oauth-b")));
     });
 
+    test("rejects task names outside the Sprite Tasks API alphabet", async () => {
+      const error = await run(
+        Effect.flatMap(SpriteTasks, (tasks) => tasks.upsert("brain_turn_B", "1 minute")).pipe(
+          Effect.flip,
+        ),
+      );
+
+      expect(error._tag).toBe("SpriteTaskError");
+    });
+
     test("removing a task that is gone succeeds", async () => {
       await expect(
         run(Effect.flatMap(SpriteTasks, (tasks) => tasks.remove("never-held"))),

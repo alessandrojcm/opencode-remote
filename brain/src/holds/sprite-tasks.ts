@@ -8,6 +8,9 @@ export const SPRITE_API_SOCKET = "/.sprite/api.sock";
 /** A task lasts at most an hour; the runtime refuses longer expiries. */
 export const MAX_TASK_EXPIRY = Duration.hours(1);
 
+/** Names accepted by the Sprite Tasks API. */
+export const isSpriteTaskName = (name: string) => /^[a-z0-9-]+$/.test(name);
+
 export interface SpriteTask {
   readonly name: string;
   readonly expiresAt: string;
@@ -45,6 +48,13 @@ function expirySeconds(expire: Duration.Input) {
   const millis = Duration.toMillis(Duration.min(Duration.fromInputUnsafe(expire), MAX_TASK_EXPIRY));
 
   return Math.max(1, Math.ceil(millis / 1000));
+}
+
+function invalidTaskName(operation: string, name: string) {
+  return new SpriteTaskError({
+    operation: `${operation} ${name}`,
+    detail: "task name must contain only lowercase letters, numbers, and dashes",
+  });
 }
 
 export class SpriteTasks extends Context.Service<SpriteTasks, SpriteTasksInterface>()(
@@ -141,19 +151,25 @@ export class SpriteTasks extends Context.Service<SpriteTasks, SpriteTasksInterfa
       });
 
       return SpriteTasks.of({
-        upsert: (name, expire) =>
-          Effect.gen(function* () {
+        upsert: (name, expire) => {
+          if (!isSpriteTaskName(name)) return Effect.fail(invalidTaskName("PUT", name));
+
+          return Effect.gen(function* () {
             const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
 
             yield* Ref.update(tasks, (held) => ({
               ...held,
               [name]: now + expirySeconds(expire) * 1000,
             }));
-          }),
-        remove: (name) =>
-          Ref.update(tasks, (held) =>
+          });
+        },
+        remove: (name) => {
+          if (!isSpriteTaskName(name)) return Effect.fail(invalidTaskName("DELETE", name));
+
+          return Ref.update(tasks, (held) =>
             Object.fromEntries(Object.entries(held).filter(([task]) => task !== name)),
-          ),
+          );
+        },
         list: live.pipe(
           Effect.map((held) =>
             Object.entries(held).map(([name, expires]) => ({

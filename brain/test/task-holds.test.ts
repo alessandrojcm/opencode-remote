@@ -30,6 +30,10 @@ const owners = Effect.flatMap(TaskHolds, (holds) => holds.holds).pipe(
 const turn = (id: string) => ({ kind: "turn", id });
 
 describe("TaskHolds", () => {
+  test("turn Session IDs produce task names accepted by the Sprite Tasks API", () => {
+    expect(taskName(turn("ses_1Ab2Cd3"))).toMatch(/^brain-turn-[a-z0-9-]+$/);
+  });
+
   test("each owner holds its own Sprite Task; releasing one leaves the others", async () => {
     const result = await run(
       Effect.gen(function* () {
@@ -54,7 +58,7 @@ describe("TaskHolds", () => {
     const lifecycle = taskName({ kind: "lifecycle", id: "/projects/o/a" });
     const oauth = taskName({ kind: "oauth", id: "state/1" });
 
-    expect(result.before).toEqual([lifecycle, oauth, "brain-turn-ses_1"].sort());
+    expect(result.before).toEqual([lifecycle, oauth, taskName(turn("ses_1"))].sort());
     expect(result.after).toEqual([lifecycle, oauth].sort());
     expect(result.owners).toEqual(["lifecycle:/projects/o/a", "oauth:state/1"]);
   });
@@ -205,7 +209,7 @@ describe("TaskHolds", () => {
       failing(2),
     );
 
-    expect(result).toEqual(["brain-turn-ses_1"]);
+    expect(result).toEqual([taskName(turn("ses_1"))]);
   });
 
   test("a Tasks API that stays down keeps the hold and retries on the next heartbeat", async () => {
@@ -231,17 +235,18 @@ describe("TaskHolds", () => {
 
     expect(result).toEqual({
       before: [],
-      after: ["brain-turn-ses_1"],
+      after: [taskName(turn("ses_1"))],
       owners: ["turn:ses_1"],
     });
   });
 
   test("owners whose IDs only differ in unsafe characters hold separate Tasks", async () => {
+    const slash = { kind: "oauth", id: "a/b" };
+    const underscore = { kind: "oauth", id: "a_b" };
+
     const result = await run(
       Effect.gen(function* () {
         const holds = yield* TaskHolds;
-        const slash = { kind: "oauth", id: "a/b" };
-        const underscore = { kind: "oauth", id: "a_b" };
 
         yield* holds.acquire(slash, { for: "5 minutes" });
         yield* holds.acquire(underscore, { for: "5 minutes" });
@@ -252,6 +257,6 @@ describe("TaskHolds", () => {
     );
 
     expect(new Set(result.names).size).toBe(2);
-    expect(result.tasks).toEqual(["brain-oauth-a_b"]);
+    expect(result.tasks).toEqual([taskName(underscore)]);
   });
 });
