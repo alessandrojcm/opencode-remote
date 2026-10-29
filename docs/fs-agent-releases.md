@@ -35,8 +35,9 @@ The release job checks registry publication **after** publishing. Every future
 Brain release job (tickets 28/47) must run `pnpm run fs-agent:check-published` after
 build and before deployment. That command rejects both an unpublished pin and an
 artifact that differs from the immutable published version. Do not bypass it to
-deploy a release candidate. Ticket 53 still owns registry installation and launch;
-until then, the Brain uploads the packaged agent bundle as before.
+deploy a release candidate: Sandboxes install the pinned version from the registry
+(`SandboxFsAgent`, see the [Brain README](../brain/README.md#fs-agent-install-and-launch)), so a
+Brain that pins an unpublished version cannot start its file backend.
 
 The release-PR job uses `GITHUB_TOKEN`, which does not trigger other workflows.
 The version script therefore verifies the resulting tree before creating/updating

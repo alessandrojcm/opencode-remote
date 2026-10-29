@@ -2,7 +2,9 @@ import { NodeHttpServer } from "@effect/platform-node";
 import { ConfigProvider, Effect, FileSystem, Layer, Redacted } from "effect";
 import { HttpClient, HttpServer, HttpServerResponse } from "effect/http";
 import { describe, expect, test } from "vite-plus/test";
+import brainPackage from "../package.json" with { type: "json" };
 import { BrainConfigError, brainConfig } from "../src/config.ts";
+import { FS_AGENT_NAME } from "../src/files/sandbox-fs-agent.ts";
 import { brainApplication } from "../src/server.ts";
 
 /** Serves the Brain application in-process on a free port, with a stand-in OpenCode server. */
@@ -92,6 +94,20 @@ describe("brainConfig", () => {
         routes: [{ prefix: "/projects/a", sandbox: "sbx-a" }],
       },
     });
+  });
+
+  test("installs the pinned registry fs agent unless BRAIN_FS_AGENT_PACKAGE names another", async () => {
+    const version = brainPackage.dependencies[FS_AGENT_NAME].replace("workspace:", "");
+    const pinned = await readConfig({ BRAIN_PASSWORD: "secret" });
+
+    expect(pinned.fsAgent).toEqual({ spec: `${FS_AGENT_NAME}@${version}`, version });
+
+    const tarball = await readConfig({
+      BRAIN_PASSWORD: "secret",
+      BRAIN_FS_AGENT_PACKAGE: "/tmp/fs-agent.tgz",
+    });
+
+    expect(tarball.fsAgent).toEqual({ spec: "/tmp/fs-agent.tgz", version });
   });
 
   test("fails with a tagged error without a password", async () => {

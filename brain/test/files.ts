@@ -1,16 +1,17 @@
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, FileSystem, Layer } from "effect";
 import { RpcTest } from "effect/rpc";
-import { agentFileBackend, findAgentBundle, type AgentBundle } from "../src/files/agent.ts";
+import { agentFileBackend } from "../src/files/agent.ts";
 import { LocalFileBackend, LocalFiles } from "../src/files/local.ts";
 import { rpcSandboxFiles, SandboxFilesHandlers, SandboxFilesRpcs } from "../src/files/rpc.ts";
 import { SandboxFileBackend, type SandboxFiles } from "../src/files/sandbox-files.ts";
+import { SandboxFsAgent, type FsAgentPackage } from "../src/files/sandbox-fs-agent.ts";
 import { BrainSpawner } from "../src/routing/spawner.ts";
 import { BrainProcess, SandboxTransports } from "../src/routing/transport.ts";
+import { freshInstallRoot, packFsAgent } from "./fs-agent-package.ts";
 
-export const bundle = await Effect.runPromise(
-  findAgentBundle().pipe(Effect.provide(NodeFileSystem.layer)),
-);
+/** The workspace fs agent as a tarball, installed into a root of its own. */
+export const agentPackage: FsAgentPackage = { ...packFsAgent(), root: freshInstallRoot() };
 
 export const nodeFileSystem = Effect.runSync(
   Effect.gen(function* () {
@@ -84,10 +85,13 @@ export function recordingTransports(
   );
 }
 
-/** The production agent file backend, started through `transports` (this machine by default). */
+/** The production agent file backend, launched through `transports` (this machine by default). */
 export function agentBackend(
-  agent: AgentBundle = bundle,
+  agent: FsAgentPackage = agentPackage,
   transports: Layer.Layer<SandboxTransports | BrainSpawner | BrainProcess> = LocalTransports,
 ): Layer.Layer<SandboxFileBackend | SandboxTransports | BrainSpawner | BrainProcess> {
-  return agentFileBackend(agent).pipe(Layer.provideMerge(transports));
+  return agentFileBackend.pipe(
+    Layer.provide(SandboxFsAgent.layer(agent)),
+    Layer.provideMerge(transports),
+  );
 }
