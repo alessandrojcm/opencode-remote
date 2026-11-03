@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_614311b8d63f5cdaac2eabe41eb38ac4",
+  "agent_id": "ses_e5ee478e8ffeYhF0WvFpdh3dY6",
+  "subagent_type": "browser",
+  "task_description": "Resume phone visual inspection",
+  "started_at": "2026-11-03T11:14:04.783Z",
+  "completed_at": "2026-11-03T11:14:14.79744Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

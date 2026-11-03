@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_a94181b529c45398bcae4114e280cf5c",
+  "agent_id": "ses_e5e544652ffeKkV1R7wMsoRLKY",
+  "subagent_type": "indexer",
+  "task_description": "Locate file-search contract source",
+  "started_at": "2026-11-03T13:49:08.397Z",
+  "completed_at": "2026-11-03T13:50:00.477354Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

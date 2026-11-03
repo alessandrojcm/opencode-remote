@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_e077eda95d37517eb9de9995596fc7c3",
+  "agent_id": "ses_e5ee478e8ffeYhF0WvFpdh3dY6",
+  "subagent_type": "browser",
+  "task_description": "Inspect phone chat rendering",
+  "started_at": "2026-11-03T11:11:38.259Z",
+  "completed_at": "2026-11-03T11:12:14.838799Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

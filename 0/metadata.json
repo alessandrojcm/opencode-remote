@@ -1,0 +1,13 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01M6GYWV0J6WMZM49X4NXP7JSJ",
+  "session_id": "ses_e5f007fd1ffeOcMDXMFlbJjqll",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-03T15:02:00.643712Z",
+  "branch": "gitbutler/workspace",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "agent": "OpenCode",
+  "model": "global.openai.gpt-6.1-sol",
+  "turn_id": "ccd93a7e34c5"
+}

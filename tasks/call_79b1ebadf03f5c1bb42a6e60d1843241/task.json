@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_79b1ebadf03f5c1bb42a6e60d1843241",
+  "agent_id": "ses_e5efe32d8ffeLBljwVwht5bYuL",
+  "subagent_type": "build",
+  "task_description": "Anchor transcript rows",
+  "started_at": "2026-11-03T10:48:31.984Z",
+  "completed_at": "2026-11-03T15:01:58.596259Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

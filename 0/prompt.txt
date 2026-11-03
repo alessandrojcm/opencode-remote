@@ -1,0 +1,5 @@
+okay we can now dogfood this but i want to do it from the phone, so let's focus now on making the pwa usable; it's ok if it does not have projects support yet (dogfooding through ssh does not have it either) but i want the pwa to at least have parity with the @opencode web ui when it comes to chat: slash commands, skills, @-ing files, diffs, thinking traces, etc. feel free to look atht the opencode web-ui and copy that with svelte. shadcn-sveltge has https://www.shadcn-svelte.com/docs/ai-elements elements, for other high-perf components pierre.computer has https://diffs.com/ and https://trees.software/ and code highlighting https://diffs.com/highlights feel free to use their skills
+
+---
+
+look at the split pane and http://localhost:5173/ it does not seem to work

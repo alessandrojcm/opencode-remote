@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_d05f38d1ec155e96960e530e42df53a2",
+  "agent_id": "ses_e5e9d4df9ffeUOv7jqyc6cQkxF",
+  "subagent_type": "build",
+  "task_description": "Polish transcript and approvals",
+  "started_at": "2026-11-03T12:29:22.31Z",
+  "completed_at": "2026-11-03T12:39:46.069784Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
