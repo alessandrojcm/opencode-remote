@@ -200,6 +200,7 @@ const projectBody = Effect.fn("BrainRelay.projectBody")(function* (
     }
 
     case "session.prompt":
+    case "session.command":
       if (body.files !== undefined) yield* checkAttachments(body.files, directory);
 
       return body;

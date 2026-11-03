@@ -68,10 +68,10 @@ becomes `/api/oc/api/session`. The hand-written policy is
 [`src/gateway-policy.ts`](src/gateway-policy.ts), not the client/RPC schema:
 each admitted route names its operation and path parameters.
 It admits the initial Session slice: Project discovery, model/agent selection,
-Session creation/read/prompt/interrupt, messages, permission/form replies,
-Files/Changes/revert, Project shell and transient Pty operations.
-Prompt attachments are limited to inline data or canonical `file:` URIs inside
-the selected Working copy; a file mention cannot read the Brain's local disk.
+Project command/skill discovery, Session creation/read/prompt/command/compact/shell/interrupt,
+messages, permission/form replies, Files/Changes/revert, Project shell and transient Pty operations.
+Prompt and command attachments are limited to inline data or canonical `file:` URIs inside the
+selected Working copy; a file mention cannot read the Brain's local disk.
 
 All Project/Session operations require one `location[directory]` query value,
 including operations for which the upstream client does not normally send it.

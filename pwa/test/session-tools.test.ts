@@ -4,6 +4,7 @@ import { render } from "vitest-browser-svelte";
 import SessionWorkspace from "../src/lib/components/SessionWorkspace.svelte";
 import SandboxTerminal from "../src/lib/components/SandboxTerminal.svelte";
 import { createSessionController } from "../src/lib/session/controller.svelte.js";
+import type { TerminalRenderer } from "../src/lib/session/terminal-renderer.js";
 import { SignInIdentity } from "../src/lib/session/identity.js";
 import { directory, fixtureBrain, sessionID } from "./fixtures/brain.js";
 
@@ -60,14 +61,17 @@ test("files, changes and file attachments use the selected Working copy", async 
   const screen = await render(SessionWorkspace, { app, destination: { directory, sessionID } });
 
   try {
-    await screen.getByRole("button", { name: "src/", exact: true }).click();
-    await expect.element(screen.getByRole("button", { name: "src/main.ts" })).toBeVisible();
-    await screen.getByRole("button", { name: "Up" }).click();
-    await screen.getByRole("button", { name: "README.md", exact: true }).click();
-    await expect.element(screen.getByText("Hello from Sandbox")).toBeVisible();
-    await screen.getByRole("button", { name: "Changes", exact: true }).click();
-    await expect.element(screen.getByText("README.md · modified · +1 −0")).toBeVisible();
-    await screen.getByRole("button", { name: "@file" }).click();
+    await screen.getByRole("button", { name: "Files & changes", exact: true }).click();
+    await page.getByRole("button", { name: "src/", exact: true }).click();
+    await expect.element(page.getByRole("button", { name: "src/main.ts" })).toBeVisible();
+    await page.getByRole("button", { name: "Up" }).click();
+    await page.getByRole("button", { name: "README.md", exact: true }).click();
+    await expect.element(page.getByText("Hello from Sandbox")).toBeVisible();
+    await page.getByRole("tab", { name: "Changes", exact: true }).click();
+    await expect.element(page.getByText("README.md · modified · +1 −0")).toBeVisible();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await screen.getByRole("button", { name: "Add context" }).click();
+    await page.getByRole("menuitem", { name: "@file", exact: true }).click();
     await screen.getByRole("button", { name: "@README.md" }).click();
     await screen.getByRole("textbox", { name: "Message" }).fill("Review this file");
     await screen.getByRole("button", { name: "Send", exact: true }).click();
@@ -184,21 +188,35 @@ test("Sandbox terminal reconnects after a socket closes and is removed on close"
   const screen = await render(SessionWorkspace, { app, destination: { directory, sessionID } });
 
   try {
+    await screen.getByRole("button", { name: "Terminal", exact: true }).click();
     await screen.getByRole("button", { name: "Open Sandbox terminal" }).click();
     await expect.element(screen.getByText("Sandbox terminal connected")).toBeVisible();
+    expect(
+      document.querySelector(".terminal-host")!.getBoundingClientRect().height,
+    ).toBeGreaterThan(200);
+    await expect
+      .element(screen.getByRole("textbox", { name: "Terminal input and output" }))
+      .toBeVisible();
     await expect
       .poll(() => createBody)
       .toMatchObject({ cwd: directory, title: expect.stringMatching(/^Remote PWA /) });
     await expect.poll(() => sizes.length).toBeGreaterThan(0);
+    expect(sizes[0]).toMatchObject({
+      size: { rows: expect.any(Number), cols: expect.any(Number) },
+    });
     await userEvent.keyboard("pwd{Enter}");
     await expect.poll(() => input.join("")).toContain("pwd\r");
+    sockets[0]!.onmessage?.({ data: "hello" });
+    await screen.getByRole("searchbox", { name: "Find" }).fill("hello");
+    await expect.element(screen.getByText("1 matches", { exact: true })).toBeVisible();
+    await screen.getByRole("button", { name: "Next match" }).click();
     const url = new URL(sockets[0]!.url);
     expect(url.searchParams.get("location[directory]")).toBe(directory);
     expect(url.pathname).toBe("/api/oc/api/pty/pty_one/connect");
-    sockets[0]!.onmessage?.({ data: "hello" });
     sockets[0]!.close();
     await screen.getByRole("button", { name: "Reconnect" }).click();
     await expect.poll(() => sockets.length).toBe(2);
+    expect(input.join("")).toBe("pwd\r");
     expect(new URL(sockets[1]!.url).searchParams.get("cursor")).toBe("5");
     await screen.getByRole("button", { name: "Close terminal" }).click();
     await expect.poll(() => removed).toBe(true);
@@ -241,10 +259,12 @@ test("revert failure and missing Session snapshots are shown rather than claimed
   const screen = await render(SessionWorkspace, { app, destination: { directory, sessionID } });
 
   try {
-    await screen.getByRole("button", { name: "Session changes" }).click();
+    await screen.getByRole("button", { name: "Files & changes", exact: true }).click();
+    await page.getByRole("tab", { name: "Session changes" }).click();
     await expect
-      .element(screen.getByText(/Older snapshots may be unavailable after a Reset/))
+      .element(page.getByText(/Older snapshots may be unavailable after a Reset/))
       .toBeVisible();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     await screen.getByRole("button", { name: "Revert to here" }).click();
     await screen.getByRole("button", { name: "Confirm revert" }).click();
     await expect.element(screen.getByText(/Could not revert this step/)).toBeVisible();
@@ -591,6 +611,7 @@ test("a retained PWA terminal can be found and explicitly closed after reopening
   const screen = await render(SessionWorkspace, { app, destination: { directory, sessionID } });
 
   try {
+    await screen.getByRole("button", { name: "Terminal", exact: true }).click();
     await screen.getByRole("button", { name: "Open Sandbox terminal" }).click();
     await expect.poll(() => exists).toBe(true);
     await screen.getByRole("button", { name: "Disconnect", exact: true }).click();
@@ -612,6 +633,7 @@ test("a retained PWA terminal can be found and explicitly closed after reopening
     });
 
     try {
+      await reopened.getByRole("button", { name: "Terminal", exact: true }).click();
       await expect.element(reopened.getByText(/pty_retained/)).toBeVisible();
       await reopened.getByRole("button", { name: "Close saved terminal" }).click();
       await expect.poll(() => removed).toBe(true);
@@ -667,6 +689,7 @@ test.each(["create", "token", "remove"] as const)(
     const screen = await render(SessionWorkspace, { app, destination: { directory, sessionID } });
 
     try {
+      await screen.getByRole("button", { name: "Terminal", exact: true }).click();
       await screen.getByRole("button", { name: "Open Sandbox terminal" }).click();
 
       if (failure === "create")
@@ -725,6 +748,7 @@ test("closing during Pty creation removes the eventual Pty", async () => {
   const screen = await render(SessionWorkspace, { app, destination: { directory, sessionID } });
 
   try {
+    await screen.getByRole("button", { name: "Terminal", exact: true }).click();
     await screen.getByRole("button", { name: "Open Sandbox terminal" }).click();
     await expect.poll(() => requested).toBe(true);
     await screen.getByRole("button", { name: "Close terminal" }).click();
@@ -765,7 +789,7 @@ test("terminal initialization failure is visible and does not create a Pty", asy
     app,
     directory,
     close: () => {},
-    loader: () => Promise.reject(new Error("init failed")),
+    rendererLoader: () => Promise.reject(new Error("init failed")),
   });
 
   try {
@@ -777,6 +801,59 @@ test("terminal initialization failure is visible and does not create a Pty", asy
     );
   } finally {
     await screen.unmount();
+    await app.dispose();
+  }
+});
+
+test("a renderer that finishes loading after unmount is destroyed without opening a Pty", async () => {
+  const brain = fixtureBrain();
+  let finishRenderer: (renderer: TerminalRenderer) => void = () => {};
+  let makeRenderer: (() => Promise<TerminalRenderer>) | undefined;
+  const destroyed = vi.fn();
+
+  const renderer = {
+    rows: 24,
+    cols: 80,
+    write: vi.fn(),
+    focus: vi.fn(),
+    search: vi.fn(),
+    findNext: () => false,
+    findPrevious: () => false,
+    clearSearch: vi.fn(),
+    destroy: destroyed,
+  };
+
+  const app = createSessionController(
+    "https://pwa.test",
+    SignInIdentity.layerTest("fixture"),
+    brain.layer,
+  );
+
+  const screen = await render(SandboxTerminal, {
+    app,
+    directory,
+    close: () => {},
+    rendererLoader: async () => ({
+      createTerminalRenderer: async () => {
+        makeRenderer = () =>
+          new Promise<TerminalRenderer>((resolve) => {
+            finishRenderer = resolve;
+          });
+
+        return makeRenderer();
+      },
+    }),
+  });
+
+  try {
+    await expect.poll(() => makeRenderer).toBeTypeOf("function");
+    await screen.unmount();
+    finishRenderer(renderer);
+    await expect.poll(() => destroyed).toHaveBeenCalledOnce();
+    expect(brain.requests.some((request) => new URL(request.url).pathname.endsWith("/pty"))).toBe(
+      false,
+    );
+  } finally {
     await app.dispose();
   }
 });

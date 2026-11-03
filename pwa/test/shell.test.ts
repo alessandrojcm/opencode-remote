@@ -19,6 +19,7 @@ test.each([false, true])(
             file: Schema.String,
             src: Schema.optional(Schema.String),
             assets: Schema.optional(Schema.Array(Schema.String)),
+            css: Schema.optional(Schema.Array(Schema.String)),
           }),
         ),
       ),
@@ -29,12 +30,34 @@ test.each([false, true])(
       ),
     );
 
-    const ghostty = Object.values(manifest).find((entry) =>
-      entry.src?.endsWith("/ghostty-web/dist/ghostty-web.js"),
+    const terminal = Object.values(manifest).find(
+      (entry) => entry.src === "src/lib/session/terminal-renderer.ts",
     );
 
-    if (!ghostty) throw new Error("Ghostty module missing from build manifest");
-    const terminalAssets = [ghostty.file, ...(ghostty.assets ?? [])].map((file) => `/${file}`);
+    if (!terminal) throw new Error("wterm renderer missing from build manifest");
+
+    const terminalAssets = [
+      terminal.file,
+      ...(terminal.assets ?? []),
+      ...(terminal.css ?? []),
+      ...Object.values(manifest).flatMap((entry) =>
+        entry.src?.includes("/@wterm/") ? [entry.file] : [],
+      ),
+    ].map((file) => `/${file}`);
+
+    expect(terminalAssets.some((file) => file.endsWith(".wasm"))).toBe(true);
+
+    const rendererAssets = Object.values(manifest)
+      .filter(
+        (entry) =>
+          entry.src?.includes("/@pierre/") ||
+          entry.src?.includes("/shiki/dist/langs/") ||
+          entry.src?.includes("/shiki/dist/wasm") ||
+          entry.src?.includes("/@shikijs/langs/") ||
+          entry.src?.includes("/@shikijs/themes/"),
+      )
+      .map((entry) => `/${entry.file}`);
+
     const requested: string[] = [];
     let fixtureEvents = false;
 
@@ -190,6 +213,11 @@ test.each([false, true])(
       expect(shell.every((entry) => !terminalAssets.includes(new URL(entry.url).pathname))).toBe(
         true,
       );
+      expect(rendererAssets.length).toBeGreaterThan(0);
+      expect(rendererAssets.every((asset) => !requested.includes(asset))).toBe(true);
+      expect(shell.every((entry) => !rendererAssets.includes(new URL(entry.url).pathname))).toBe(
+        true,
+      );
       fixtureEvents = true;
       await page.route("**/api/oc/**", async (route) => {
         const path = new URL(route.request().url()).pathname.replace("/api/oc", "");
@@ -250,6 +278,7 @@ test.each([false, true])(
         });
       });
       await page.goto(`${origin}/?directory=%2Fprojects%2Fone&session=ses_one`);
+      await page.getByRole("button", { name: "Terminal", exact: true }).click();
       await page.getByRole("button", { name: "Open Sandbox terminal" }).click();
       await expect.poll(() => requested).toContain(terminalAssets[0]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(

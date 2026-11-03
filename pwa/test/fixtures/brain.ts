@@ -1,6 +1,14 @@
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { SessionMessage, Form, Permission, Model, Agent } from "@opencode/client/effect";
+import {
+  SessionMessage,
+  Form,
+  Permission,
+  Model,
+  Agent,
+  Command,
+  Skill,
+} from "@opencode/client/effect";
 import type { Schema } from "effect";
 
 export const directory = "/projects/one";
@@ -40,6 +48,8 @@ export function fixtureBrain() {
   const forms: Schema.Codec.Encoded<typeof Form.Info>[] = [];
   const models: Schema.Codec.Encoded<typeof Model.Info>[] = [];
   const agents: Schema.Codec.Encoded<typeof Agent.Info>[] = [];
+  const commands: Schema.Codec.Encoded<typeof Command.Info>[] = [];
+  const skills: Schema.Codec.Encoded<typeof Skill.Info>[] = [];
 
   const session = () => ({
     id: selectedID,
@@ -116,6 +126,32 @@ export function fixtureBrain() {
       return Response.json({
         location: { directory },
         data: path === "/api/model" ? models : agents,
+      });
+
+    if (path === "/api/command" || path === "/api/skill")
+      return Response.json({
+        location: { directory },
+        data: path === "/api/command" ? commands : skills,
+      });
+
+    if (path.endsWith("/command") || path.endsWith("/shell")) {
+      running = true;
+      emit("session.execution.started", { sessionID });
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (path.endsWith("/compact"))
+      return Response.json({
+        location: { directory },
+        data: {
+          id: "msg_compact",
+          sessionID,
+          type: "compaction",
+          payload: {},
+          delivery: "steer",
+          time: { created: 3 },
+        },
       });
 
     if (path === "/api/session" && request.method === "POST") {
@@ -202,6 +238,8 @@ export function fixtureBrain() {
     forms,
     models,
     agents,
+    commands,
+    skills,
     get connections() {
       return streams.size;
     },

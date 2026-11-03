@@ -4,7 +4,7 @@ import { Effect } from "effect";
 
 export const createHighlighter = Effect.tryPromise(() =>
   createHighlighterCore({
-    themes: [import("shiki/themes/github-light.mjs")],
+    themes: [import("shiki/themes/github-light.mjs"), import("shiki/themes/github-dark.mjs")],
     langs: [
       import("shiki/langs/javascript.mjs"),
       import("shiki/langs/typescript.mjs"),

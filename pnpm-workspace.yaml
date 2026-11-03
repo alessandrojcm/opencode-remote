@@ -27,6 +27,9 @@ minimumReleaseAgeExclude:
   - "@opencode/simulation@2.1.2"
   - "@opencode/util@2.1.2"
   - marked@18.1.2
+  - "@wterm/core@0.5.8"
+  - "@wterm/dom@0.5.8"
+  - "@wterm/ghostty@0.5.8"
 
 overrides:
   effect: 4.0.1

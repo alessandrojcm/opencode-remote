@@ -1,7 +1,7 @@
 import { self } from "$app/service-worker";
 import { immutable } from "$app/manifest";
 import { version } from "$app/env";
-import terminalAssets from "virtual:terminal-lazy-assets";
+import optionalAssets from "virtual:optional-lazy-assets";
 
 const prefix = "remote-opencode-shell-";
 const cacheName = `${prefix}${version}`;
@@ -10,7 +10,7 @@ const shell = [
   "/",
   "/favicon.svg",
   "/manifest.webmanifest",
-  ...immutable.map((asset) => `/${asset.path}`).filter((asset) => !terminalAssets.includes(asset)),
+  ...immutable.map((asset) => `/${asset.path}`).filter((asset) => !optionalAssets.includes(asset)),
 ];
 
 const assets = new Set(shell);

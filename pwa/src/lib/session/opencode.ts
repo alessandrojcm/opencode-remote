@@ -4,6 +4,8 @@ import {
   OpenCode,
   Session,
   type Agent,
+  type Command,
+  type Skill,
   type Form,
   type FileSystem,
   type Model,
@@ -18,6 +20,7 @@ import type {
   SessionListOutput,
   SessionDiffOutput,
   VcsStatusOutput,
+  SessionPromptInput,
 } from "@opencode/client/effect/api";
 import { Context, Effect, Layer, Schema, Stream } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
@@ -42,6 +45,8 @@ const apiError = <E>(error: E): ApiError => {
 const WorkingDirectory = Context.Reference<string>("@remote-opencode/pwa/WorkingDirectory", {
   defaultValue: () => "",
 });
+
+export type PromptContext = Pick<SessionPromptInput, "skills" | "agents" | "files">;
 
 export interface OpenCodeTransportInterface {
   readonly files: (
@@ -90,15 +95,33 @@ export interface OpenCodeTransportInterface {
     sessionID: Session.ID,
     text: string,
     paths: readonly string[],
+    context?: PromptContext,
+  ) => Effect.Effect<void, ApiError>;
+  readonly runCommand: (
+    directory: string,
+    sessionID: Session.ID,
+    name: string,
+    text: string,
+    paths: readonly string[],
+    context?: PromptContext,
+  ) => Effect.Effect<void, ApiError>;
+  readonly compact: (directory: string, sessionID: Session.ID) => Effect.Effect<void, ApiError>;
+  readonly shell: (
+    directory: string,
+    sessionID: Session.ID,
+    command: string,
   ) => Effect.Effect<void, ApiError>;
   readonly interrupt: (directory: string, sessionID: Session.ID) => Effect.Effect<void, ApiError>;
   readonly info: Effect.Effect<string, ApiError>;
   readonly projects: Effect.Effect<readonly Project.Info[], ApiError>;
   readonly active: Effect.Effect<SessionActiveOutput, ApiError>;
-  readonly catalog: (
-    directory: string,
-  ) => Effect.Effect<
-    { readonly models: readonly Model.Info[]; readonly agents: readonly Agent.Info[] },
+  readonly catalog: (directory: string) => Effect.Effect<
+    {
+      readonly models: readonly Model.Info[];
+      readonly agents: readonly Agent.Info[];
+      readonly commands: readonly Command.Info[];
+      readonly skills: readonly Skill.Info[];
+    },
     ApiError
   >;
   readonly create: (directory: string) => Effect.Effect<Session.Info, ApiError>;
@@ -185,13 +208,31 @@ export class OpenCodeTransport extends Context.Service<
             Effect.mapError(apiError),
           );
 
+        const attachments = (
+          directory: string,
+          paths: readonly string[],
+          context?: PromptContext,
+        ) => ({
+          ...context,
+          files: [
+            ...paths.map((path) => ({
+              uri: `file://${`${directory}/${path}`.split("/").map(encodeURIComponent).join("/")}`,
+              name: path,
+            })),
+            ...(context?.files ?? []),
+          ],
+        });
+
         return OpenCodeTransport.of({
           files: (directory, path) =>
             at(directory, client.file.list({ path })).pipe(Effect.map((result) => result.data)),
           findFiles: (directory, query) =>
-            at(directory, client.file.find({ query, type: "file", limit: 50 })).pipe(
-              Effect.map((result) => result.data),
-            ),
+            at(
+              directory,
+              query.trim()
+                ? client.file.find({ query, type: "file", limit: 50 })
+                : client.file.list({ path: "." }),
+            ).pipe(Effect.map((result) => result.data)),
           readFile: (directory, path) =>
             at(
               directory,
@@ -252,12 +293,22 @@ export class OpenCodeTransport extends Context.Service<
           projects: client.project.list().pipe(Effect.timeout(30_000), Effect.mapError(apiError)),
           active: client.session.active().pipe(Effect.timeout(30_000), Effect.mapError(apiError)),
           catalog: Effect.fn("OpenCodeTransport.catalog")(function* (directory) {
-            const [models, agents] = yield* Effect.all(
-              [at(directory, client.model.list()), at(directory, client.agent.list())],
-              { concurrency: 2 },
+            const [models, agents, commands, skills] = yield* Effect.all(
+              [
+                at(directory, client.model.list()),
+                at(directory, client.agent.list()),
+                at(directory, client.command.list()),
+                at(directory, client.skill.list()),
+              ],
+              { concurrency: 4 },
             );
 
-            return { models: models.data, agents: agents.data };
+            return {
+              models: models.data,
+              agents: agents.data,
+              commands: commands.data,
+              skills: skills.data,
+            };
           }),
           create: (directory) =>
             Schema.decodeUnknownEffect(AbsolutePath)(directory).pipe(
@@ -300,18 +351,29 @@ export class OpenCodeTransport extends Context.Service<
 
             return messages;
           }),
-          send: (directory, sessionID, text, paths) =>
+          send: (directory, sessionID, text, paths, context) =>
             at(
               directory,
               client.session.prompt({
                 sessionID,
                 text,
-                files: paths.map((path) => ({
-                  uri: `file://${`${directory}/${path}`.split("/").map(encodeURIComponent).join("/")}`,
-                  name: path,
-                })),
+                ...attachments(directory, paths, context),
               }),
             ).pipe(Effect.asVoid),
+          runCommand: (directory, sessionID, name, text, paths, context) =>
+            at(
+              directory,
+              client.session.command({
+                sessionID,
+                name,
+                text,
+                ...attachments(directory, paths, context),
+              }),
+            ),
+          compact: (directory, sessionID) =>
+            at(directory, client.session.compact({ sessionID })).pipe(Effect.asVoid),
+          shell: (directory, sessionID, command) =>
+            at(directory, client.session.shell({ sessionID, command })),
           interrupt: (directory, sessionID) =>
             at(directory, client.session.interrupt({ sessionID })).pipe(Effect.asVoid),
         });

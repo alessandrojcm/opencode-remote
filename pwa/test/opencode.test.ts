@@ -2,7 +2,7 @@ import { Effect, Layer, Result, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { expect, test } from "vite-plus/test";
 import { OpenCodeTransport } from "../src/lib/session/opencode.js";
-import { Session } from "@opencode/client/effect";
+import { Session, Skill } from "@opencode/client/effect";
 
 test("the pinned client reads Project Sessions with gateway scope and Sign-in headers", async () => {
   const requests: Request[] = [];
@@ -92,4 +92,89 @@ test("message pagination lets the opaque cursor carry order after the first page
   );
   expect(requests[0]!.searchParams.get("order")).toBe("asc");
   expect(requests[1]!.searchParams.has("order")).toBe(false);
+});
+
+test("chat commands, skills, compact and shell use the pinned scoped API, not literal prompts", async () => {
+  const requests: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    requests.push(request);
+    const path = new URL(request.url).pathname;
+
+    if (request.method === "GET")
+      return Response.json({ location: { directory: "/projects/one" }, data: [] });
+
+    if (path.endsWith("/compact"))
+      return Response.json({
+        location: { directory: "/projects/one" },
+        data: {
+          id: "msg_compact",
+          sessionID: "ses_one",
+          type: "compaction",
+          payload: {},
+          delivery: "steer",
+          time: { created: 3 },
+        },
+      });
+
+    return new Response(null, { status: 204 });
+  };
+
+  const layer = OpenCodeTransport.layer("https://pwa.test/api/oc", "fixture").pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const api = yield* OpenCodeTransport;
+      expect(yield* api.catalog("/projects/one")).toEqual({
+        models: [],
+        agents: [],
+        commands: [],
+        skills: [],
+      });
+      yield* api.runCommand(
+        "/projects/one",
+        Session.ID.make("ses_one"),
+        "review",
+        "Check the boundary",
+        ["src/a b.ts"],
+        {
+          skills: [{ id: Skill.ID.make("security-audit") }],
+          agents: [{ name: "build" }],
+          files: [{ uri: "data:text/plain;base64,aGVsbG8=", name: "notes.txt" }],
+        },
+      );
+      yield* api.compact("/projects/one", Session.ID.make("ses_one"));
+      yield* api.shell("/projects/one", Session.ID.make("ses_one"), "pnpm test");
+    }).pipe(Effect.provide(layer)),
+  );
+  expect(requests.map((request) => new URL(request.url).pathname)).toEqual([
+    "/api/oc/api/model",
+    "/api/oc/api/agent",
+    "/api/oc/api/command",
+    "/api/oc/api/skill",
+    "/api/oc/api/session/ses_one/command",
+    "/api/oc/api/session/ses_one/compact",
+    "/api/oc/api/session/ses_one/shell",
+  ]);
+
+  for (const request of requests) {
+    expect(new URL(request.url).searchParams.get("location[directory]")).toBe("/projects/one");
+    expect(request.headers.get("x-sign-in-id")).toBe("fixture");
+    expect(request.headers.get("x-requested-with")).toBe("XMLHttpRequest");
+  }
+
+  expect(await requests[4]!.json()).toMatchObject({
+    name: "review",
+    text: "Check the boundary",
+    skills: [{ id: "security-audit" }],
+    agents: [{ name: "build" }],
+    files: [
+      { uri: "file:///projects/one/src/a%20b.ts", name: "src/a b.ts" },
+      { name: "notes.txt" },
+    ],
+  });
 });

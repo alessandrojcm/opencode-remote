@@ -3,6 +3,10 @@ import type { FileSystem } from "@opencode/client/effect";
 import type { SessionDiffOutput } from "@opencode/client/effect/api";
 import type { SessionController } from "../session/controller.svelte.js";
 import { Button } from "./ui/button/index.js";
+import * as Tabs from "./ui/tabs/index.js";
+import CodeBlock from "./CodeBlock.svelte";
+import DiffPatch from "./DiffPatch.svelte";
+import { languageForPath } from "./transcript-tools.js";
 import { onMount } from "svelte";
 
 let {
@@ -24,6 +28,7 @@ let diffs = $state.raw<SessionDiffOutput>([]);
 let loading = $state(false);
 let error = $state("");
 let generation = 0;
+let expanded = $state<Record<string, boolean>>({});
 
 async function load(next = path) {
   const current = ++generation;
@@ -75,7 +80,8 @@ async function openFile(file: string) {
   }
 }
 
-function choose(next: typeof tab) {
+function choose(next: string) {
+  if (next !== "files" && next !== "changes" && next !== "session") return;
   tab = next;
   void load();
 }
@@ -89,68 +95,76 @@ onMount(() => {
 });
 </script>
 
-<section aria-label="Session tools" class="space-y-3 rounded-xl border p-4">
-  <div class="flex flex-wrap gap-2">
-    <Button variant={tab === "files" ? "default" : "outline"} onclick={() => choose("files")}
-      >Files</Button
-    >
-    <Button variant={tab === "changes" ? "default" : "outline"} onclick={() => choose("changes")}
-      >Changes</Button
-    >
-    <Button variant={tab === "session" ? "default" : "outline"} onclick={() => choose("session")}
-      >Session changes</Button
-    >
-    <Button
-      variant="outline"
-      onclick={() => {
-        void load();
-      }}>Refresh</Button
-    >
-  </div>
-  {#if loading}<p role="status">Loading…</p>{/if}
-  {#if error}<p role="alert">{error}</p>{/if}
-  {#if tab === "files"}
-    <p class="break-all text-sm">{path === "." ? "Working copy" : path}</p>
-    {#if path !== "."}<Button
+<section aria-label="Session tools" class="min-w-0 space-y-3 rounded-xl border p-4">
+  <Tabs.Root value={tab} onValueChange={choose}>
+    <div class="flex flex-wrap items-center gap-2">
+      <Tabs.List aria-label="Session tools views">
+        <Tabs.Trigger value="files">Files</Tabs.Trigger>
+        <Tabs.Trigger value="changes">Changes</Tabs.Trigger>
+        <Tabs.Trigger value="session">Session changes</Tabs.Trigger>
+      </Tabs.List>
+      <Button
         variant="outline"
         onclick={() => {
-          void load(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
-        }}>Up</Button
-      >{/if}
-    <ul class="space-y-2">
-      {#each entries as entry (entry.path)}
-        <li>
-          <button
-            class="break-all text-left underline"
+          void load();
+        }}>Refresh</Button
+      >
+    </div>
+    {#if loading}<p role="status">Loading…</p>{/if}
+    {#if error}<p role="alert">{error}</p>{/if}
+    {#if tab === "files"}
+      <Tabs.Content value="files">
+        <p class="break-all text-sm">{path === "." ? "Working copy" : path}</p>
+        {#if path !== "."}<Button
+            variant="outline"
             onclick={() => {
-              if (entry.type === "directory") void load(entry.path.replace(/\/$/, ""));
-              else void openFile(entry.path);
+              void load(path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ".");
+            }}>Up</Button
+          >{/if}
+        <ul class="space-y-2">
+          {#each entries as entry (entry.path)}
+            <li>
+              <button
+                class="min-h-12 break-all text-left underline"
+                onclick={() => {
+                  if (entry.type === "directory") void load(entry.path.replace(/\/$/, ""));
+                  else void openFile(entry.path);
+                }}
+                >{entry.path}{entry.type === "directory" && !entry.path.endsWith("/")
+                  ? "/"
+                  : ""}</button
+              >
+            </li>
+          {:else}
+            {#if !loading && !error}<li class="text-sm text-muted-foreground">
+                This directory is empty.
+              </li>{/if}
+          {/each}
+        </ul>
+        {#if selected}<h3 class="break-all font-semibold">{selected}</h3>
+          <CodeBlock {app} code={content} language={languageForPath(selected)} />{/if}
+      </Tabs.Content>
+    {:else}
+      <Tabs.Content value={tab}>
+        {#each diffs as diff (diff.file)}
+          <details
+            ontoggle={(event) => {
+              expanded[diff.file] = event.currentTarget.open;
             }}
-            >{entry.path}{entry.type === "directory" && !entry.path.endsWith("/")
-              ? "/"
-              : ""}</button
           >
-        </li>
-      {:else}
-        {#if !loading && !error}<li class="text-sm text-muted-foreground">
-            This directory is empty.
-          </li>{/if}
-      {/each}
-    </ul>
-    {#if selected}<h3 class="break-all font-semibold">{selected}</h3>
-      <pre
-        class="max-h-96 overflow-auto whitespace-pre-wrap break-words text-sm">{content}</pre>{/if}
-  {:else}
-    {#each diffs as diff (diff.file)}
-      <details>
-        <summary class="break-all"
-          >{diff.file} · {diff.status} · +{diff.additions} −{diff.deletions}</summary
-        >
-        <pre class="overflow-auto text-sm">{diff.patch}</pre>
-      </details>
-    {:else}{#if !loading && !error}<p class="text-sm text-muted-foreground">
-          No changes to show.{#if tab === "session"}
-            Older Session snapshots may be unavailable after a Reset.{/if}
-        </p>{/if}{/each}
-  {/if}
+            <summary class="min-h-12 cursor-pointer break-all py-3"
+              >{diff.file} · {diff.status} · +{diff.additions} −{diff.deletions}</summary
+            >
+            {#if expanded[diff.file]}<DiffPatch
+                patch={diff.patch}
+                label={`Diff for ${diff.file}`}
+              />{/if}
+          </details>
+        {:else}{#if !loading && !error}<p class="text-sm text-muted-foreground">
+              No changes to show.{#if tab === "session"}
+                Older Session snapshots may be unavailable after a Reset.{/if}
+            </p>{/if}{/each}
+      </Tabs.Content>
+    {/if}
+  </Tabs.Root>
 </section>
