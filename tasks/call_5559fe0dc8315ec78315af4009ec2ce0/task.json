@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_5559fe0dc8315ec78315af4009ec2ce0",
+  "agent_id": "ses_e77957d2fffeJQp49V37Rfcvt8",
+  "subagent_type": "indexer",
+  "task_description": "Find local release integration",
+  "started_at": "2026-10-29T16:07:24.11Z",
+  "completed_at": "2026-10-29T16:08:10.716869Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

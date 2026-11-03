@@ -1,0 +1,5 @@
+@research how is the auto update in @opencode done? could we do something similar for this project?
+
+---
+
+okay can you record that in docs and make a ticket out of it

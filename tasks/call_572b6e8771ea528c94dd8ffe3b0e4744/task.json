@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_572b6e8771ea528c94dd8ffe3b0e4744",
+  "agent_id": "ses_e7795be2bffebDfIRkHFrcdVVp",
+  "subagent_type": "build",
+  "task_description": "Supply pinned product version",
+  "started_at": "2026-10-29T16:08:11.947Z",
+  "completed_at": "2026-10-29T16:18:17.246156Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
