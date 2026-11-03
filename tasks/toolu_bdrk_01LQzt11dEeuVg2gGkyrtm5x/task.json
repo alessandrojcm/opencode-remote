@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "toolu_bdrk_01LQzt11dEeuVg2gGkyrtm5x",
+  "agent_id": "ses_e77e55153ffecoY2Bmh9XwjVbX",
+  "subagent_type": "build",
+  "task_description": "Standards review ticket 44",
+  "started_at": "2026-10-29T14:40:12.458Z",
+  "completed_at": "2026-10-29T14:41:28.657572Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
