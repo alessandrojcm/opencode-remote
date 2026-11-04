@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_69847a3133aa5739ab72c48c919b8674",
+  "agent_id": "ses_e5a1ec383ffev3PmPpD2NuMxvi",
+  "subagent_type": "indexer",
+  "task_description": "Locate terminal gateway boundaries",
+  "started_at": "2026-11-04T09:26:04.155Z",
+  "completed_at": "2026-11-04T09:27:30.839974Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
