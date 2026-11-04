@@ -1,0 +1,13 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01M6K4CKWJ9GEGHVZ2S9Q58YXN",
+  "session_id": "ses_e5a1a0ce1ffe4TX5p41eT0JF0d",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-04T11:16:28.299506Z",
+  "branch": "gitbutler/workspace",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "agent": "OpenCode",
+  "model": "",
+  "turn_id": "0bbaf1499ae4"
+}
