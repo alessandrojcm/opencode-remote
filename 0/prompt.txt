@@ -1,0 +1,37 @@
+@implement ticket 39
+
+---
+
+whats left of ticket 26
+
+---
+
+whats left of ticket 27
+
+---
+
+ok so whats the way to ticket 40
+
+---
+
+Okay, let's circle back to tickets 27 then
+
+---
+
+Q1x, let's experiment with KDL. I think that'll be a bit better Can you explain Q2 I don't see why installation will need secrets, but I might be wrong, so I agree anyway
+
+---
+
+okay
+
+---
+
+What do you mean by Q7? I don't understand. Brain should have a connector to handle secrets, which at the moment is Doppler. So, what's this Same for Q8I think for Q9, like we just put the sandbox anyway and then let the agent figure out, like, just because the blueprint failed, those shouldn't break the sandbox from starting  Agree with q10
+
+---
+
+We probably would like to research Q8, but my idea was that you will use Ethnox to populate the environment, and that will be part of the initial sandbox installation, but we need to see if that works with connectors Q78, that's a good question. I guess Doppler will be for secrets that are for like real services, for example, I don't know, say that we need a live database credential because we want to check stuff in production. That will be a Doppler secret. Like anything dev only will be with FNOX, and Fnox also has the ability to load in frontler agreed q8a agreed with q9a
+
+---
+
+No, we can do FNOX activate and that will load all of the secrets in the shell Also, I agree with the Lua connector. That sounds fine

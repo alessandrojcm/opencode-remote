@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_4e96e4f430bd5199bb49affcf47a10ac",
+  "agent_id": "ses_e59a3785dffeIdijzUZQpSRDuQ",
+  "subagent_type": "indexer",
+  "task_description": "Locate Secret decryption constraints",
+  "started_at": "2026-11-04T11:40:44.32Z",
+  "completed_at": "2026-11-04T11:41:17.25847Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

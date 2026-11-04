@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_9fd87eb36a935381a3f73dbdc725c7a1",
+  "agent_id": "ses_e59995191ffeijJdbnttSAuJ71",
+  "subagent_type": "build",
+  "task_description": "Verify Doppler token preflight",
+  "started_at": "2026-11-04T11:55:24.289Z",
+  "completed_at": "2026-11-04T11:57:08.798265Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

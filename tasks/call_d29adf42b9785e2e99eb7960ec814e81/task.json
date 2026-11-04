@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_d29adf42b9785e2e99eb7960ec814e81",
+  "agent_id": "ses_e599f1b77ffeIzuOmjtaj7jOn2",
+  "subagent_type": "indexer",
+  "task_description": "Locate Doppler Connector references",
+  "started_at": "2026-11-04T11:45:30.247Z",
+  "completed_at": "2026-11-04T11:46:11.801567Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
