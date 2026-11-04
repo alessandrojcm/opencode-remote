@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_26c4b790b6e050ae96c180f60d725b83",
+  "agent_id": "ses_e5a16db76ffeH27v71P5pxmqOX",
+  "subagent_type": "indexer",
+  "task_description": "Find Blueprint decision evidence",
+  "started_at": "2026-11-04T09:34:42.312Z",
+  "completed_at": "2026-11-04T09:35:03.803134Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
