@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_9f17d3c63b0c5745a9793bc122e21d97",
+  "agent_id": "ses_e52422e64ffeCxluQy0zf5CgkE",
+  "subagent_type": "indexer",
+  "task_description": "Find current delivery frontier",
+  "started_at": "2026-11-05T22:04:20.763Z",
+  "completed_at": "2026-11-05T22:04:47.54201Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
