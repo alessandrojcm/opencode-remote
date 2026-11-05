@@ -77,7 +77,11 @@ function makeProject(root: string, name: string) {
  */
 export async function startHarness(
   setup: (projects: { a: string; b: string; root: string }) => void = () => {},
-  options: { readonly env?: Readonly<Record<string, string>> } = {},
+  options: {
+    readonly env?: Readonly<Record<string, string>>;
+    /** Sees the Brain's accumulated output as it arrives, including before it listens. */
+    readonly onOutput?: (output: string) => void;
+  } = {},
 ): Promise<Harness> {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "brain-31-")));
   const fake = createFakeSsh();
@@ -149,6 +153,7 @@ export async function startHarness(
 
       const read = (chunk: Buffer) => {
         output += chunk.toString();
+        options.onOutput?.(output);
 
         const found = /Brain listening at (http:\/\/[^\s]+)/.exec(output.slice(from))?.[1];
 

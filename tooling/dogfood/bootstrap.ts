@@ -43,8 +43,20 @@ export const home = "/home/sprite";
 export const configDirectory = `${home}/.config/remote-opencode-dogfood`;
 export const uploadDirectory = `${home}/remote-opencode-bootstrap`;
 export const runtimeDirectory = `${home}/remote-opencode-runtime`;
+
+/** Fixed install path of the Control plane's recovery command (`worker/src/config-recovery.ts`). */
+export const recoveryInstallDirectory = `${home}/remote-opencode`;
 export const projectDirectory = "/projects/remote-opencode";
 const workspaces = ["brain", "contracts", "sandbox", "sprites", "fs-agent", "pwa", "worker"];
+
+/** The production-only install of a staged runtime (`pnpm <args>` in the release directory). */
+export const runtimeInstallArgs = [
+  "--filter",
+  "@remote-opencode/brain...",
+  "install",
+  "--prod",
+  "--frozen-lockfile",
+] as const;
 
 export function settings(environment: NodeJS.ProcessEnv): Settings {
   const value = Schema.decodeUnknownSync(Settings)({
@@ -510,12 +522,15 @@ export function provision(
         `mkdir -p ${release}`,
         `tar -xzf ${uploadDirectory}/runtime.tar.gz -C ${release}`,
         `cd ${release}`,
-        "pnpm --filter @remote-opencode/brain... install --prod --frozen-lockfile",
+        `pnpm ${runtimeInstallArgs.join(" ")}`,
         `touch ${release}/.ready`,
         "fi",
         `if [ -e ${runtimeDirectory} ] && [ ! -L ${runtimeDirectory} ]; then echo 'Refusing to overwrite a non-symlink runtime' >&2; exit 1; fi`,
         `ln -sfn ${release} ${runtimeDirectory}.next`,
         `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
+        `if [ -e ${recoveryInstallDirectory} ] && [ ! -L ${recoveryInstallDirectory} ]; then echo 'Refusing to overwrite a non-symlink recovery install' >&2; exit 1; fi`,
+        `ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`,
+        `mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`,
         `chmod 700 ${uploadDirectory}/start-brain.sh`,
         `sprite-env services create brain --cmd /bin/bash --args ${uploadDirectory}/start-brain.sh --dir ${runtimeDirectory} --http-port 4096 --no-stream`,
         "sprite-env services restart brain --no-stream",

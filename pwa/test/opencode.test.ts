@@ -36,6 +36,50 @@ test("the pinned client reads Project Sessions with gateway scope and Sign-in he
   expect(request.redirect).toBe("manual");
 });
 
+test("Session creation sends only the selected Location, never the pinned client's null id or parentID", async () => {
+  const requests: Request[] = [];
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    requests.push(request);
+
+    return Response.json({
+      location: { directory: "/projects/one" },
+      data: {
+        id: "ses_new",
+        projectID: "project_one",
+        location: { directory: "/projects/one" },
+        time: { created: 1, updated: 1 },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      },
+    });
+  };
+
+  const layer = OpenCodeTransport.layer("https://pwa.test/api/oc", "fixture").pipe(
+    Layer.provide(FetchHttpClient.layer),
+    Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+  );
+
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const transport = yield* OpenCodeTransport;
+      const created = yield* transport.create("/projects/one");
+      expect(created.id).toBe("ses_new");
+      expect(created.location.directory).toBe("/projects/one");
+    }).pipe(Effect.provide(layer)),
+  );
+
+  expect(requests).toHaveLength(1);
+  const request = requests[0]!;
+  expect(request.method).toBe("POST");
+  expect(new URL(request.url).pathname).toBe("/api/oc/api/session");
+  expect(new URL(request.url).searchParams.get("location[directory]")).toBe("/projects/one");
+  expect(request.headers.get("x-sign-in-id")).toBe("fixture");
+  expect(request.headers.get("x-requested-with")).toBe("XMLHttpRequest");
+  expect(await request.json()).toStrictEqual({ location: { directory: "/projects/one" } });
+});
+
 test.each([401, 403, 502, 503])(
   "HTTP %s survives the SDK's error decoding for reads and SSE",
   async (status) => {

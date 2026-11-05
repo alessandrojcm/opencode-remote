@@ -38,3 +38,11 @@ overrides:
   "@effect/sql-sqlite-do": 4.0.1
   vite: npm:@voidzero-dev/vite-plus-core@1.3.0
   vitest: 5.0.5
+
+# The fs agent's library entry imports its optional `effect` peer, satisfied only by a devDependency
+# inside this workspace. The Brain runtime is installed with `--prod`, so supply it here instead of
+# changing the published package's manifest (tooling/test/runtime-install.test.ts).
+packageExtensions:
+  "@alessandrojcm/remote-opencode-fs-agent":
+    dependencies:
+      effect: 4.0.1

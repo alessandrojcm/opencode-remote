@@ -14,7 +14,15 @@ const Manifest = Schema.Struct({
   peerDependencies: Schema.optionalKey(DependencyVersions),
 });
 
-const Workspace = Schema.Struct({ overrides: DependencyVersions });
+const Workspace = Schema.Struct({
+  overrides: DependencyVersions,
+  packageExtensions: Schema.optionalKey(
+    Schema.Record(
+      Schema.String,
+      Schema.Struct({ dependencies: Schema.optionalKey(DependencyVersions) }),
+    ),
+  ),
+});
 
 export function checkVersions(root: string): string[] {
   const read = (path: string) =>
@@ -118,6 +126,11 @@ export function checkVersions(root: string): string[] {
 
   if (workspace.overrides.effect !== effect)
     errors.push("Effect override must match the pinned version");
+
+  // The `--prod` Brain runtime gets the fs agent's optional `effect` peer only through this
+  // workspace extension (tooling/test/runtime-install.test.ts); it must stay the pinned Effect.
+  if (workspace.packageExtensions?.[FS_AGENT_NAME]?.dependencies?.effect !== effect)
+    errors.push("The fs agent's Effect package extension must match pinned Effect");
 
   for (const name of ["@effect/platform-node-shared", "@effect/sql-d1", "@effect/sql-sqlite-do"]) {
     if (workspace.overrides[name] !== effect)

@@ -16,12 +16,24 @@ resolution. Attachment accepts credential-free GitHub HTTPS URLs and refuses a n
 destination, including an existing unmanaged OpenCode config directory. Git uses the Sprite's
 configured Connector; no PAT is copied by this service.
 
+The current authentication direction is the native Sprites GitHub OAuth
+Connector. Ticket 36's [2026-11-05 probe](../.scratch/remote-opencode/research/live-36-20261105.md)
+verified native REST access but smart-HTTP Git through its documented gateway
+returned GitHub REST 404. This leaves real GitHub Config repo clone/push/sync
+acceptance blocked; the historical PAT/Custom API setup is not an approved
+fallback. Fixture-local upstreams prove Git/recovery behavior, not that transport.
+
 At boot, after startup sync and before OpenCode starts, `brain.config/recoveryStatus` exposes an
 unverified candidate containing a random boot ID and the clean revision (or null for an absent
 repo) of each Config repo. The User must validate the running Brain after that fresh restart and
 explicitly confirm the exact boot ID and revisions with `acknowledged: true`. Confirmation rechecks
-Git state and publishes `config-state/verified-checkpoint-v1.json` atomically; it never imports a
-legacy `known-good.json`. A later boot retains the old verified checkpoint until the User replaces it.
+Git state and publishes `config-state/verified-checkpoint-v2.json` atomically (one rename): the
+verified revisions together with this Service's own Config roots (`roots.skills`,
+`roots.opencode`), taken from the trusted Service configuration and never from RPC caller paths.
+It never imports a legacy `known-good.json`, and a legacy `verified-checkpoint-v1.json` (no roots)
+is neither read nor migrated: the User must confirm a fresh boot again to publish a v2 target. The
+RPC still reports the v1 checkpoint shape. A later boot retains the old verified checkpoint until
+the User replaces it.
 Plugin health is not proof of the loaded generation: a failed reload can retain an older plugin.
 Observed customization edits, Config repo or system credential mutations, plugin reactivation and Service SIGHUP
 invalidate the current candidate, not a previously verified checkpoint. Watch failure invalidates
@@ -31,10 +43,16 @@ race-free containment against trusted same-uid code; external symlink targets ar
 The dedicated authenticated `POST /api/recovery/config` Worker endpoint runs only the fixed
 `brain/bin/brain-recover.mjs` command through Sprites exec, independently of OpenCode. The release
 must install that file and `brain/bin/recovery-git.mjs` at `/home/sprite/remote-opencode/brain/bin`;
-it requires Node and Git on PATH, the default Sprite home/config paths and `/srv/brain` state. It
-rejects missing or invalid verified checkpoints and refuses a formerly absent repo that is now
-nonempty. It preflights both repos before `sprite-env services stop brain`, waits for the wrapper's
-cleanup, writes recovery pins, rechecks Git state, restores the verified commits on new attached
+the dogfood bootstrap links `~/remote-opencode` to the current runtime symlink (refusing a
+non-symlink), and the command runs through that link (`import.meta.main`). It requires Node and Git
+on PATH and reads `config-state` under `BRAIN_DIRECTORY` (default `/srv/brain`; Sprites exec
+supplies no environment). It restores only the roots recorded in the v2 target, which must be
+absolute normalized paths outside the state directory, with neither root equal to or inside the
+other. It rejects missing, legacy or
+invalid verified checkpoints and refuses a formerly absent repo that is now nonempty. It preflights
+both repos before `sprite-env services stop brain`; a refused stop counts as stopped only when
+`sprite-env services get brain` confirms `failed` or `stopped` (a crashed Brain that exhausted its
+restarts). It waits for the wrapper's cleanup, writes recovery pins, rechecks Git state, restores the verified commits on new attached
 `recovery-active-*` branches, and calls `sprite-env services restart brain`. The active branch tracks
 the previous branch's upstream when one existed; the old branch is never moved or pushed.
 `config-state/recovery-pins/{skills,opencode}.json` contains `{ "version": 1, "revision": <sha-or-null> }`;
@@ -46,8 +64,10 @@ attempts a best-effort restart without retrying Git mutations. A pin or restore 
 reported as failure even if restart succeeds; if both restoration and restart fail, the original
 failure is retained. Pins may be incomplete if writing them failed before any checkout, so startup
 sync can still run for an unpinned repo. Service state can be stopped, running, or unknown after any
-failure or lost exec connection; inspect locally before retrying. A stale
-`config-state/recovery.lock` from a killed command requires operator review.
+failure or lost exec connection; inspect locally before retrying. Recovery holds
+`config-state/recovery.lock` throughout, and a Brain that starts meanwhile (supervisor backoff or
+an HTTP wake) waits for the lock, without a timeout, before startup sync touches Git. A stale
+lock from a killed command therefore also blocks Brain startup and requires operator review.
 
 The Git primitive retains the original HEAD in a `recovery-rescue-*`
 branch and staged, unstaged and untracked edits in `refs/brain-recovery/<id>` (also in Git's stash).
@@ -213,9 +233,14 @@ anything can start a turn, the boot runs `sweepLine` on each configured Sandbox,
 process session of every earlier boot's file whose pid still has the recorded start time (a reused
 pid is left alone), so a resumed turn never runs beside the command it interrupted. A Sandbox that
 cannot be swept within a minute is logged and skipped. On a Sprite, run the Brain through
-`bin/brain-service` (the Service command): when the server exits for any reason it kills every
-process still carrying its run's `BRAIN_SERVICE_RUN` (ssh clients, the ControlMaster and its
-`sprite proxy`), so the runtime can restart the Service at once.
+`bin/brain-service` (the Service command). There is one Brain Service per Sprite: before starting
+the server, and again when it exits for any reason, the wrapper kills every readable process
+carrying any `BRAIN_SERVICE_RUN`, not only its own run's (ssh clients, the ControlMaster and its
+`sprite proxy`), so the runtime can restart the Service at once. Earlier runs matter because a
+`services restart` can kill a wrapper before its cleanup while the old teardown still starts a
+ControlMaster that the next run would share through the ControlPath (ticket 32 live run). The
+ControlMaster rewrites its environ for its process title, so it is found through its
+ProxyCommand: killing the `sprite proxy` ends the master's connection.
 
 The routed spawner also stops the remote session when a process's scope closes;
 the transport's own finalizer only ends the local ssh client. A disconnected
@@ -311,6 +336,14 @@ identity is the exact npm version the Brain pins (`dependencies` in `package.jso
 `test/sandbox-fs-agent.test.ts` is the contract over the local transport and the fake ssh.
 `test/live/fs-agent.ts`, part of `test:live`, installs the registry package on a real Sandbox.
 
+The Brain also imports the workspace fs agent's library entry, which imports its optional
+`effect` peer. The Brain runtime is installed with `--prod`, where the agent's `effect`
+devDependency is absent, so the root `pnpm-workspace.yaml` adds `effect` through a
+`packageExtensions` dependency (`tooling/test/runtime-install.test.ts`); `check:versions` requires
+it to equal the pinned Effect. This is workspace install
+configuration only: it does not change the published fs agent 0.1.2 manifest that Sandboxes
+install.
+
 `test/sandbox-files.test.ts` is the interface contract; it runs against the local adapter, the RPC
 adapter in process (`RpcTest`) and the agent over the local transport. A new backend joins that
 list. `LocalFiles` watches with Effect's `FileSystem.watch`; `lstat` and typed directory entries
@@ -339,7 +372,11 @@ Each seam has one contract suite run against every Layer: `transport.test.ts`
 and a fake OpenAI-compatible model (`fake-model.ts`, so real turns and `shell` tool calls run
 offline): control RPC before any Project, the guard under global `-*` and Project `-brain.*`,
 reload failures, a mid-turn `brain.task` reload and a SIGKILL mid-command with the sweep. The
-Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only.
+Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only
+(they skip on macOS, so a Mac run does not prove them). Because the real wrapper kills every
+tagged run, run those tests on a disposable host only, never beside a live Brain: before each
+wrapper launch they fail closed, naming the pids, when another readable process carries a
+`BRAIN_SERVICE_RUN` they did not start. That check is a qualification, not a race-free guard.
 `test/fake-ssh.ts` is an `ssh` (passed as `SandboxTransports.layer(() => ({ command }))`, or on
 `PATH` for the emitted Brain) that records each host and remote line, then runs the line locally.
 Only the ssh transport's own tests, the `SandboxFsAgent` contract and the emitted-Brain integration use it. `test/brain.test.ts` boots the emitted Brain with two git Projects routed to
@@ -356,6 +393,12 @@ transport against a real Sandbox, and installs the pinned fs agent there from th
 ```sh
 BRAIN_LIVE_SANDBOX=sbx-… mise exec -- pnpm --filter @remote-opencode/brain test:live
 ```
+
+`test/live/task-continuity.ts` is a separate opt-in driver for ticket 32's Task continuity
+checks, not part of any test project. It runs on a Brain as its own Sprite Service, restarts and
+crashes the `brain` Service and rewrites its OpenCode config, so use it only against a disposable
+Brain Service, never `brain-dogfood`; see
+[the live 32 run](../.scratch/remote-opencode/research/live-32-20261105.md#harness).
 
 The ticket 31 live run (`.scratch/remote-opencode/issues/31-routed-brain-runtime.md`, Answer)
 records the rest of the real-Sprite checks. OpenSSH exits 255 when the remote command dies by a

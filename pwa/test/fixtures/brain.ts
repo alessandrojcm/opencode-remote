@@ -15,6 +15,9 @@ export const directory = "/projects/one";
 export const sessionID = "ses_one";
 const tokens = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
 
+/** `session.create` body keys the Worker admits (`worker/src/gateway-policy.ts`). */
+const gatewaySessionCreateKeys = ["title", "agent", "model", "metadata", "location", "permissions"];
+
 interface FixtureSelection {
   model?: Schema.Codec.Encoded<typeof Model.Ref>;
   agent?: string;
@@ -155,6 +158,16 @@ export function fixtureBrain() {
       });
 
     if (path === "/api/session" && request.method === "POST") {
+      // Mirrors the gateway's deny-by-default `session.create` body allowlist: any other key,
+      // even null, and any other Location is rejected before reaching the Brain.
+      const body = await request.clone().json();
+
+      if (
+        Object.keys(body).some((key) => !gatewaySessionCreateKeys.includes(key)) ||
+        body.location?.directory !== directory
+      )
+        return new Response("Forbidden", { status: 403 });
+
       selectedID = "ses_new";
 
       return Response.json({ location: { directory }, data: session() });

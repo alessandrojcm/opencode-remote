@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import { parse, stringify } from "yaml";
 import { expect, test } from "vite-plus/test";
 import { checkVersions } from "../check-versions.ts";
 
@@ -44,6 +45,33 @@ test("rejects runtime dependencies in the standalone fs agent package", () => {
 
     expect(checkVersions(root)).toContain(
       "The fs agent package must have zero runtime dependencies",
+    );
+  });
+});
+
+test("rejects an fs agent Effect package extension that drifts from pinned Effect", () => {
+  withVersionFixture((root) => {
+    const file = resolve(root, "pnpm-workspace.yaml");
+    const workspace = parse(readFileSync(file, "utf8"));
+    workspace.packageExtensions["@alessandrojcm/remote-opencode-fs-agent"].dependencies.effect =
+      "4.0.0";
+    writeFileSync(file, stringify(workspace));
+
+    expect(checkVersions(root)).toContain(
+      "The fs agent's Effect package extension must match pinned Effect",
+    );
+  });
+});
+
+test("rejects a missing fs agent Effect package extension", () => {
+  withVersionFixture((root) => {
+    const file = resolve(root, "pnpm-workspace.yaml");
+    const workspace = parse(readFileSync(file, "utf8"));
+    delete workspace.packageExtensions;
+    writeFileSync(file, stringify(workspace));
+
+    expect(checkVersions(root)).toContain(
+      "The fs agent's Effect package extension must match pinned Effect",
     );
   });
 });

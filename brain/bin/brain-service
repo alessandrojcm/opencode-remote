@@ -6,7 +6,13 @@
 # ControlMaster and its `sprite proxy` ProxyCommand daemonise, so a group kill misses them and a
 # crashed Brain would not come back until the Sandbox command it was running ended (ticket 24).
 # Every process the server starts inherits BRAIN_SERVICE_RUN; when the server exits, for any
-# reason, this script kills every process that still carries this run's value (Linux procfs).
+# reason, this script kills every process that still carries a BRAIN_SERVICE_RUN (Linux procfs),
+# and it does the same before starting the server. Any run, not only this one: a `services
+# restart` can kill a wrapper before its own cleanup, and the old server's teardown can still
+# start an ssh ControlMaster and `sprite proxy` that the next run then shares through the
+# ControlPath and that would hold back the next crash restart (live run, ticket 32). There is one
+# Brain Service per Sprite. The ControlMaster rewrites its environ for its process title, so it is
+# found through its ProxyCommand: killing the `sprite proxy` ends the master's connection.
 #
 # Usage: brain-service [server arguments]. BRAIN_ENTRY overrides the server (dist/index.mjs).
 # Signals (TERM, INT, HUP) are forwarded to the server; HUP reloads the Brain plugins.
@@ -15,6 +21,28 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 entry=${BRAIN_ENTRY:-$here/dist/index.mjs}
 run="$$-$(date +%s)-$RANDOM"
+
+# Kills every other process carrying any BRAIN_SERVICE_RUN; prints how many.
+kill_runs() {
+  local dir pid killed=0
+
+  for dir in /proc/[0-9]*; do
+    pid=${dir#/proc/}
+    [ "$pid" = "$$" ] && continue
+
+    # Redirect stderr first: other users' environ files are unreadable.
+    if tr '\0' '\n' 2>/dev/null <"$dir/environ" | grep -q '^BRAIN_SERVICE_RUN='; then
+      kill -KILL "$pid" 2>/dev/null && killed=$((killed + 1))
+    fi
+  done
+
+  echo "$killed"
+}
+
+if [ -d /proc/self ]; then
+  earlier=$(kill_runs)
+  [ "$earlier" = 0 ] || echo "brain-service: killed $earlier process(es) left by an earlier run" >&2
+fi
 
 BRAIN_SERVICE_RUN=$run node "$entry" "$@" &
 server=$!
@@ -34,18 +62,7 @@ done
 trap - TERM INT HUP
 
 if [ -d /proc/self ]; then
-  killed=0
-
-  for dir in /proc/[0-9]*; do
-    pid=${dir#/proc/}
-    [ "$pid" = "$$" ] && continue
-
-    if tr '\0' '\n' <"$dir/environ" 2>/dev/null | grep -qx "BRAIN_SERVICE_RUN=$run"; then
-      kill -KILL "$pid" 2>/dev/null && killed=$((killed + 1))
-    fi
-  done
-
-  echo "brain-service: server exited ($status); killed $killed leftover process(es)" >&2
+  echo "brain-service: server exited ($status); killed $(kill_runs) leftover process(es)" >&2
 else
   echo "brain-service: server exited ($status); no procfs, leftover processes not checked" >&2
 fi

@@ -310,10 +310,28 @@ export class OpenCodeTransport extends Context.Service<
               skills: skills.data,
             };
           }),
+          // The pinned Effect client serializes the optional `id` and `parentID` as null, which
+          // the gateway's deny-by-default `session.create` body allowlist rejects. Send only the
+          // selected Location, as for `revert`; OpenCode assigns the ID and a root Session.
           create: (directory) =>
             Schema.decodeUnknownEffect(AbsolutePath)(directory).pipe(
               Effect.flatMap((path) =>
-                at(directory, client.session.create({ location: { directory: path } })),
+                at(
+                  directory,
+                  scoped
+                    .execute(
+                      HttpClientRequest.post(`${baseUrl}/api/session`).pipe(
+                        HttpClientRequest.bodyJsonUnsafe({ location: { directory: path } }),
+                      ),
+                    )
+                    .pipe(
+                      Effect.flatMap((response) => response.json),
+                      Effect.flatMap(
+                        Schema.decodeUnknownEffect(Schema.Struct({ data: Session.Info })),
+                      ),
+                      Effect.map((result) => result.data),
+                    ),
+                ),
               ),
               Effect.mapError(apiError),
             ),

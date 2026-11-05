@@ -18,8 +18,10 @@ import {
   provision,
   prepareOperator,
   quote,
+  recoveryInstallDirectory,
   remote,
   run,
+  runtimeDirectory,
   settings,
   stageRuntime,
   verify,
@@ -234,6 +236,10 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
   expect(lines).toContain("--frozen-lockfile");
   expect(lines).toContain("mv -Tf");
   expect(lines).toContain(`${configDirectory}/known_hosts`);
+  // The Control plane's fixed recovery command reaches the active release through this link.
+  expect(lines).toContain(`ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`);
+  expect(lines).toContain(`mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`);
+  expect(recoveryInstallDirectory).toBe("/home/sprite/remote-opencode");
 });
 
 test("missing token stops before running any command", () => {

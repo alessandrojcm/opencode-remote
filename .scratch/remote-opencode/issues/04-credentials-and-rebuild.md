@@ -13,6 +13,13 @@ Map: [../map.md](../map.md)
 > lifecycle or Brain-to-Sandbox value handoff is added. Existing age APIs/ciphertext
 > and the Brain system-token flow remain unchanged.
 
+> GitHub authentication below also records a historical decision: on 2026-11-05
+> the User confirmed the native Sprites GitHub Connector direction, not a new PAT
+> or Custom API setup. The [current ticket 36 probe](../research/live-36-20261105.md)
+> verified REST access but failed smart-HTTP Git through that native gateway.
+> Native Git transport remains an explicit integration blocker; no fallback is
+> silently authorized by the earlier PAT plan.
+
 ## Question
 
 This carries round 2 Q3 and Q4 of [Chart the native-OpenCode slice](01-chart-native-opencode.md), and Q6 and the token model from [Brain and per-Project Sandboxes](08-brain-and-project-sandboxes.md). There are two kinds of Sprite: the Brain runs OpenCode, and every Shell command runs in a Project's Sandbox. The facts these choices wait on are in [Sprites restricted tokens and Connectors](10-sprites-tokens-and-connectors.md).

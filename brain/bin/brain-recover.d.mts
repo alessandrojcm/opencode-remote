@@ -1,7 +1,5 @@
-import type { ConfigRepoPaths } from "../src/config-repos/config-repos.ts";
-
 export function recover(
-  paths: ConfigRepoPaths,
+  state: string,
   service: { readonly stop: () => void; readonly restart: () => void },
 ): readonly {
   readonly root: string;

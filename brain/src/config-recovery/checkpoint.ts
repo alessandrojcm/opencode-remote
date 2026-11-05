@@ -10,6 +10,19 @@ type Revisions = typeof ConfigRevisions.Type;
 
 type Checkpoint = typeof ConfigCheckpoint.Type;
 
+/**
+ * The one published recovery target, read by `brain/bin/brain-recover.mjs`: the verified
+ * revisions together with this Service's own Config roots, so one rename publishes both and a
+ * failed confirmation leaves the previous target whole. The RPC still reports the v1 shape.
+ */
+const RecoveryTarget = Schema.Struct({
+  version: Schema.Literal(2),
+  verified: Schema.Literal(true),
+  bootId: ConfigCheckpoint.fields.bootId,
+  revisions: ConfigCheckpoint.fields.revisions,
+  roots: Schema.Struct({ skills: Schema.String, opencode: Schema.String }),
+});
+
 type Candidate = {
   readonly bootId: string;
   readonly revisions: Revisions;
@@ -152,15 +165,21 @@ const makeLayer = (paths: ConfigRepoPaths, startupValid: boolean) =>
         ),
       );
 
-      const checkpointPath = path.join(paths.state, "verified-checkpoint-v1.json");
+      // A legacy v1 file has no roots; it is neither read nor migrated (confirm again).
+      const checkpointPath = path.join(paths.state, "verified-checkpoint-v2.json");
 
       const readCheckpoint = fs.readFileString(checkpointPath).pipe(
         Effect.flatMap(
-          Schema.decodeUnknownEffect(Schema.fromJsonString(ConfigCheckpoint), {
+          Schema.decodeUnknownEffect(Schema.fromJsonString(RecoveryTarget), {
             onExcessProperty: "error",
           }),
         ),
-        Effect.map((checkpoint): Checkpoint | null => checkpoint),
+        Effect.map(({ bootId, revisions }): Checkpoint | null => ({
+          version: 1,
+          verified: true,
+          bootId,
+          revisions,
+        })),
         Effect.catch(() => Effect.succeed(null)),
       );
 
@@ -202,11 +221,19 @@ const makeLayer = (paths: ConfigRepoPaths, startupValid: boolean) =>
               yield* fs
                 .makeDirectory(paths.state, { recursive: true })
                 .pipe(Effect.mapError(() => fail("Cannot write checkpoint")));
+              // Recovery restores these product-owned roots (this Service's own configuration),
+              // never paths chosen by an RPC caller.
+              const roots = { skills: paths.skills, opencode: paths.opencode };
               yield* fs
                 .writeFileString(
                   temp,
-                  JSON.stringify({ version: 1, verified: true, bootId, revisions: captured }) +
-                    "\n",
+                  JSON.stringify({
+                    version: 2,
+                    verified: true,
+                    bootId,
+                    revisions: captured,
+                    roots,
+                  }) + "\n",
                   { mode: 0o600 },
                 )
                 .pipe(Effect.mapError(() => fail("Cannot write checkpoint")));

@@ -126,6 +126,18 @@ const bootBrainLocation = Effect.fn("Brain.bootBrainLocation")(function* (
   }
 });
 
+/** Waits, without a timeout, until no out-of-band recovery holds `lock`. */
+const awaitRecoveryLock = Effect.fn("Brain.awaitRecoveryLock")(function* (lock: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const held = fs.exists(lock).pipe(Effect.orElseSucceed(() => true));
+
+  if (!(yield* held)) return;
+  yield* Effect.logWarning("Config recovery in progress; waiting before startup sync", { lock });
+  yield* held.pipe(
+    Effect.repeat({ while: (exists) => exists, schedule: Schedule.spaced("250 millis") }),
+  );
+});
+
 /**
  * Boots the embedded OpenCode server with every routed seam and the Brain plugins, then
  * listens. This is what `opencode serve` does for stock OpenCode, minus the CLI, plus:
@@ -138,6 +150,12 @@ const bootBrainLocation = Effect.fn("Brain.bootBrainLocation")(function* (
  */
 export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfig) {
   yield* ensureNodePluginRuntime.pipe(Effect.provide(NodeFileSystem.layer));
+
+  // Out-of-band recovery holds this lock while it restores Config repos. A Brain the Sprite
+  // runtime starts meanwhile (crash backoff or an HTTP wake) must not touch Git until it is gone.
+  yield* awaitRecoveryLock(path.join(config.brainDirectory, "config-state", "recovery.lock")).pipe(
+    Effect.provide(NodeFileSystem.layer),
+  );
 
   const configPaths = {
     skills: path.join(Global.Path.home, ".agents"),
