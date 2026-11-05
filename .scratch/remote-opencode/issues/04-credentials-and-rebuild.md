@@ -7,6 +7,12 @@ Map: [../map.md](../map.md)
 
 > Named-Secret storage below is historical: on 2026-10-28 the User chose encrypted Project-owned files in each Project's Git repository, not the global OpenCode Config repo. See [ticket 36](36-config-repos-and-secrets.md) and [current spec §5](../spec.md#credentials-and-secrets). Brain and Connector credentials remain separate; this correction does not provision keys or settle Blueprint injection.
 
+> [Ticket 27](../../../docs/blueprints.md), confirmed 2026-11-05, further settles
+> Project-owned fnox/providers: development plaintext is allowed, live-service
+> values come from Doppler through a Lua Connector, and no product-owned key
+> lifecycle or Brain-to-Sandbox value handoff is added. Existing age APIs/ciphertext
+> and the Brain system-token flow remain unchanged.
+
 ## Question
 
 This carries round 2 Q3 and Q4 of [Chart the native-OpenCode slice](01-chart-native-opencode.md), and Q6 and the token model from [Brain and per-Project Sandboxes](08-brain-and-project-sandboxes.md). There are two kinds of Sprite: the Brain runs OpenCode, and every Shell command runs in a Project's Sandbox. The facts these choices wait on are in [Sprites restricted tokens and Connectors](10-sprites-tokens-and-connectors.md).

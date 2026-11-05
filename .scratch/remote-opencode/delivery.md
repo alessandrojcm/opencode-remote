@@ -2,7 +2,7 @@
 
 Source: [initial spec](spec.md), especially [delivery slices](spec.md#10-proposed-delivery-slices-and-acceptance).
 
-Tickets 01–25 are the existing wayfinding/research record. Tickets 26–55 below are delivery work, not claims that the spikes shipped; tickets 26, 30, 31, 32, 33, 34, 35, 36, 50, 51 and 52 are resolved and the rest remain open. Tickets 32, 35 and 36 were closed at the User's request with their remaining live checks explicitly unverified. Ticket 36's Project Secret storage passed two-Sandbox live acceptance; its temporary fixtures were destroyed, while live Connector/recovery/token-adoption checks remain unverified. Tickets 33–34 completed production gateway/auth/transport and Session PWA acceptance; their temporary Brain and Sandbox fixtures were destroyed with User authorization, leaving the Cloudflare gateway without a live Brain backend. Target-phone integration remains with 49. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
+Tickets 01–25 are the existing wayfinding/research record. Tickets 26–55 below are delivery work, not claims that the spikes shipped; tickets 26, 27, 30, 31, 32, 33, 34, 35, 36, 50, 51 and 52 are resolved and the rest remain open. Tickets 32, 35 and 36 were closed at the User's request with their remaining live checks explicitly unverified. Ticket 36's Project Secret storage passed two-Sandbox live acceptance; its temporary fixtures were destroyed, while live Connector/recovery/token-adoption checks remain unverified. Tickets 33–34 completed production gateway/auth/transport and Session PWA acceptance; their temporary Brain and Sandbox fixtures were destroyed with User authorization, leaving the Cloudflare gateway without a live Brain backend. Target-phone integration remains with 49. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
 
 ## A. Foundation and routed Brain
 
@@ -38,6 +38,11 @@ Use provisioned Project fixtures to prove this slice before the Project creation
 | [38 — Safe Reset and removal](issues/38-safe-reset-and-removal.md) | 37 |
 | [39 — Projects, onboarding and Settings UI](issues/39-projects-onboarding-and-settings-ui.md) | 35, 38 |
 | [40 — Provider and MCP logins](issues/40-provider-and-mcp-logins.md) | 39 |
+
+Ticket 27's [accepted contract](../../docs/blueprints.md) settles the KDL definition,
+version/setup model, fnox ownership and warning-ready lifecycle. It does not ship
+37–39 or prove Lua Connector access. Ticket 37 still waits on ticket 53's remaining
+acceptance; resolving 27 does not close that prerequisite or change 40's dependency.
 
 ## D. Private Previews and background holds
 

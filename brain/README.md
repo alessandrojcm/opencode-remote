@@ -60,6 +60,13 @@ Blueprint format, version or Secret-injection contract.
 
 ## Project Secrets
 
+The RPC/storage implementation described here is age-specific. The accepted
+[Blueprint/fnox contract](../docs/blueprints.md) (ticket 27, 2026-11-05) changes the
+future lifecycle design: Projects own fnox/providers, development plaintext is
+allowed, and live-service Doppler values use a Lua Connector with explicitly
+selected Sandbox access. Existing ciphertext/APIs stay unchanged. That contract
+does not implement generic provider mutation or prove runtime/Connector delivery.
+
 Project Secrets belong in the application's own repository, not the OpenCode Config repo (User
 decision, 2026-10-28). The `brain.secrets` named `list`, `set` and `remove` RPC inputs require an
 explicit Project directory; a missing scope cannot fall back to global configuration. The Worker
@@ -88,8 +95,10 @@ Cloning the Project repo recovers ciphertext, not the decryption identity. Confi
 path for the current host: an explicit fnox provider `key_file` overrides `FNOX_AGE_KEY_FILE`.
 Deleting a current entry does not erase historical ciphertext from Git.
 
-This is storage and management, not runtime injection. Blueprint name resolution, private-key
-provisioning and delivery to Sandbox processes remain deferred; no Settings UI is added here.
+This is storage and management, not runtime injection. Ticket 27 settles fnox
+installation/interactive activation and Project ownership, without a product key
+provisioning or Brain-to-Sandbox Secret injection pipeline. Those lifecycle/Lua
+paths still need implementation and live acceptance; no Settings UI is added here.
 
 ### Brain system credential
 

@@ -12,9 +12,9 @@ The User can create/manage Projects and configure the Brain through the PWA rath
 
 ## Scope
 
-- Add onboarding checklist and Projects/New Project/Project views with repository picker, Blueprint/setup inputs, Sessions and Sandbox status.
+- Add onboarding checklist and Projects/New Project/Project views with repository picker, Blueprint/setup inputs, Sessions and Sandbox status. Follow [ticket 27](../../../docs/blueprints.md): show availability separately from setup warnings, attempted/successful versions and fatal infrastructure errors.
 - Surface Reset busy-Session/interruption confirmation, WIP/discard and optional history-deletion choices with clear progress/failures.
-- Add Config repo attachment/Sync/Rollback/load-error UI, Project-scoped Secrets by name and separate Brain token status/manual replacement. Require explicit Project selection for Secret management; encrypted values belong to that Project's repo, not global OpenCode config (ticket 36, User correction 2026-10-28).
+- Add Config repo attachment/Sync/Rollback/load-error UI, Project-scoped fnox Secret names/status and separate Brain token status/manual replacement. Require explicit Project selection; Projects own fnox/provider choices, development plaintext is allowed and live-service credentials come from Doppler through an explicitly selected profile/Connector (ticket 27, User correction 2026-11-05). Keep existing age-specific Secret APIs/files unchanged without migration; do not present them as generic plaintext/Doppler mutation support or add a product key-provisioning screen.
 - Show read-only Blueprint versions, Secret requirements, usage and out-of-date indicators. Do not activate “Edit in a Session” without the deferred design.
 - Provide Settings extension points for provider/MCP, notifications and Brain recovery, owned by their respective tickets.
 

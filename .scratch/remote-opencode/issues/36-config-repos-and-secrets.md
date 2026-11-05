@@ -6,6 +6,13 @@ Blocked by: 33
 Slice: C
 Spec: [§5](../spec.md#5-customizations-secrets-and-recovery)
 
+> The implementation and acceptance evidence below remain age-specific. On
+> 2026-11-05 the User confirmed [ticket 27's simplified fnox contract](../../../docs/blueprints.md):
+> Projects own providers, development plaintext is allowed and live-service values
+> come from Doppler through a Lua Connector. Existing encrypted files/APIs are not
+> deleted or migrated; there is no new product-owned key lifecycle or value handoff.
+> This design correction is not evidence that those runtime paths already work.
+
 ## Outcome
 
 Brain RPC owns live Config repos and encrypted Secrets; dedicated Control plane recovery works even when OpenCode is broken.

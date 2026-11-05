@@ -63,7 +63,7 @@ A plugin that ships with this product, inside the Brain's server, and makes the 
 _Avoid_: Built-in plugin (OpenCode's own), global plugin (when meaning these)
 
 **Secret**:
-A sensitive named value belonging to one Project (e.g. `DATABASE_URL`), kept encrypted in that Project's repository and managed through the Control plane. A Blueprint may request its name, but the value belongs to the Project, not the Blueprint or a global Config repo. Code that receives a Secret can read it. Separate from the Brain's own credentials and credentials held by Connectors.
+A named application value belonging to one Project (e.g. `DATABASE_URL`), including a development substitute or a credential for a real service. A Blueprint may request its name, but the value belongs to the Project, not the Blueprint or a global Config repo. The Project chooses its storage and how its processes receive it. Code that receives a Secret can read it. Separate from the Brain's own credentials and provider credentials held by Connectors.
 _Avoid_: Env var (when meaning the stored value), credential (when meaning a provider login), token
 
 ### Keeping the Brain

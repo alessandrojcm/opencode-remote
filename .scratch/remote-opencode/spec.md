@@ -91,9 +91,10 @@ Source: [06](issues/06-pwa-sign-in-and-api-contract.md).
 ### Create and work
 
 1. Only creating or cloning a Project creates its initial Sandbox. `brain.lifecycle` owns creation, base setup, Blueprint execution, checkout and Project setup. The Control plane calls it through RPC.
-2. Apply the product's base setup for Connector access and remote execution before the Blueprint. Run Project-specific setup after checkout. Blueprint format, versioning and Secret handoff must be settled before implementing this pipeline.
+2. Apply product base setup for Connector access, routed execution, fnox and shell activation before the Blueprint. Run the Blueprint without Project Secrets, then checkout/restore, then Project setup. [Ticket 27's contract](../../docs/blueprints.md) specifies KDL 2 manifests, computed versions, public inputs and one captured definition/setup snapshot per operation.
 3. All of a Project's Sessions share one Sandbox. OpenCode worktrees provide separate Working copies when isolation is needed; they do not provide separate toolchains or ports.
 4. Keep an idle Sandbox until its Project is removed. A Blueprint change marks it out of date and offers Reset; it never triggers one.
+5. Separate Sandbox availability from setup success. Blueprint/Project script failures leave a reachable Sandbox with its Working copies available, show setup warnings and let the agent repair it. Infrastructure/checkout failures remain fatal and must account for partial resources. Save setup edits without executing them; compare desired versus captured Blueprint/setup revisions and retain distinct attempted/successful script results.
 
 ### Reset
 
@@ -101,7 +102,7 @@ Source: [06](issues/06-pwa-sign-in-and-api-contract.md).
 2. Warn about active background holds/jobs and require an explicit interruption choice. During Reset, reject new Project prompts and fail shell calls promptly with a resetting error.
 3. Commit and push each Working copy's unpushed work to its own WIP branch before any destructive step. A failed push must block destruction; only the User may explicitly discard work.
 4. Build a replacement Sprite under a new name. Reapply base setup, Blueprint and Project setup, restoring the Working copies at the same paths from their WIP branches.
-5. Switch routing only after the replacement is ready. A failed replacement build leaves the old Sandbox and its jobs usable. Destroy the old Sandbox only after a successful switch.
+5. Switch routing only after the replacement is reachable and all Working copies are restored. WIP push, infrastructure or restore failures leave the old Sandbox and its jobs usable; Blueprint/Project script failures alone permit an available replacement with visible setup warnings (User decision, ticket 27, 2026-11-05). Destroy the old Sandbox only after a successful switch.
 6. Preserve Project identity, Session history, Preview definitions and stable Preview URLs. Preview processes and arbitrary jobs are not carried over. Per-step snapshot stores live on the old Sandbox: **Reset loses revert history for older turns**.
 7. WIP branches do not preserve ignored files, local databases, caches or arbitrary process state. Reset is not a full Sandbox backup.
 
@@ -122,21 +123,22 @@ Sources: [11](issues/11-sandbox-scope-and-lifecycle.md), [ADR 0004](../../docs/a
 - Pull at Brain startup and on “Sync config”, rebasing unpushed commits. After rollback, keep restored Config repos locally pinned across restarts until an explicit successful User Sync or attach clears the pin; startup must not immediately pull the broken remote revision back. Never discard local changes; stop and report conflicts. Do not poll on a timer.
 - “Roll back config” bypasses OpenCode through Sprites exec: save uncommitted edits to a branch, restore verified config revisions, and restart. It must work when OpenCode itself is broken. The User explicitly verifies the exact clean revisions after a fresh Brain restart before they become rollback targets (User decision, 2026-10-27). A healthy plugin list after hot reload is not automatic verification: OpenCode can retain an older generation after a failed reload. Without verified revisions, rollback must refuse rather than guess.
 - Read Blueprints from `blueprints/` in the Brain's OpenCode Config repo. Keep Project setups in Project records on the Brain, not in Git. Report Blueprint usage/version and out-of-date Sandboxes over RPC.
+- Follow [the Blueprint contract](../../docs/blueprints.md): one KDL 2 manifest per Blueprint with an embedded script, declared public string inputs and Secret requirement names. Compute versions from the validated build definition, not display metadata or source formatting. Validate before creation; no mandatory temporary build or revived Smoke check. Secret requirements are names/status metadata, not an injection allowlist for fnox activation.
 - Product Brain plugins are outside Config repos and change only through a product release. The product repository is an ordinary Project.
 
 ### Credentials and Secrets
 
 - No Sprite holds a GitHub token. Use a fine-grained PAT stored in two Custom API Connectors for `git` and the GitHub API; admit Brain/Sandboxes through the `github` label. Use the `gh` shim where needed.
 - Keep model-provider credentials in OpenCode's auth store on the Brain. Offer API keys and device flow, not localhost browser callbacks.
-- Store named Project Secrets age-encrypted through fnox alongside the application in that Project's Git repository (User decision, 2026-10-28). A Secret belongs to a Project, not the global OpenCode Config repo or a shared Blueprint. Project-scoped Brain RPC lists names only and permits set/replace/remove with an encrypted Git commit/push through that Project's Sandbox. A missing Project scope must fail rather than fall back to global configuration. Existing global ciphertext is not automatically copied, deleted or assigned to Projects.
+- Projects own their fnox configuration and provider choices; a Secret belongs to a Project, not a shared Blueprint or global OpenCode Config repo. Development-only values may be plaintext; encryption and key provisioning are optional Project choices, not a new product-owned key lifecycle (User correction, ticket 27, 2026-11-05). Live-service credentials live in Doppler, loaded through a fnox Lua provider calling a Sprites Connector. Keep the provider token in the Connector and grant only explicit Project Sandbox admission. Existing ticket 36 age-specific Secret APIs/files remain unchanged and are not a generic plaintext/Doppler manager; do not automatically delete, re-encrypt or migrate them or legacy global ciphertext. PWA Secret lists/status remain names-only and explicitly Project-scoped.
 - Keep the Brain's Sprites token as a separate system credential; it is not a Project Secret and must never be copied into a Project repository. Its encrypted system configuration and private runtime credential file remain separate from the Project Secret API. Connector-managed credentials and OpenCode provider logins keep their existing boundaries.
-- A Blueprint resolves requested Secret names within the selected Project. Encrypted files travel with its repository; decryption identities remain outside Git. Runtime decryption/injection and key provisioning remain unresolved. Storing ciphertext in a Sandbox's Working copy does not deliver plaintext to its processes. Do not imply values are hidden from code that uses them.
+- Base setup installs fnox, the Lua Connector provider and interactive shell activation. Development is the default profile; live-service credentials require an explicit profile selection. Activation loads the selected Project/profile's environment-enabled entries at prompt boundaries; profiles are not authorization. Noninteractive scripts can invoke fnox explicitly when needed, without an automatic Brain-side value handoff or generic ambient agent/Preview injection. Keep Secret-free repair commands usable on provider failure, and values out of argv, lifecycle/PWA outputs and retained product diagnostics. Code receiving a value can read or disclose it; neither fnox nor a Connector hides application Secrets from that code. Lua/Connector operation and actual shell startup still need acceptance; see [the research](research/fnox-sprites-connectors.md).
 - Relay remote MCP OAuth through the Control plane's public callback, validate pending `state`, then pass it through Brain RPC to OpenCode's loopback listener. Hold the Brain awake while login is pending. Flag missing redirect/callback-port configuration; use manual client registration if the provider rejects dynamic registration with the HTTPS callback.
 
 ### Brain move, rebuild and backup
 
 - Backup is an **optional Brain plugin with selectable adapters**, not mandatory Litestream. A daily age-encrypted copy is a demonstrated option; Litestream has an unexplained pause-related data gap and is not a proven lossless default.
-- Recover Sessions, credentials, Project records/setups and mappings from the selected copy mechanism. Re-clone Customizations from Config repos and encrypted Project Secrets from their owning Project repositories; recover decryption identities separately. Do not use a Brain checkpoint restore, which rolls back the live Session database.
+- Recover Sessions, credentials, Project records/setups and mappings from the selected copy mechanism. Re-clone Customizations from Config repos and Project fnox configuration from its owning repository. If a Project chooses encryption, recover its identity separately; preserve/reestablish explicitly authorized live-service Connector access without copying provider tokens to Sandboxes. Do not use a Brain checkpoint restore, which rolls back the live Session database.
 - The Control plane orchestrates Brain move/rebuild through Sprites even when OpenCode is unavailable. Move copies the age key from the old Brain; rebuild asks the User for it. Never persist that key on Cloudflare.
 - Restore Project-to-Sandbox associations using live Sandbox identity/generation; list orphans and never destroy them automatically. Keep the old Brain until the User verifies the replacement and destroys it.
 - With no backup adapter enabled, move/rebuild needs another explicit state-copy source. Do not offer a recovery guarantee from a missing or stale backup. Exact consistency, cutover and adapter contracts remain open.
@@ -200,7 +202,7 @@ These are not permission to choose a new architecture silently. Resolve each bef
 
 | Item | What is missing | Affects |
 |---|---|---|
-| Blueprint contract | Format, version identity, Project setup structure, validation/testing and Secret injection | Project creation, Reset, out-of-date detection |
+| Blueprint/fnox implementation evidence | Contract settled in [ticket 27](issues/27-blueprint-contract.md) and [docs/blueprints.md](../../docs/blueprints.md); KDL/schema/version implementation, Lua Connector acceptance, login-shell activation and warning-ready lifecycle behavior remain unverified | Project creation, Reset, out-of-date detection (37–39) |
 | Brain releases | [Update direction recorded](../../docs/product-updates.md); artifact authentication, retention, safe activation, compatibility metadata and migration/rollback policy remain with ticket 28 | Safe production updates and browser activation (47/55) |
 | Non-Project Sessions | Config repo editing and loose-chat design | “Edit in a Session” and in-app config conflict resolution |
 | Backup/recovery contract | Adapter/copy selection, coverage, consistency/cutover, recovery-point expectations; unexplained Litestream gap | Move/rebuild guarantees |
@@ -233,8 +235,8 @@ Each slice must pass build, typecheck and relevant tests. Run deployed integrati
 
 ### C. Work-preserving lifecycle and configuration
 
-- Resolve the Blueprint contract, then create a Project through RPC from repository selection to ready Sandbox with observable failures.
-- Reset multiple Working copies: verify WIP pushes, same paths/Project identity, retained Sessions and loss of old revert history. Inject push/build failures and prove the old Sandbox is not destroyed.
+- Implement the settled Blueprint contract, then create a Project through RPC from repository selection to available Sandbox with distinct setup success/warnings and observable fatal infrastructure failures. Verify fnox activation and explicitly scoped Lua Connector access without provider tokens on the Sandbox.
+- Reset multiple Working copies: verify WIP pushes, same paths/Project identity, retained Sessions and loss of old revert history. Inject push/infrastructure/restore failures and prove the old Sandbox is not destroyed; script-only failures must instead yield an available replacement with visible warnings.
 - Verify busy-Session admission rules, User interruption/discard authority, history-preserving removal and out-of-date indicators.
 - Attach/sync Config repos, report conflicts/load errors, change Secrets without exposing values, and recover broken config through exec while OpenCode is unavailable.
 
@@ -242,7 +244,7 @@ Each slice must pass build, typecheck and relevant tests. Run deployed integrati
 
 - Register a Preview, obtain its URL before starting, open it through human Access Sign-in, and prove readiness, redirects, WebSockets and browser HMR.
 - Verify active-connection holds, thirty-second release grace, lost-client cleanup, sleep/wake, cold startup and explicit Stop/failure behaviour.
-- Reset with Previews/jobs present: require interruption consent, preserve definitions/URLs, and prove clean origin cutover and failed-build preservation.
+- Reset with Previews/jobs present: require interruption consent, preserve definitions/URLs, and prove clean origin cutover, preservation on fatal replacement failure, and script-warning visibility without pretending Preview readiness.
 - Verify approved background hold creation/extension, job completion, cancellation and expiry semantics.
 
 ### E. Away-from-phone and operational readiness
