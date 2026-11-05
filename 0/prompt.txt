@@ -1,0 +1,1 @@
+as a side @research task, this article specifies how to run opencode in durable objects https://developers.cloudflare.com/agents/harnesses/opencode/ it does say plugins are bundled though, just wondering if this changes our stance on having the brain in a durable object and the code in a proper linux vm?

@@ -1,0 +1,14 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01M6PGCGPKZCS4DG4JA2GM2EGQ",
+  "strategy": "manual-commit",
+  "branch": "initial-pwa-dogfood",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt"
+    }
+  ]
+}
