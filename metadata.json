@@ -1,0 +1,14 @@
+{
+  "cli_version": "0.12.2",
+  "checkpoint_id": "01M6NK86C5RV2G2Z1GG1KB7KR8",
+  "strategy": "manual-commit",
+  "branch": "gitbutler/workspace",
+  "checkpoints_count": 1,
+  "files_touched": null,
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "prompt": "/0/prompt.txt"
+    }
+  ]
+}
