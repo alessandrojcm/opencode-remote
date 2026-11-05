@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_92a663b206bd5144913ac0fdde9c67a8",
+  "agent_id": "ses_e548b90efffedtXR1RSQOCAEEF",
+  "subagent_type": "build",
+  "task_description": "Report combined recovery result",
+  "started_at": "2026-11-05T15:25:06.715Z",
+  "completed_at": "2026-11-05T15:25:23.089215Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

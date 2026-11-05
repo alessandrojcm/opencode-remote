@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_690481c08e4755b8b843401123b6f311",
+  "agent_id": "ses_e548b918effeWRrA4JSLvRcEyH",
+  "subagent_type": "build",
+  "task_description": "Prepare gateway approval evidence",
+  "started_at": "2026-11-05T11:51:38.062Z",
+  "completed_at": "2026-11-05T11:54:33.701795Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

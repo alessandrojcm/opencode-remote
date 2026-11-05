@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_9833bea7ee485f83af68a8759624c44f",
+  "agent_id": "ses_e548b90efffedtXR1RSQOCAEEF",
+  "subagent_type": "build",
+  "task_description": "Harden recovery publication boundary",
+  "started_at": "2026-11-05T13:03:07.926Z",
+  "completed_at": "2026-11-05T13:08:21.055446Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

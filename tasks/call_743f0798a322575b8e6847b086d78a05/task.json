@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_743f0798a322575b8e6847b086d78a05",
+  "agent_id": "ses_e5354e418ffehs5P2waI7MkTv1",
+  "subagent_type": "indexer",
+  "task_description": "Compare live worktree copies",
+  "started_at": "2026-11-05T17:04:17.382Z",
+  "completed_at": "2026-11-05T17:05:17.501356Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

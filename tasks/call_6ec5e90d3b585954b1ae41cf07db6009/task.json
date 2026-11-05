@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_6ec5e90d3b585954b1ae41cf07db6009",
+  "agent_id": "ses_e548b90efffedtXR1RSQOCAEEF",
+  "subagent_type": "build",
+  "task_description": "Verify combined live recovery",
+  "started_at": "2026-11-05T14:58:50.687Z",
+  "completed_at": "2026-11-05T15:03:21.03531Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

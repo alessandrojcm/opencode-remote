@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_7a7e073499905642bcf091a697fdb8ac",
+  "agent_id": "ses_e54966c6fffeywW4bWXdkIOHc4",
+  "subagent_type": "indexer",
+  "task_description": "Read current ticket statuses",
+  "started_at": "2026-11-05T11:13:05.424Z",
+  "completed_at": "2026-11-05T11:13:36.768684Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

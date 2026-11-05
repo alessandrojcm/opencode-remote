@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_5d096b5cb35650ffb21e5c8291850e31",
+  "agent_id": "ses_e53e4e0e8ffer4zyfTlbjtlaXT",
+  "subagent_type": "build",
+  "task_description": "Freeze final recovery source",
+  "started_at": "2026-11-05T15:02:28.694Z",
+  "completed_at": "2026-11-05T15:02:57.287799Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

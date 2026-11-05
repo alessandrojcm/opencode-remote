@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_6a9117d10d415c639a259a201aaca754",
+  "agent_id": "ses_e548b90efffedtXR1RSQOCAEEF",
+  "subagent_type": "build",
+  "task_description": "Fix recovery and runtime blockers",
+  "started_at": "2026-11-05T12:12:44.257Z",
+  "completed_at": "2026-11-05T12:30:02.360268Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

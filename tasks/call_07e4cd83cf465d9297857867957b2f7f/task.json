@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_07e4cd83cf465d9297857867957b2f7f",
+  "agent_id": "ses_e53d83efeffeUoCRSlGRSPcE33",
+  "subagent_type": "build",
+  "task_description": "Review combined acceptance fidelity",
+  "started_at": "2026-11-05T14:40:48.896Z",
+  "completed_at": "2026-11-05T14:42:35.701088Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

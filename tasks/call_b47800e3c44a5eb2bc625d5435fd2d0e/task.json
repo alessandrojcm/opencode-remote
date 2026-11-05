@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_b47800e3c44a5eb2bc625d5435fd2d0e",
+  "agent_id": "ses_e53d83fb1ffebe1MQSiGQBe61N",
+  "subagent_type": "build",
+  "task_description": "Review combined fix standards",
+  "started_at": "2026-11-05T14:40:48.715Z",
+  "completed_at": "2026-11-05T14:43:38.817683Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

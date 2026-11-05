@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_18e5e99f000557afb4445a37605085fe",
+  "agent_id": "ses_e548b90efffedtXR1RSQOCAEEF",
+  "subagent_type": "build",
+  "task_description": "Use native GitHub Connector only",
+  "started_at": "2026-11-05T14:14:44.451Z",
+  "completed_at": "2026-11-05T14:16:51.354764Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

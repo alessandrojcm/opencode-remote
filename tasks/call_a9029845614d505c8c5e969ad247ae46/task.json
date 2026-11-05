@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_a9029845614d505c8c5e969ad247ae46",
+  "agent_id": "ses_e548b9284ffeaykqjkZZqsMzdd",
+  "subagent_type": "build",
+  "task_description": "Address wrapper test safety",
+  "started_at": "2026-11-05T13:17:45.358Z",
+  "completed_at": "2026-11-05T13:45:32.25597Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}

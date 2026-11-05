@@ -1,0 +1,9 @@
+{
+  "tool_use_id": "call_93a3cf74876c598090269859c16ff0ae",
+  "agent_id": "ses_e548b90efffedtXR1RSQOCAEEF",
+  "subagent_type": "build",
+  "task_description": "Run approved native Connector probe",
+  "started_at": "2026-11-05T14:20:43.838Z",
+  "completed_at": "2026-11-05T14:23:08.209178Z",
+  "transcript_unavailable_reason": "transcript path unresolvable"
+}
