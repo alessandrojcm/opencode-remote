@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "call_eq4j8eUUHeY9uYb5CAItKPXV",
+  "agent_id": "ses_e6715d832ffe5YHtvHf13cN24T",
+  "subagent_type": "build",
+  "task_description": "Reconcile standards review",
+  "token_usage": {
+    "input_tokens": 12865,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 263168,
+    "output_tokens": 602,
+    "api_call_count": 4
+  },
+  "started_at": "2026-11-01T21:03:40.815Z",
+  "completed_at": "2026-11-01T21:04:20.341324Z"
+}

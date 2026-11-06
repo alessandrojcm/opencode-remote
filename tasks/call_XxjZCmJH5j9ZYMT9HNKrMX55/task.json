@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "call_XxjZCmJH5j9ZYMT9HNKrMX55",
+  "agent_id": "ses_e6715d703ffe5UZo2m47K3I7d6",
+  "subagent_type": "build",
+  "task_description": "Confirm retry regression coverage",
+  "token_usage": {
+    "input_tokens": 4162,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 133120,
+    "output_tokens": 112,
+    "api_call_count": 2
+  },
+  "started_at": "2026-11-01T21:06:44.252Z",
+  "completed_at": "2026-11-01T21:06:58.578595Z"
+}

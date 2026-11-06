@@ -1,0 +1,54 @@
+{
+  "cli_version": "0.12.3-nightly.202610290619.38ef30056",
+  "checkpoint_id": "01M6R57Q7950NRCH50EESMAEQ3",
+  "session_id": "ses_e67231854ffe7Zq0IguV9Dy0RN",
+  "strategy": "manual-commit",
+  "created_at": "2026-11-06T10:07:31.016261Z",
+  "branch": "gitbutler/workspace",
+  "checkpoints_count": 1,
+  "save_step_count": 1,
+  "files_touched": [
+    "AGENTS.md",
+    "package.json",
+    "pnpm-lock.yaml",
+    "tooling/dogfood.ts",
+    "tooling/dogfood/README.md",
+    "tooling/dogfood/bootstrap.ts",
+    "tooling/test/dogfood.test.ts"
+  ],
+  "agent": "OpenCode",
+  "model": "gpt-6.1-sol",
+  "turn_id": "e31f675089c0",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 189821,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 7934464,
+    "output_tokens": 23756,
+    "api_call_count": 65,
+    "subagent_tokens": {
+      "input_tokens": 153799,
+      "cache_creation_tokens": 0,
+      "cache_read_tokens": 1106944,
+      "output_tokens": 3090,
+      "api_call_count": 24
+    }
+  },
+  "redaction": {
+    "replacements": 222,
+    "layers": {
+      "betterleaks": 20,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 4,
+      "credentialed_uri": 0,
+      "entropy": 200,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 1
+  }
+}

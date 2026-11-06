@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "call_XDBqZnSMOi7fpgenksQO4dDv",
+  "agent_id": "ses_e6715d703ffe5UZo2m47K3I7d6",
+  "subagent_type": "build",
+  "task_description": "Review ticket 53 spec",
+  "token_usage": {
+    "input_tokens": 72967,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 614912,
+    "output_tokens": 1561,
+    "api_call_count": 14
+  },
+  "started_at": "2026-11-01T21:00:45.179Z",
+  "completed_at": "2026-11-01T21:03:34.514896Z"
+}

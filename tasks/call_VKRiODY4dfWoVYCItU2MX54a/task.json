@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "call_VKRiODY4dfWoVYCItU2MX54a",
+  "agent_id": "ses_e6715d832ffe5YHtvHf13cN24T",
+  "subagent_type": "build",
+  "task_description": "Review ticket 53 standards",
+  "token_usage": {
+    "input_tokens": 63805,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 95744,
+    "output_tokens": 815,
+    "api_call_count": 4
+  },
+  "started_at": "2026-11-01T21:00:44.875Z",
+  "completed_at": "2026-11-01T21:02:23.321039Z"
+}
