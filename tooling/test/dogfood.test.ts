@@ -319,6 +319,10 @@ fi
   const startup = readFileSync(path.join(config, "start-sshd.sh"), "utf8");
   expect(startup).toContain("install -d -m 755 /run/sshd");
   expect(startup).toContain('exec /usr/sbin/sshd -D -e -f "$1"');
+  // Every `sprite proxy` connection shares one source address, so penalties would block them all.
+  expect(readFileSync(path.join(config, "sshd_config"), "utf8")).toMatch(
+    /^PerSourcePenalties no$/m,
+  );
   const commands = readFileSync(log, "utf8");
   expect(commands).toContain("services delete sshd");
   expect(commands).not.toContain("services stop sshd");

@@ -181,7 +181,11 @@ or automatically initializing a remote workspace.
 After the parent uploads public keys to `<owned-dir>/authorized_keys`, run
 `bash setup-sshd.sh <absolute-owned-dir>`. The script keeps its generated host
 key (and `ssh_host_ed25519_key.pub`) in that directory and updates a key-only
-root `sshd` Sprite Service bound only to `127.0.0.1:2222`.
+root `sshd` Sprite Service bound only to `127.0.0.1:2222`. It sets
+`PerSourcePenalties no`, because all `sprite proxy` connections share one source
+address and each opens an extra unauthenticated connection. Without it, bursts
+trigger a 16 s refusal of all ssh, which appears as a hang behind the proxy.
+Existing Sandboxes pick this up on the next apply.
 
 ## Brain Service contract
 

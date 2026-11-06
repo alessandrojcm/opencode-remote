@@ -327,7 +327,8 @@ identity is the exact npm version the Brain pins (`dependencies` in `package.jso
   the winner's directory, which the line then removes. Old versions stay; cleanup is deferred.
 - Sandboxes need `npm` on `SANDBOX_PATH` and registry access. Sprites ship `/.sprite/bin/npm`;
   the dogfood Sandbox also has its pinned Node in `~/.local/bin` (verified 2026-10-29: npm 11.20,
-  registry install about 1 s).
+  registry install about 1 s). A fresh Sprite installed and launched the pin over ssh with only the
+  image's `/.sprite/bin` Node 24.22/npm 12.0 (ticket 53 live smoke, 2026-11-05).
 - `BRAIN_FS_AGENT_PACKAGE` replaces the `npm install` argument (not the version) with, for
   example, an `npm pack` tarball of the same version. Tests and the emitted-Brain harness use
   `test/fs-agent-package.ts`'s tarball and their own install roots, so they never hit the registry
@@ -393,6 +394,19 @@ transport against a real Sandbox, and installs the pinned fs agent there from th
 ```sh
 BRAIN_LIVE_SANDBOX=sbx-… mise exec -- pnpm --filter @remote-opencode/brain test:live
 ```
+
+From a laptop, give the Sandbox the key-only sshd described under
+[Project Secret live acceptance](#project-secret-live-acceptance) (a fresh Sprite image also
+needs `openssh-server`/`rsync` and its `.bashrc` `bind` lines guarded). The suites call plain
+`ssh <name>`, so put a temporary `ssh` shim on `PATH` that runs `/usr/bin/ssh -F <isolated
+config> "$@"` rather than editing `~/.ssh/config`. Configure that sshd with
+`tooling/dogfood/setup-sshd.sh`, which sets `PerSourcePenalties no`: every `sprite proxy`
+connection comes from one address and opens an extra unauthenticated connection, so the image's
+default OpenSSH 10.2 penalties would refuse all ssh for 16 s after a burst. Behind `sprite proxy`
+that shows up as a hang, not an error ([ticket 53](../.scratch/remote-opencode/issues/53-sandbox-fs-agent-install-and-launch.md#answer)).
+Live suites that need an fs agent on the Sandbox must pass `pinnedFsAgent`; `agentBackend`'s
+default tarball exists only locally. With ControlMaster, keep `ControlPath` short (for example
+`/tmp/x-%C`); macOS rejects socket paths of 104 bytes or more.
 
 `test/live/task-continuity.ts` is a separate opt-in driver for ticket 32's Task continuity
 checks, not part of any test project. It runs on a Brain as its own Sprite Service, restarts and

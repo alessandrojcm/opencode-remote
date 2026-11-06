@@ -1,7 +1,7 @@
 # Install and launch the pinned fs agent through `SandboxFsAgent`
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 52
 Slice: A
 Spec: [§4](../spec.md#4-projects-and-sandbox-lifecycle)
@@ -48,7 +48,7 @@ class SandboxFsAgent extends Context.Service<SandboxFsAgent, {
 
 - [x] One contract test runs against the local and fake-ssh transports and covers: a first launch that installs; a second launch that doesn't reinstall; concurrent `install` and `launch`; a pin change that installs alongside the old version; install failure versus launch failure; reconnecting after startup.
 - [x] `node src/index.ts` (source mode) starts the Brain without a prior `dist` lookup.
-- [ ] A real Sprite installs from the registry. Prove it in the opt-in live smoke, not in normal tests.
+- [x] A real Sprite installs from the registry. Prove it in the opt-in live smoke, not in normal tests.
 - [x] Verify that Sandboxes have `npm` on `SANDBOX_PATH` and can reach the registry, or record what base setup must add.
 
 ## References
@@ -87,3 +87,55 @@ about 0.9 s and answered an `access` RPC. The probe directories were removed.
 `npm` is on `SANDBOX_PATH` there: dogfood's `~/.local/bin` (Node 26.12, npm 11.20),
 and the Sprite image's own `/.sprite/bin/node`/`npm` as fallback, so base setup does
 not need to add npm. The live-acceptance box stays open until the ssh-based smoke runs.
+
+## Answer
+
+### 2026-11-05: ssh-based live smoke passed on a fresh Sprite
+
+`test/live/fs-agent.ts` passed (2/2, with its cleanup hook) through the production
+`SandboxTransports.layer` ssh transport against a disposable, ownership-marked
+`sbx-live53-20261105-cec05e`. The Sprite's default image had no Node in `~/.local/bin`, so this
+exercised the base image's `/.sprite/bin/node` v24.22.1 and `npm` 12.0.2 on `SANDBOX_PATH`.
+`npm view` returned the pin, and a fresh `/tmp/fs-agent-live-*` root installed
+`@alessandrojcm/remote-opencode-fs-agent@0.1.2` from the registry. The launched agent then
+answered `access` (about 3.6 s for install plus launch). Its root was removed.
+
+Fixture shape: `apt-get install openssh-server rsync`; `tooling/dogfood/setup-sshd.sh`
+(key-only sshd on `127.0.0.1:2222` as a Sprite Service); a one-off ed25519 key; a pinned host key;
+and an isolated ssh config whose `ProxyCommand` is `sprite proxy -W :2222`. A temporary `ssh` shim
+on `PATH` forced that config, which left `~/.ssh/config` unchanged. The fixture's `.bashrc` `bind`
+lines were guarded with `[[ $- == *i* ]]`; unguarded, they add warnings to every routed command's
+stderr. After the ownership-nonce check, the Sprite was destroyed, the one-off key was deleted and
+`sprite list` showed only the dogfood pair, which was untouched.
+
+Ticket 37's base setup does not need to add npm. It must still install sshd/rsync and guard the
+image's `.bashrc` `bind` lines.
+
+**Correction (2026-11-06): the other live failures.** Yesterday's note blamed the spawner. That
+was wrong; there were two causes.
+
+1. **Fallout of this ticket.** `test/live/spawner.ts` called `agentBackend(undefined, …)`, whose
+   default is the laptop-local `npm pack` tarball and temporary root. Before this ticket the agent
+   was uploaded, so that worked; now the remote `npm install` of a local path fails. The spawner's
+   pid-file `forget` removes through the fs agent and ignores errors (bounded by
+   `REMOTE_STOP_TIMEOUT`), so the files stayed while remote sessions stopped correctly. The suite
+   now passes `pinnedFsAgent`, as `sandbox-contract.ts` already did.
+2. **Intermittent ssh hangs, not caused by this ticket.** The Sprite image's OpenSSH 10.2 sshd
+   applies the default `PerSourcePenalties`. Every `sprite proxy -W` connection arrives from one
+   address (`10.0.0.2`), and each is preceded by an extra TCP connection that closes before
+   authenticating. Each earns a `noauth` penalty. A burst of fresh connections (for example, the
+   live suites' polling without ControlMaster) passes the 15 s threshold, and sshd then refuses
+   **all** Sandbox ssh for 16 s (`kex_exchange_identification: banner line 0: Not allowed at this
+   time`). `sprite proxy` does not pass that close back to the client, so an attempt hangs instead
+   of failing. Evidence: the sshd log showed `activating ipv4 penalty of 16 seconds for penalty:
+   connections without attempting authentication` at each hang, and both plain `ssh … cat` and the
+   product line hung in adjacent pairs. A local, ssh-free repro had 0/200 hangs.
+
+Verification on a second disposable fixture, `sbx-live53b-20261106-b8e5c4` (since destroyed): the
+fixed spawner suite passed 6/6 before the sshd change. A 100-attempt streamed-stdin repro had 2/100
+hangs at the default and 0/100 with `PerSourcePenalties no`, with no new activations. With that
+setting, `test:live` passed 16/16 sequentially (90 s) and with its default parallel files (24 s),
+without ControlMaster. On 2026-11-06 the User approved adding `PerSourcePenalties no` to
+`tooling/dogfood/setup-sshd.sh`, with an assertion in `tooling/test/dogfood.test.ts`. Production
+connections are multiplexed (`ControlMaster auto`, `ControlPersist 60`) and so less exposed. The
+persistent `sbx-dogfood` picks the setting up only on its next `dogfood:apply`.
