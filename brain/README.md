@@ -245,9 +245,15 @@ BRAIN_LIVE_SPRITES_ORG=<org> mise exec -- fnox --no-daemon exec -- \
   pnpm --filter @remote-opencode/brain test:live:lifecycle
 ```
 
-It passed on 2026-11-10. **Still unverified:** the Lua provider through a real Doppler Connector
-(none exists yet), and clones of private repositories (ticket 36 found the native GitHub Connector
-does not carry smart-HTTP).
+It passed on 2026-11-10. Setting `BRAIN_LIVE_SECRETS_{GATEWAY,PROJECT,CONFIG,NAME,SHA256}` adds the
+Secrets Connector checks: the Project is created with `secretsConnector`, and its `fnox.toml` reads a
+test-only Doppler value through the Connector under the `live` profile, comparing only SHA-256s.
+Sprites has no native Doppler Connector, and the public API does not document creating a Custom
+API one. Create it in the dashboard (Custom API, base URL `https://api.doppler.com`, Bearer header,
+test URL `/v3/me`, a read-only service token for an isolated config, not a branch of a real one),
+then set its policy through the API to `sprite_labels: ["remote-opencode-secrets"]` and
+`allowed_endpoints: ["/v3/configs/config/secret"]`. Clones of private repositories remain
+unverified: ticket 36 found the native GitHub Connector does not carry smart-HTTP.
 
 ## Brain plugins, holds and crash cleanup
 

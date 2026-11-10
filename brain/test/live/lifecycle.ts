@@ -19,7 +19,7 @@ import { ProjectStore } from "../../src/lifecycle/project-store.ts";
 import { SandboxProvisioner, sandboxSshConfig } from "../../src/lifecycle/provisioner.ts";
 import { ProjectRouteStore, SandboxRouter } from "../../src/routing/router.ts";
 import { BrainSpawner } from "../../src/routing/spawner.ts";
-import { SANDBOX_PATH, SandboxTransports } from "../../src/routing/transport.ts";
+import { SANDBOX_PATH, SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
 
 /**
@@ -33,6 +33,20 @@ if (!organization || !token)
   throw new Error(
     "BRAIN_LIVE_SPRITES_ORG and SPRITE_TOKEN are required for the lifecycle live suite",
   );
+
+/**
+ * Optional Secrets Connector check: the Connector's gateway URL, the Doppler project/config it
+ * reads and the SHA-256 of a test-only value there. The value itself never reaches this process.
+ */
+const secrets = process.env.BRAIN_LIVE_SECRETS_GATEWAY
+  ? {
+      gateway: process.env.BRAIN_LIVE_SECRETS_GATEWAY,
+      project: process.env.BRAIN_LIVE_SECRETS_PROJECT ?? "",
+      config: process.env.BRAIN_LIVE_SECRETS_CONFIG ?? "",
+      name: process.env.BRAIN_LIVE_SECRETS_NAME ?? "",
+      sha256: process.env.BRAIN_LIVE_SECRETS_SHA256 ?? "",
+    }
+  : undefined;
 
 /** A small public repository: no GitHub credential is involved. */
 const REPOSITORY = "https://github.com/octocat/Hello-World";
@@ -146,6 +160,7 @@ beforeAll(async () => {
         blueprint: "live",
         inputs: {},
         script: 'test -f README && printf "%s" "$BP_GREETING" > "$HOME/.local/state/live37/setup"',
+        secretsConnector: secrets !== undefined,
       });
 
       yield* projects.awaitBuild(project);
@@ -174,7 +189,51 @@ beforeAll(async () => {
         ),
       };
 
-      return { status, checks, fnox: yield* projects.fnoxStatus(project) };
+      if (secrets === undefined)
+        return { status, checks, fnox: yield* projects.fnoxStatus(project) };
+
+      // The Project opts in from its own fnox.toml, under an explicit live profile.
+      const directory = status.directory;
+
+      const toml = [
+        "[profiles.live.providers.doppler]",
+        'type = "lua"',
+        'plugin = "~/.local/share/remote-opencode/fnox/sprites-connector.lua"',
+        `options = { gateway = ${JSON.stringify(secrets.gateway)}, project = ${JSON.stringify(secrets.project)}, config = ${JSON.stringify(secrets.config)} }`,
+        "",
+        "[profiles.live.secrets]",
+        `${secrets.name} = { provider = "doppler", value = ${JSON.stringify(secrets.name)} }`,
+        "",
+      ].join("\n");
+
+      const fnox = `"$HOME/.local/bin/fnox" --no-daemon --non-interactive`;
+      const hash = "sha256sum | cut -d' ' -f1";
+
+      const secretChecks = {
+        written: yield* line(`printf '%s' ${shq(toml)} > ${shq(`${directory}/fnox.toml`)}`),
+        // `fnox get` ends its output with a newline; hash the value alone.
+        explicit: yield* line(
+          `cd ${shq(directory)} && value=$(${fnox} -P live get ${secrets.name}) && printf %s "$value" | ${hash}`,
+        ),
+        defaultProfile: yield* line(
+          `cd ${shq(directory)} && ${fnox} get ${secrets.name} >/dev/null 2>&1; echo $?`,
+        ),
+        interactiveLive: yield* onSandbox(
+          sandbox,
+          `printf '%s\\n' ${shq(`cd ${directory}`)} ${shq(`printf %s "$${secrets.name}" | ${hash}`)} exit | FNOX_PROFILE=live bash -l -i 2>/dev/null`,
+        ),
+        interactiveDefault: yield* onSandbox(
+          sandbox,
+          `printf '%s\\n' ${shq(`cd ${directory}`)} ${shq(`printf '[%s]' "\${${secrets.name}:-}"`)} exit | bash -l -i 2>/dev/null`,
+        ),
+        noProviderToken: yield* line('test -z "${DOPPLER_TOKEN:-}" && test ! -e ~/.doppler'),
+      };
+
+      return {
+        status,
+        checks: { ...checks, ...secretChecks },
+        fnox: yield* projects.fnoxStatus(project),
+      };
     }).pipe(Effect.provide(lifecycle)),
   );
 }, 1_800_000);
@@ -225,12 +284,41 @@ describe("Project lifecycle on a real Sprite", () => {
     expect(result.checks.sshd).toMatchObject({ code: 0 });
   });
 
-  test("fnox status reads the Project through the fs agent", () => {
+  test.skipIf(secrets !== undefined)("fnox status reads the Project through the fs agent", () => {
     expect(result.fnox).toEqual({
       configured: false,
       profile: "default",
       profiles: [],
       requirements: [{ name: "DATABASE_URL", declared: false }],
     });
+  });
+});
+
+describe.runIf(secrets !== undefined)("Secrets Connector on a real Sprite", () => {
+  test("only an explicitly selected Project Sandbox carries the admission label", () => {
+    expect(result.status.secretsConnector).toBe(true);
+  });
+
+  test("the live profile reads the value through the Connector", () => {
+    expect(result.checks["written"]).toMatchObject({ code: 0 });
+    expect(result.checks["explicit"]).toMatchObject({ code: 0, stdout: secrets?.sha256 });
+  });
+
+  test("no Doppler token is on the Sandbox", () => {
+    expect(result.checks["noProviderToken"]).toMatchObject({ code: 0 });
+  });
+
+  test("the default profile does not load live values", () => {
+    expect(result.checks["defaultProfile"]?.stdout).not.toBe("0");
+    expect(result.checks["interactiveDefault"]?.stdout).toContain("[]");
+  });
+
+  test("an interactive shell with the live profile selected loads the value", () => {
+    expect(result.checks["interactiveLive"]?.stdout).toContain(secrets?.sha256 ?? "unset");
+  });
+
+  test("fnox status lists the live profile, never values", () => {
+    expect(result.fnox.profiles).toEqual(["default", "live"]);
+    expect(JSON.stringify(result.fnox)).not.toContain(secrets?.sha256 ?? "unset");
   });
 });

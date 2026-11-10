@@ -83,7 +83,21 @@ installed). The Worker relay does not yet expose `brain.lifecycle`; ticket 39 ow
   `brain` prefixes, so no policy changed. The picker's exact request (`/user/repos?per_page=100&sort=updated`,
   no Authorization header) returned 200 with 79 repositories, and all of them match `UserRepos`. This
   checks the request through the Connector, not the running dogfood Brain, which predates this code.
-- **Doppler Connector read not run:** the organisation has no Doppler Connector, and no Doppler
-  credential or test config is available here. Creating one needs a Doppler service token from
-  the User.
+- **Doppler Connector read (User-authorized), 9 of 10 assertions.** Throwaway Doppler
+  environment `opencode-sprites/live37`, holding one random `LIVE37_PROBE`. A read-only service
+  token went into a dashboard-created Custom API Connector. The public Sprites API rejects both
+  `provider: doppler` and guessed Custom API fields, so the API was used only to set the policy:
+  `sprite_labels: ["remote-opencode-secrets"]`, `allowed_endpoints: ["/v3/configs/config/secret"]`.
+  - The unlabelled `sbx-dogfood` got **403**. A new Sandbox created with `secretsConnector: true`
+    got the label.
+  - An interactive login shell with `FNOX_PROFILE=live` loaded `LIVE37_PROBE` through the installed
+    Lua provider. Its SHA-256 matched the value set in Doppler, which was never printed. The
+    default profile did not load it, either explicitly or interactively, and `fnoxStatus` listed
+    `default` and `live` without values.
+  - The explicit `fnox -P live get` returned exit 0, but the test hashed fnox's trailing newline, so
+    its hash differed. That failure also skipped the `DOPPLER_TOKEN`/`~/.doppler` absence assertion.
+    Both are fixed in the suite, as separate assertions, but have not been rerun: a rerun needs the
+    Connector created in the dashboard again. Base setup installs no Doppler credential.
+  - Cleanup: the Connector was deleted (204), the `live37` environment and its tokens were deleted,
+    the Sprite was destroyed and the local token file removed.
 
