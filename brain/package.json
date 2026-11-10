@@ -9,7 +9,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vp test run",
     "test:live": "vp test run --config test/live/vite.config.ts",
-    "test:live:secrets": "vp test run --config test/live/project-secrets.config.ts"
+    "test:live:secrets": "vp test run --config test/live/project-secrets.config.ts",
+    "test:live:lifecycle": "vp test run --config test/live/lifecycle.config.ts"
   },
   "dependencies": {
     "@alessandrojcm/remote-opencode-fs-agent": "workspace:0.1.2",

@@ -236,9 +236,18 @@ never interrupts one.
 
 `test/lifecycle.test.ts` covers the pipeline over Layers. `test/brain-lifecycle.test.ts` creates a
 Project through the emitted Brain with the fake ssh and real base setup. `test/base-setup.test.ts`
-runs the real fnox activation and Lua provider against a fake gateway. **Not yet verified on real
-Sprites:** Sprite creation and sshd setup, the mise/fnox download, the Lua provider through a real
-Connector, and GitHub clone through the Connector, which ticket 36 found does not carry smart-HTTP.
+runs the real fnox activation and Lua provider against a fake gateway. `test/live/lifecycle.ts` is the opt-in, resource-creating real-Sprite acceptance. It creates one
+`sbx-hello-world-*` Sprite through the real pipeline from a public repository, then destroys only
+Sprites it created:
+
+```sh
+BRAIN_LIVE_SPRITES_ORG=<org> mise exec -- fnox --no-daemon exec -- \
+  pnpm --filter @remote-opencode/brain test:live:lifecycle
+```
+
+It passed on 2026-11-10. **Still unverified:** the Lua provider through a real Doppler Connector
+(none exists yet), and clones of private repositories (ticket 36 found the native GitHub Connector
+does not carry smart-HTTP).
 
 ## Brain plugins, holds and crash cleanup
 

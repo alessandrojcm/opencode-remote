@@ -64,3 +64,26 @@ still blocked: ticket 36 found that the native Connector does not carry smart-HT
 repositories clone directly. GitHub Connector base setup on Sandboxes is unchanged (none is
 installed). The Worker relay does not yet expose `brain.lifecycle`; ticket 39 owns the UI path.
 
+### 2026-11-10: live acceptance (User-authorized)
+
+- **Real Sprite build passed** (`test:live:lifecycle`, 5/5, about 40 s). Run from the laptop as the
+  Brain, it used the production provisioner, ssh transport, pinned registry fs agent and base
+  setup against a fresh Sprite, `sbx-hello-world-*` in `alessandro-cuppari`.
+  - Sprites exec set up key-only sshd with `PerSourcePenalties no`. ssh then worked through the
+    generated `sprite proxy` config with the pinned host key.
+  - mise installed fnox 1.40.0 on the fresh image. The Lua provider file was installed, and an
+    interactive login shell registers `_fnox_hook`.
+  - The Blueprint ran before checkout and both scripts saw `BP_GREETING`. The public
+    `octocat/Hello-World` cloned to `/projects/octocat/Hello-World`, and the route was added.
+  - `true` over the transport produced no stderr (the `bind` guard works). No `SPRITE_TOKEN` was
+    in the Sandbox environment or shell profiles. `fnoxStatus` read the Working copy through the fs
+    agent.
+  - The Sprite was destroyed afterwards. `sprite list` shows only the dogfood pair.
+- **GitHub picker request passed** from `brain-dogfood`. The native Connector already admits
+  `brain` prefixes, so no policy changed. The picker's exact request (`/user/repos?per_page=100&sort=updated`,
+  no Authorization header) returned 200 with 79 repositories, and all of them match `UserRepos`. This
+  checks the request through the Connector, not the running dogfood Brain, which predates this code.
+- **Doppler Connector read not run:** the organisation has no Doppler Connector, and no Doppler
+  credential or test config is available here. Creating one needs a Doppler service token from
+  the User.
+
