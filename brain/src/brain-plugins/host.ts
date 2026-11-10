@@ -7,6 +7,7 @@ import type { ConfigReposInterface, ConfigRepoKind } from "../config-repos/confi
 import type { SecretsInterface } from "../config-repos/secrets.ts";
 import type { ConfigRecoveryInterface } from "../config-recovery/checkpoint.ts";
 import type { ProjectSecretsInterface } from "../config-repos/project-secrets.ts";
+import type { ProjectLifecycleInterface } from "../lifecycle/lifecycle.ts";
 
 /**
  * The pinned OpenCode release whose internal layer nodes the seams replace: the Brain's exact
@@ -20,7 +21,7 @@ export const OPENCODE_VERSION = brainPackage.dependencies["@opencode/server"];
  * release. The loader refuses a file whose `serverVersion` differs, so a plugin built for
  * another server never runs. Bump the leading number when `BrainHostInterface` changes.
  */
-export const BRAIN_HOST_VERSION = `6+opencode-${OPENCODE_VERSION}`;
+export const BRAIN_HOST_VERSION = `7+opencode-${OPENCODE_VERSION}`;
 
 /**
  * Brain plugins whose loss breaks the app, Control plane features included. Config `remove`s
@@ -73,6 +74,8 @@ export interface BrainHostInterface {
    * setup (as `brain.task` does from `activeSessions`), and holds nobody rebuilds expire.
    */
   readonly holds: TaskHoldsInterface;
+  /** Projects, their Sandboxes and Blueprint builds; the server owns running builds. */
+  readonly lifecycle: ProjectLifecycleInterface;
 }
 
 export class BrainHost extends Context.Service<BrainHost, BrainHostInterface>()(

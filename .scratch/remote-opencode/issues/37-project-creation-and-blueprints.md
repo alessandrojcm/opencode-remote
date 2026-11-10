@@ -1,7 +1,7 @@
 # Implement Project records, Sandbox creation and Blueprint builds
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 27, 32, 36, 53
 Slice: C
 Spec: [§4, §5](../spec.md#4-projects-and-sandbox-lifecycle)
@@ -31,3 +31,36 @@ Spec: [§4, §5](../spec.md#4-projects-and-sandbox-lifecycle)
 ## References
 
 [Lifecycle](11-sandbox-scope-and-lifecycle.md), [Config repos](13-config-repo.md), [token limits](14-probe-sprites-tokens-and-connectors.md).
+
+## Comments
+
+### 2026-11-10: implemented locally; live acceptance not run
+
+`brain.lifecycle` and `BrainLifecycleRpc` landed. The design notes are in
+[Projects and Blueprint builds](../../../brain/README.md#projects-and-blueprint-builds). Verified
+locally with fixtures (`pnpm run verify`):
+
+- Admission refuses invalid URLs, missing or invalid Blueprints, unknown or unresolved inputs, bad
+  script syntax, duplicate Projects and Config repos before any Sprite exists. A
+  create → base → Blueprint → checkout → setup → route build ends with an available, routed,
+  authorized Working copy, through both Layers and the emitted Brain.
+- Blueprint and Project script failures and timeouts give available Sandboxes with warnings and no
+  successful version. Injected create, base-setup and clone failures report their fatal stage. An
+  unanswered create keeps a `requested` Sprite record. Nothing is deleted.
+- A restart keeps records, setups and routes. A build interrupted by shutdown or a crash is reported
+  `interrupted` and not replayed. Cancel is recorded as `cancelled`.
+- Setup edits save a new revision and execute nothing. Blueprint or setup changes mark the Sandbox
+  out of date without mutation. A broken desired Blueprint is a configuration error that keeps the
+  Sandbox.
+- Base setup applies the fnox pin, the Lua provider and the `~/.bash_profile` activation region. The
+  real fnox 1.40.0 loads a Connector-provided value in an interactive login shell, does not activate
+  noninteractive shells, sends no Authorization header, and leaves the shell usable when the
+  provider fails.
+
+Not verified, needing separate authorization: real Sprite creation and sshd/infra setup, the
+first mise/fnox download on a fresh image, the Lua provider through a real Doppler Connector, and the
+GitHub repository picker through the Brain's Connector. A GitHub clone of a private repository is
+still blocked: ticket 36 found that the native Connector does not carry smart-HTTP. Public
+repositories clone directly. GitHub Connector base setup on Sandboxes is unchanged (none is
+installed). The Worker relay does not yet expose `brain.lifecycle`; ticket 39 owns the UI path.
+

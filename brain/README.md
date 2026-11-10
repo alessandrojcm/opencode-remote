@@ -142,18 +142,23 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
   mise exec -- node brain/dist/index.mjs
 ```
 
-| Variable                                 | Meaning                                                                                                     |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                   |
-| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                              |
-| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                   |
-| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                      |
-| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                   |
-| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                   |
-| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                              |
-| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                                    |
-| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller. |
-| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                              |
+| Variable                                 | Meaning                                                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                    |
+| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                               |
+| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                    |
+| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                       |
+| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                    |
+| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                    |
+| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                               |
+| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                                     |
+| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller.  |
+| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                               |
+| `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`.      |
+| `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when both below set. |
+| `BRAIN_SPRITES_ORG`                      | The Sprites organisation new Sandboxes' `sprite proxy` reaches. Creation also needs the token file above.    |
+| `BRAIN_SPRITE_CLI`                       | The `sprite` CLI the generated ssh ProxyCommand runs; default `sprite` on PATH.                              |
+| `BRAIN_GITHUB_GATEWAY`                   | The Brain's GitHub Connector `gateway_base_url`, for the repository picker; unset means no picker.           |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).
@@ -175,14 +180,65 @@ printed after all of that, so it means ready. `/srv/brain` must be writable by t
 }
 ```
 
-Routes stand in for Project records until ticket 37's Project creation owns them; do not add a
-second lifecycle here. Each Sandbox is reached through `SandboxTransports.layer`, ssh to
+Provisioned routes remain for fixtures and the dogfood pair; Projects created through
+`brain.lifecycle` (below) add their own routes from their records at boot, so do not add a second
+lifecycle here. Each Sandbox is reached through `SandboxTransports.layer`, ssh to
 `<host>`; the ControlMaster and `sprite proxy` ProxyCommand belong to the Brain's ssh
 configuration (base setup), not to this package. A top-level `"pluginMirror": "none"` marks a
 local fixture whose Sandboxes share the Brain's disk: the composition root then provides
 `PluginMirror.layerNoop` instead of copying (mirroring a directory onto itself retriggers its
 watches). The default is `"copy"`. Settings are read with Effect `Config` (`brainConfig` in
 `src/config.ts`); a missing password or bad routes file fails with `BrainConfigError`.
+
+## Projects and Blueprint builds
+
+`brain.lifecycle` (`src/lifecycle/`, RPC `BrainLifecycleRpc` in contracts) implements
+[the Blueprint contract](../docs/blueprints.md) for Project creation (ticket 37). It registers no
+agent tools. Builds run in the server (`ProjectLifecycle`, through `BrainHost`), so a plugin reload
+never interrupts one.
+
+- **Blueprints** (`blueprint.ts`, `blueprints.ts`): `<config>/blueprints/<id>.kdl`, parsed with
+  `@bgotink/kdl` (KDL 2) and read on every call. The version is SHA-256 of a canonical encoding of the
+  validated build definition. Scripts are checked with `bash -n`, never run. Diagnostics name the
+  file/field/line and do not echo source.
+- **Records** (`project-store.ts`): `$XDG_STATE_HOME/opencode/remote-opencode/projects.json`,
+  replaced by rename. Each record holds the desired setup (revision-counted; editing runs nothing),
+  the captured snapshot every build stage used, per-script attempted/successful versions, the current
+  Sandbox and the resources a build made or may have made. At boot, available Projects' routes join
+  the routes file's before the seams start, and a build left `running` becomes `interrupted`.
+  Nothing is replayed automatically.
+- **Create** validates everything before any Sprite exists, saves the record, then builds in the
+  background under a `lifecycle` hold: `sandbox` → `transport` → `base` → `blueprint` → `checkout` →
+  `setup` → `route`. Blueprint and Project script exits are warnings, with output discarded.
+  Sprite, ssh, base-setup, clone and route failures are fatal and recorded at their stage. A Sprite is
+  recorded as `requested` before its create call, so an unanswered create stays accounted for.
+  Nothing is deleted automatically. `cancel` interrupts a build the same way. Repositories that are
+  attached Config repos are refused.
+- **Provisioning** (`provisioner.ts`, `SandboxProvisioner`): `layer` creates a private Sprite with
+  `remote-opencode` labels (plus `remote-opencode-secrets` only when the User selects the Secrets
+  Connector for the Project). It then uses Sprites exec once to install sshd/rsync/git, guard
+  `.bashrc` `bind` lines and authorize the Brain's own key. The sshd config is kept equal to
+  `tooling/dogfood/setup-sshd.sh` by its test. The Brain writes
+  `remote-opencode/sandbox-ssh/{config,hosts/<name>.conf,known_hosts/<name>,proxy}`, and the transport
+  reaches unlisted `sbx-*` Sandboxes with `-F` on that config. The ProxyCommand reads
+  `BRAIN_SANDBOX_TOKEN_FILE` at each connection. The token is read once at boot for Sprites API calls,
+  so a replacement needs a restart. `layerLocal` serves shared-disk fixtures.
+- **Base setup** (`base-setup.ts`): the pinned fs agent through `SandboxFsAgent.install`, fnox
+  `1.40.0` (through the signature-verified mise installer when absent), the Lua Connector provider at
+  `~/.local/share/remote-opencode/fnox/sprites-connector.lua`, and a managed `~/.bash_profile` region
+  that runs `fnox activate bash` in interactive shells only. A new profile first sources
+  `.bash_login`/`.profile`, as bash did before it existed. The provider calls
+  `<gateway>/v3/configs/config/secret` with no Authorization header. Projects opt in from their own
+  `fnox.toml` (example in the module's doc comment).
+- **Status** reports desired versus captured Blueprint/setup versions. `outOfDate` is `null` when
+  unknown, and a broken desired Blueprint is a `configurationError` that keeps the Sandbox. `fnoxStatus`
+  reports requirement names declared in the Project's `fnox.toml`, never values.
+
+`test/lifecycle.test.ts` covers the pipeline over Layers. `test/brain-lifecycle.test.ts` creates a
+Project through the emitted Brain with the fake ssh and real base setup. `test/base-setup.test.ts`
+runs the real fnox activation and Lua provider against a fake gateway. **Not yet verified on real
+Sprites:** Sprite creation and sshd setup, the mise/fnox download, the Lua provider through a real
+Connector, and GitHub clone through the Connector, which ticket 36 found does not carry smart-HTTP.
 
 ## Brain plugins, holds and crash cleanup
 

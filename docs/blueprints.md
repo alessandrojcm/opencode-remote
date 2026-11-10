@@ -1,6 +1,6 @@
 # Blueprint and Project setup contract
 
-Status: accepted design, not implemented.
+Status: accepted design. Ticket 37 implements §1–§5 in `brain/src/lifecycle/` ([Projects and Blueprint builds](../brain/README.md#projects-and-blueprint-builds)); real Sprite, Connector and Doppler acceptance is still unverified.
 Decision: [ticket 27](../.scratch/remote-opencode/issues/27-blueprint-contract.md), confirmed by the User on 2026-11-05.
 
 This contract supersedes the earlier mandatory age encryption and Brain-to-Sandbox

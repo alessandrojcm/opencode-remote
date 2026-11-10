@@ -1,5 +1,5 @@
 import { ExecError, SpritesClient, type Sprite, type ExecResult } from "@fly/sprites";
-import { Context, Effect, Layer, Redacted, Ref, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Redacted, Ref, Schema } from "effect";
 
 export type SpriteInfo = Pick<Sprite, "id" | "name" | "status" | "labels" | "url">;
 
@@ -15,6 +15,13 @@ export const ExecCommand = Schema.NonEmptyArray(Schema.String.check(Schema.isPat
 export class SpritesError extends Schema.TaggedError<SpritesError>()("SpritesError", {
   reason: Schema.Literals(["prefix", "invalid", "upstream"]),
 }) {}
+
+export interface ExecOptions {
+  /** How long the command may run before it is abandoned (30 seconds). */
+  readonly timeout?: Duration.Input | undefined;
+}
+
+const DEFAULT_EXEC_TIMEOUT = "30 seconds";
 
 export interface RestrictedCredential {
   readonly prefix: "brain-" | "sbx-";
@@ -46,6 +53,7 @@ export interface SpritesSdkInterface {
   readonly exec: (
     name: string,
     argv: readonly [string, ...string[]],
+    options?: ExecOptions,
   ) => Effect.Effect<ExecResult, SpritesError>;
 }
 
@@ -83,12 +91,17 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
           Effect.tryPromise({ try: () => client.deleteSprite(name), catch: upstream }),
         list: (prefix) =>
           Effect.tryPromise({ try: () => client.listAllSprites(prefix), catch: upstream }),
-        exec: (name, [file, ...args]) =>
+        exec: (name, [file, ...args], options) =>
           Effect.tryPromise({
             try: (signal) =>
               client
                 .sprite(name)
-                .execFile(file, args, { signal, timeout: 30000 })
+                .execFile(file, args, {
+                  signal,
+                  timeout: Duration.toMillis(
+                    Duration.fromInputUnsafe(options?.timeout ?? DEFAULT_EXEC_TIMEOUT),
+                  ),
+                })
                 .catch((error) => {
                   if (error instanceof ExecError) return error.result;
 
@@ -171,7 +184,11 @@ export interface SpritesInterface {
   ) => Effect.Effect<SpriteInfo, SpritesError>;
   readonly destroy: (name: string) => Effect.Effect<void, SpritesError>;
   readonly list: () => Effect.Effect<readonly SpriteInfo[], SpritesError>;
-  readonly exec: (name: string, argv: readonly string[]) => Effect.Effect<ExecResult, SpritesError>;
+  readonly exec: (
+    name: string,
+    argv: readonly string[],
+    options?: ExecOptions,
+  ) => Effect.Effect<ExecResult, SpritesError>;
 }
 
 export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
@@ -212,7 +229,7 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
 
               return data.map(spriteInfo);
             }),
-          exec: (name, argv) =>
+          exec: (name, argv, options) =>
             Effect.gen(function* () {
               yield* guard(name);
 
@@ -222,7 +239,7 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
 
               if (!command[0]) return yield* new SpritesError({ reason: "invalid" });
 
-              return yield* sdk.exec(name, command);
+              return yield* sdk.exec(name, command, options);
             }),
         });
       }),

@@ -18,6 +18,17 @@ export {
 export { BrainSecretsRpc, SecretName } from "./brain-secrets.ts";
 
 export {
+  BlueprintSummary,
+  BrainLifecycleRpc,
+  LifecycleIssue,
+  LifecycleOperation,
+  LifecycleResource,
+  LifecycleStage,
+  ProjectStatus,
+  ScriptResult,
+} from "./brain-lifecycle.ts";
+
+export {
   BrainPushRpc,
   isPushEndpoint,
   PushEndpoint,

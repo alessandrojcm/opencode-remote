@@ -30,6 +30,8 @@ export interface ConfigReposInterface {
   readonly syncAll: Effect.Effect<readonly ConfigRepoStatus[], ConfigRepoError>;
   /** Names only; the Blueprint format and version contract are intentionally unspecified. */
   readonly discoverBlueprints: Effect.Effect<readonly string[], ConfigRepoError>;
+  /** The attached checkout's `origin` URL, so Project creation can refuse Config repos. */
+  readonly origin: (kind: ConfigRepoKind) => Effect.Effect<string | undefined, ConfigRepoError>;
 }
 
 export interface ConfigRepoPaths {
@@ -263,6 +265,13 @@ const makeLayer = (paths: ConfigRepoPaths) =>
             }),
           ),
         ),
+        origin: Effect.fn("ConfigRepos.origin")(function* (kind: ConfigRepoKind) {
+          if (!(yield* present(kind))) return undefined;
+
+          const remote = yield* git(paths[kind], ["remote", "get-url", "origin"]);
+
+          return remote.code === 0 && remote.stdout ? remote.stdout : undefined;
+        }),
         discoverBlueprints: Effect.gen(function* () {
           if (!(yield* present("opencode"))) return [];
           const directory = path.join(paths.opencode, "blueprints");

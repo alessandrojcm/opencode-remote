@@ -43,6 +43,16 @@ import { ConfigRepoLock, ConfigRepos, type ConfigRepoKind } from "./config-repos
 import { FnoxAge } from "./config-repos/fnox-age.ts";
 import { SecretError, Secrets } from "./config-repos/secrets.ts";
 import { ConfigRecovery } from "./config-recovery/checkpoint.ts";
+import { SandboxBaseSetup } from "./lifecycle/base-setup.ts";
+import { Blueprints } from "./lifecycle/blueprints.ts";
+import { GitHubRepositories } from "./lifecycle/github.ts";
+import { ProjectLifecycle, projectRoutes } from "./lifecycle/lifecycle.ts";
+import { ProjectStore } from "./lifecycle/project-store.ts";
+import { SandboxProvisioner, sandboxSshConfig } from "./lifecycle/provisioner.ts";
+import { SandboxFileBackend } from "./files/sandbox-files.ts";
+import { SandboxRouter } from "./routing/router.ts";
+import { SandboxTransports } from "./routing/transport.ts";
+import { Sprites } from "@remote-opencode/sprites";
 
 export { OPENCODE_VERSION } from "./brain-plugins/host.ts";
 
@@ -124,6 +134,53 @@ const bootBrainLocation = Effect.fn("Brain.bootBrainLocation")(function* (
     if (state?.status !== "active")
       yield* Effect.logError("Brain plugin failed to start", { id, error: state?.error });
   }
+});
+
+/**
+ * How Project creation makes Sandboxes. `sprites` reads the Brain's Sprites token once (a
+ * replacement token needs a restart, as for the ssh ProxyCommand); anything missing leaves
+ * creation unavailable with the reason rather than failing the boot.
+ */
+const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
+  config: BrainConfig,
+  sshDirectory: string,
+) {
+  const { lifecycle } = config;
+
+  if (lifecycle.provisioner === "local") return SandboxProvisioner.layerLocal;
+
+  if (lifecycle.provisioner === "none")
+    return SandboxProvisioner.layerUnavailable(
+      "Project creation needs BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE",
+    );
+
+  if (Option.isNone(lifecycle.organization) || Option.isNone(config.sandboxTokenFile))
+    return SandboxProvisioner.layerUnavailable(
+      "Sprites provisioning needs BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE",
+    );
+
+  const tokenFile = config.sandboxTokenFile.value;
+
+  const token = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs.readFileString(tokenFile),
+  ).pipe(
+    Effect.map((text) => text.trim()),
+    Effect.provide(NodeFileSystem.layer),
+    Effect.option,
+  );
+
+  if (Option.isNone(token) || token.value === "")
+    return SandboxProvisioner.layerUnavailable("The Brain's Sprites token file could not be read");
+
+  return SandboxProvisioner.layer({
+    directory: sshDirectory,
+    organization: lifecycle.organization.value,
+    tokenFile,
+    sprite: lifecycle.spriteCli,
+  }).pipe(
+    Layer.provide(Sprites.layer({ prefix: "sbx-", token: Redacted.make(token.value) })),
+    Layer.provide(NodeServices.layer),
+  );
 });
 
 /** Waits, without a timeout, until no out-of-band recovery holds `lock`. */
@@ -240,13 +297,33 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   const recovery = Context.get(recoveryContext, ConfigRecovery);
 
+  // Project records route their Working copies from boot, before any seam or sweep starts.
+  const lifecycleState = path.join(Global.Path.state, "remote-opencode");
+
+  const projectStore = Context.get(
+    yield* Layer.build(
+      ProjectStore.layer(path.join(lifecycleState, "projects.json")).pipe(
+        Layer.provide(NodeFileSystem.layer),
+      ),
+    ),
+    ProjectStore,
+  );
+
+  const projectRouteTable = projectRoutes(yield* projectStore.load);
+  const sandboxSshDirectory = path.join(lifecycleState, "sandbox-ssh");
+
   // Built in the server's scope: file backends (fs agents) close only when the Brain stops.
   const built = yield* Layer.build(
     Seams.layer({
-      routes: config.routes,
+      routes: { ...config.routes, routes: [...config.routes.routes, ...projectRouteTable] },
       dataDirectory: Global.Path.data,
       stateDirectory: Global.Path.state,
-      files: agentFileBackend.pipe(Layer.provide(SandboxFsAgent.layer(config.fsAgent))),
+      files: agentFileBackend.pipe(Layer.provideMerge(SandboxFsAgent.layer(config.fsAgent))),
+      // Sandboxes Project creation made are reached through the Brain-owned ssh config.
+      sandboxSsh: (sandbox: string) =>
+        config.lifecycle.provisioner === "sprites" && sandbox.startsWith("sbx-")
+          ? { options: ["-F", sandboxSshConfig(sandboxSshDirectory)] }
+          : undefined,
       brainPluginGuard: config.pluginGuard,
     }),
   );
@@ -316,6 +393,40 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   const sessions = Context.get(context, Session.Service);
 
+  const provisioner = yield* sandboxProvisioner(config, sandboxSshDirectory);
+
+  const lifecycle = ProjectLifecycle.layer({ projectsRoot: config.lifecycle.projectsRoot }).pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(ProjectStore, projectStore),
+        Blueprints.layer(path.join(Global.Path.config, "blueprints")),
+        provisioner,
+        SandboxBaseSetup.layer,
+        Option.isSome(config.lifecycle.githubGateway)
+          ? GitHubRepositories.layer(config.lifecycle.githubGateway.value).pipe(
+              Layer.provide(FetchHttpClient.layer),
+            )
+          : GitHubRepositories.layerUnavailable,
+        Layer.succeed(ConfigRepos, configRepos),
+      ).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.succeed(SandboxTransports, seams.transports),
+            Layer.succeed(SandboxFsAgent, seams.fsAgent),
+            NodeServices.layer,
+          ),
+        ),
+      ),
+    ),
+    Layer.provide(
+      Layer.mergeAll(
+        Layer.succeed(SandboxTransports, seams.transports),
+        Layer.succeed(SandboxRouter, seams.router),
+        Layer.succeed(SandboxFileBackend, seams.files),
+      ),
+    ),
+  );
+
   // The host outlives every plugin instance, so holds survive plugin reloads.
   const brainPlugins = yield* Layer.build(
     BrainPlugins.layer(pluginDirectory).pipe(
@@ -384,10 +495,13 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               setConfigSyncError,
               customizationStatus,
               holds: yield* TaskHolds,
+              lifecycle: yield* ProjectLifecycle,
             });
           }),
         ),
       ),
+      // Builds run in the server's scope, so a plugin reload never interrupts one.
+      Layer.provideMerge(lifecycle),
       Layer.provideMerge(TaskHolds.layer()),
       Layer.provide(
         Option.isSome(config.spriteApi)

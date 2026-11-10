@@ -35,6 +35,12 @@ export default defineConfig({
       dts: false,
       clean: false,
     },
+    {
+      entry: { "brain-plugins/lifecycle": "src/brain-plugins/plugins/lifecycle.ts" },
+      platform: "node",
+      dts: false,
+      clean: false,
+    },
   ],
   test: { name: "brain", include: ["test/**/*.test.ts"], testTimeout: 30000 },
 });

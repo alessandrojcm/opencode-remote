@@ -72,6 +72,27 @@ export interface BrainConfig {
    * same version, for tests and development).
    */
   readonly fsAgent: FsAgentPackage;
+  /** Project creation: where Working copies live and how Sandboxes are made. */
+  readonly lifecycle: LifecycleConfig;
+}
+
+/**
+ * How Project creation makes Sandboxes: `sprites` (a Sprite each, over ssh), `local` (a fixture
+ * whose Sandboxes share the Brain's disk) or `none` (creation explains what is missing).
+ */
+export const SandboxProvisionerMode = Schema.Literals(["sprites", "local", "none"]);
+
+export interface LifecycleConfig {
+  /** `BRAIN_PROJECTS_ROOT`: Working copies are `<root>/<owner>/<repo>` on Sandboxes. */
+  readonly projectsRoot: string;
+  /** `BRAIN_SANDBOX_PROVISIONER`; `sprites` by default when an organisation and token are set. */
+  readonly provisioner: typeof SandboxProvisionerMode.Type;
+  /** `BRAIN_SPRITES_ORG`: the organisation new Sandboxes' `sprite proxy` reaches. */
+  readonly organization: Option.Option<string>;
+  /** `BRAIN_SPRITE_CLI`: the `sprite` CLI the ssh ProxyCommand runs. */
+  readonly spriteCli: string;
+  /** `BRAIN_GITHUB_GATEWAY`: the Brain's GitHub Connector `gateway_base_url`, for the picker. */
+  readonly githubGateway: Option.Option<string>;
 }
 
 /** Reads and validates the routes file; no file means no routes. */
@@ -165,6 +186,23 @@ export const brainConfig: Effect.Effect<
     "BRAIN_PLUGIN_GUARD",
   ).pipe(Config.withDefault("on" as const));
 
+  const sandboxTokenFile = yield* Config.option(
+    Config.schema(AbsolutePath, "BRAIN_SANDBOX_TOKEN_FILE"),
+  );
+
+  const organization = yield* Config.option(Config.String("BRAIN_SPRITES_ORG"));
+
+  const provisioner = yield* Config.schema(
+    SandboxProvisionerMode,
+    "BRAIN_SANDBOX_PROVISIONER",
+  ).pipe(
+    Config.withDefault(
+      Option.isSome(organization) && Option.isSome(sandboxTokenFile)
+        ? ("sprites" as const)
+        : ("none" as const),
+    ),
+  );
+
   return {
     password,
     hostname,
@@ -174,11 +212,22 @@ export const brainConfig: Effect.Effect<
     pluginDirectory,
     pluginGuard,
     spriteApi: yield* spriteApi,
-    sandboxTokenFile: yield* Config.option(Config.schema(AbsolutePath, "BRAIN_SANDBOX_TOKEN_FILE")),
+    sandboxTokenFile,
     fsAgent: {
       ...pinnedFsAgent,
       spec: yield* Config.String("BRAIN_FS_AGENT_PACKAGE").pipe(
         Config.withDefault(pinnedFsAgent.spec),
+      ),
+    },
+    lifecycle: {
+      projectsRoot: yield* Config.schema(AbsolutePath, "BRAIN_PROJECTS_ROOT").pipe(
+        Config.withDefault("/projects"),
+      ),
+      provisioner,
+      organization,
+      spriteCli: yield* Config.String("BRAIN_SPRITE_CLI").pipe(Config.withDefault("sprite")),
+      githubGateway: yield* Config.option(
+        Config.schema(Schema.String.check(Schema.isPattern(/^https:\/\//)), "BRAIN_GITHUB_GATEWAY"),
       ),
     },
   };
