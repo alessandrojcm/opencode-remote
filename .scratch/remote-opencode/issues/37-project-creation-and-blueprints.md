@@ -1,7 +1,7 @@
 # Implement Project records, Sandbox creation and Blueprint builds
 
 Type: task
-Status: claimed
+Status: resolved
 Blocked by: 27, 32, 36, 53
 Slice: C
 Spec: [§4, §5](../spec.md#4-projects-and-sandbox-lifecycle)
@@ -31,6 +31,25 @@ Spec: [§4, §5](../spec.md#4-projects-and-sandbox-lifecycle)
 ## References
 
 [Lifecycle](11-sandbox-scope-and-lifecycle.md), [Config repos](13-config-repo.md), [token limits](14-probe-sprites-tokens-and-connectors.md).
+
+## Answer
+
+Resolved on 2026-11-11 at the User's request. `brain.lifecycle` (`BrainLifecycleRpc`,
+`brain/src/lifecycle/`) creates a Project's one Sandbox from a GitHub repository through the ticket 27
+contract, records it durably on the Brain and routes its Working copy. See
+[Projects and Blueprint builds](../../../brain/README.md#projects-and-blueprint-builds).
+
+- Local acceptance: `pnpm run verify` is green. It covers admission refusals, the staged build,
+  setup warnings versus fatal stages, restart, interruption and cancel, setup edits and
+  out-of-date status, fnox status, base-setup activation and the Lua provider.
+- Live acceptance (2026-11-10, User-authorized, all fixtures cleaned up): a real Sprite build
+  passed 5/5, and the GitHub picker request passed through the native Connector. The Doppler read
+  through a label-gated Connector passed 9 of 10 assertions. The explicit-read hash failed on
+  fnox's trailing newline, and that failure skipped the provider-token absence assertion. Both
+  are fixed in the suite. The User accepted them without a rerun.
+- Left to other tickets: private-repository clones through the GitHub Connector (blocked by ticket
+  36's smart-HTTP finding), Worker relay and UI exposure (39), and Reset/removal (38). The public
+  Sprites API cannot create a Doppler or Custom API Connector; the dashboard can.
 
 ## Comments
 
