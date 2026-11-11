@@ -58,6 +58,16 @@ used desktop-Chromium phone-sized viewports, not a physical phone or iOS
 (ticket 49), and the known `fs.list` directory-symlink finding in ticket 35 is
 unchanged. See the [live 35 evidence](../.scratch/remote-opencode/research/live-35-20261105.md).
 
+On 2026-11-11 a User-approved production deploy (`alchemy deploy --stage production`,
+reviewed plan: the Gateway alone updated) shipped the current build. It pointed `BRAIN_ORIGIN` at
+the persistent `https://brain-dogfood-xmsi.sprites.app` and sent that Brain's own password,
+read from `~/.config/remote-opencode-dogfood/brain-password` on the Sprite. The keychain
+`BRAIN_PASSWORD` is a different, older value, so do not redeploy from it alone.
+`BRAIN_SPRITE_TOKEN`, Access, PIN, the policies and the empty `BRAIN_SPRITE_NAME` were noop.
+`/api/oc/api/info`, Project and Session listing and the live Session view then worked through
+Access from a browser. The ignored root `.env` now names the dogfood origin; still pass `BRAIN_PASSWORD` from the Sprite. Model-provider credentials on the dogfood Brain
+are separate and were failing at the time.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill
