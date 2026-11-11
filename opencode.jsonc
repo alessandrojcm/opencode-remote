@@ -18,6 +18,10 @@
       "svelte": {
         "type": "remote",
         "url": "https://mcp.svelte.dev/mcp"
+      },
+      "fly-mcp": {
+        "type": "remote",
+        "url": "https://mcp.fly.io"
       }
     }
   },
