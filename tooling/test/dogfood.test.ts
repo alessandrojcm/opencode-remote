@@ -295,6 +295,33 @@ test("Brain Service entrypoint fails closed when its runtime or credential files
   expect(result.stderr).toContain("Brain bootstrap prerequisite is missing");
 });
 
+test("Brain Service entrypoint passes the recorded organisation for Project creation", () => {
+  const home = fixture();
+  const config = path.join(home, ".config", "remote-opencode-dogfood");
+  const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+
+  for (const file of ["routes.json", "brain-password", "sandbox-token"])
+    writeFileSync(path.join(config, file), "x");
+  writeFileSync(path.join(config, "sprites-org"), "example-org");
+  // The entrypoint puts ~/.local/bin first; a no-op mkdir keeps it off this machine's /srv.
+  mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  writeFileSync(path.join(home, ".local", "bin", "mkdir"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  writeFileSync(
+    path.join(bin, "brain-service"),
+    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SPRITES_ORG" "$BRAIN_SPRITE_CLI"\n',
+    { mode: 0o700 },
+  );
+
+  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: home },
+  });
+
+  expect(result.stdout).toBe(`example-org|${home}/.local/bin/sprite`);
+});
+
 test("SSH Service startup recreates volatile state and reconciles a stopped definition", () => {
   const root = fixture();
   const bin = path.join(root, "bin");

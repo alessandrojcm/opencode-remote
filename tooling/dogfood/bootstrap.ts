@@ -510,6 +510,9 @@ export function provision(
       }),
     );
     push(command, selected, selected.brain, routes, `${configDirectory}/routes.json`);
+    const organization = path.join(temp, "sprites-org");
+    writeFileSync(organization, selected.organization);
+    push(command, selected, selected.brain, organization, `${configDirectory}/sprites-org`);
     remote(
       command,
       selected,

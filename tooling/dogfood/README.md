@@ -203,6 +203,8 @@ The only fixed configuration paths are:
   when a private SSH configuration is required)
 - `~/.config/remote-opencode-dogfood/brain-password`
 - `~/.config/remote-opencode-dogfood/sandbox-token`
+- `~/.config/remote-opencode-dogfood/sprites-org` (non-secret organisation for Project creation;
+  the entrypoint exports it as `BRAIN_SPRITES_ORG`, with `BRAIN_SPRITE_CLI` set to `~/.local/bin/sprite`)
 - `~/.config/remote-opencode-dogfood/ssh-key` and `ssh-config` (owned by the
   parent; the entrypoint neither reads nor copies them)
 
