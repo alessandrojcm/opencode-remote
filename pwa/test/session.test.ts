@@ -6,6 +6,7 @@ import { fixtureBrain, directory, sessionID } from "./fixtures/brain.js";
 import { Agent, Model } from "@opencode/client/effect";
 import { Schema } from "effect";
 import { SignInIdentity } from "../src/lib/session/identity.js";
+import { clientVersion } from "../src/lib/session/version.js";
 import { page } from "vite-plus/test/browser";
 
 test("the root offers Project selection without assuming the first OpenCode Project is routed", async () => {
@@ -554,7 +555,13 @@ test("slow startup shows delayed waking feedback and an exact client/Brain versi
     await expect.element(screen.getByText("Waking Brain…", { exact: true })).toBeVisible();
     release(Response.json({ version: "99.0.0", pid: 1, urls: [], paths: { tmp: "/tmp" } }));
     await expect
-      .element(screen.getByText(/Version mismatch: this app uses 2.1.2; the Brain uses 99.0.0/))
+      .element(
+        screen.getByText(
+          new RegExp(
+            `Version mismatch: this app uses ${clientVersion.replaceAll(".", "\\.")}; the Brain uses 99\\.0\\.0`,
+          ),
+        ),
+      )
       .toBeVisible();
     await expect.poll(() => app.state.waking).toBe(false);
   } finally {

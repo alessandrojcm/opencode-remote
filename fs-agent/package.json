@@ -1,6 +1,6 @@
 {
   "name": "@alessandrojcm/remote-opencode-fs-agent",
-  "version": "0.1.2",
+  "version": "0.3.0",
   "description": "Remote OpenCode Sandbox filesystem RPC agent",
   "license": "UNLICENSED",
   "repository": {
@@ -31,13 +31,13 @@
     "test": "vp test run"
   },
   "devDependencies": {
-    "@effect/platform-node": "4.0.1",
-    "effect": "4.0.1",
+    "@effect/platform-node": "4.1.0",
+    "effect": "4.1.0",
     "glob": "13.0.5",
     "typescript": "6.0.3"
   },
   "peerDependencies": {
-    "effect": "4.0.1"
+    "effect": "4.1.0"
   },
   "peerDependenciesMeta": {
     "effect": {

@@ -5,7 +5,12 @@ import { defineConfig } from "vite-plus";
 export default defineConfig({
   test: {
     name: "brain-live",
-    include: ["test/live/sandbox-contract.ts", "test/live/spawner.ts", "test/live/fs-agent.ts"],
+    include: [
+      "test/live/sandbox-contract.ts",
+      "test/live/spawner.ts",
+      "test/live/fs-agent.ts",
+      "test/live/watcher.ts",
+    ],
     testTimeout: 60000,
   },
 });

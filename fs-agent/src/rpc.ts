@@ -112,25 +112,31 @@ const FileType = Schema.Literals([
 
 const Millis = Schema.NullOr(Schema.Number);
 
-/** FileSystem's Info with Options as nulls, Dates as epoch milliseconds and sizes as numbers. */
-const WireInfo = Schema.Struct({
+/**
+ * FileSystem's Info with Options as nulls and Dates as epoch milliseconds.
+ *
+ * JSON has no bigint representation, so every integer that Effect models as a bigint is a
+ * decimal string on the wire. Do not change these back to numbers: filesystem identifiers and
+ * sizes can exceed Number.MAX_SAFE_INTEGER.
+ */
+export const WireInfo = Schema.Struct({
   type: FileType,
   mtime: Millis,
   atime: Millis,
   birthtime: Millis,
-  dev: Schema.Number,
-  rdev: Schema.NullOr(Schema.Number),
-  ino: Schema.NullOr(Schema.Number),
+  dev: Schema.BigIntFromString,
+  rdev: Schema.NullOr(Schema.BigIntFromString),
+  ino: Schema.NullOr(Schema.BigIntFromString),
   mode: Schema.Number,
-  nlink: Schema.NullOr(Schema.Number),
+  nlink: Schema.NullOr(Schema.BigIntFromString),
   uid: Schema.NullOr(Schema.Number),
   gid: Schema.NullOr(Schema.Number),
-  size: Schema.Number,
-  blksize: Schema.NullOr(Schema.Number),
-  blocks: Schema.NullOr(Schema.Number),
+  size: Schema.BigIntFromString,
+  blksize: Schema.NullOr(Schema.BigIntFromString),
+  blocks: Schema.NullOr(Schema.BigIntFromString),
 });
 
-function toWireInfo(info: FileSystem.File.Info): typeof WireInfo.Type {
+export function toWireInfo(info: FileSystem.File.Info): typeof WireInfo.Type {
   const date = (value: Option.Option<Date>) =>
     Option.getOrNull(Option.map(value, (d) => d.getTime()));
 
@@ -146,13 +152,13 @@ function toWireInfo(info: FileSystem.File.Info): typeof WireInfo.Type {
     nlink: Option.getOrNull(info.nlink),
     uid: Option.getOrNull(info.uid),
     gid: Option.getOrNull(info.gid),
-    size: Number(info.size),
-    blksize: Option.getOrNull(Option.map(info.blksize, Number)),
+    size: ByteSize.toBigInt(info.size),
+    blksize: Option.getOrNull(Option.map(info.blksize, ByteSize.toBigInt)),
     blocks: Option.getOrNull(info.blocks),
   };
 }
 
-function fromWireInfo(info: typeof WireInfo.Type): FileSystem.File.Info {
+export function fromWireInfo(info: typeof WireInfo.Type): FileSystem.File.Info {
   const date = (value: number | null) =>
     Option.map(Option.fromNullishOr(value), (ms) => new Date(ms));
 
@@ -176,7 +182,16 @@ function fromWireInfo(info: typeof WireInfo.Type): FileSystem.File.Info {
 
 const Entry = Schema.Struct({
   name: Schema.String,
-  type: Schema.Literals(["file", "directory", "symlink", "other"]),
+  type: Schema.Literals([
+    "File",
+    "Directory",
+    "SymbolicLink",
+    "BlockDevice",
+    "CharacterDevice",
+    "FIFO",
+    "Socket",
+    "Unknown",
+  ]),
 });
 
 const Change = Schema.Struct({
@@ -197,7 +212,7 @@ const call = <
 ) => Rpc.make(tag, { payload, success, error: SandboxFileError });
 
 /** Increment when the ndjson RPC contract changes incompatibly. */
-export const SANDBOX_FILES_PROTOCOL_VERSION = 1;
+export const SANDBOX_FILES_PROTOCOL_VERSION = 3;
 
 /** The wire form of `SandboxFiles`: one request per operation. */
 export class SandboxFilesRpcs extends RpcGroup.make(
@@ -218,7 +233,12 @@ export class SandboxFilesRpcs extends RpcGroup.make(
   call("chown", { path: Path, uid: Schema.Number, gid: Schema.Number }),
   call(
     "glob",
-    { pattern: Schema.String, root: OptionalString, exclude: Schema.optional(Strings) },
+    {
+      pattern: Schema.String,
+      root: OptionalString,
+      exclude: Schema.optional(Strings),
+      dot: OptionalBoolean,
+    },
     Strings,
   ),
   call("link", { from: Path, to: Path }),
@@ -260,6 +280,7 @@ export class SandboxFilesRpcs extends RpcGroup.make(
       dot: OptionalBoolean,
       follow: OptionalBoolean,
       nodir: OptionalBoolean,
+      ignore: Schema.optional(Strings),
     },
     Strings,
   ),
@@ -390,10 +411,6 @@ export function rpcSandboxFiles(
     copyFile: (from, to) => run("copyFile", from, (c) => c.copyFile({ from, to })),
     chmod: (path, mode) => run("chmod", path, (c) => c.chmod({ path, mode })),
     chown: (path, uid, gid) => run("chown", path, (c) => c.chown({ path, uid, gid })),
-    glob: (pattern, options) =>
-      run("glob", options?.root, (c) =>
-        c.glob({ pattern, root: options?.root, exclude: options?.exclude }),
-      ).pipe(Effect.map((found) => [...found])),
     link: (from, to) => run("link", from, (c) => c.link({ from, to })),
     makeDirectory: (path, options) =>
       run("makeDirectory", path, (c) => c.makeDirectory({ path, ...options })),
@@ -417,12 +434,15 @@ export function rpcSandboxFiles(
       run("readDirectory", path, (c) => c.readDirectory({ path, ...options })).pipe(
         Effect.map((names) => [...names]),
       ),
+    readDirectoryEntries: (path) =>
+      run("readDirectoryEntries", path, (c) => c.readDirectoryEntries({ path })),
     readFile: (path) => readRangeRemote(path),
     readLink: (path) => run("readLink", path, (c) => c.readLink({ path })),
     realPath: (path) => run("realPath", path, (c) => c.realPath({ path })),
     remove: (path, options) => run("remove", path, (c) => c.remove({ path, ...options })),
     rename: (from, to) => run("rename", from, (c) => c.rename({ from, to })),
     stat: (path) => run("stat", path, (c) => c.stat({ path })).pipe(Effect.map(fromWireInfo)),
+    lstat: (path) => run("lstat", path, (c) => c.lstat({ path })).pipe(Effect.map(fromWireInfo)),
     symlink: (target, path) => run("symlink", path, (c) => c.symlink({ target, path })),
     truncate: (path, length) => run("truncate", path, (c) => c.truncate({ path, length })),
     utimes: (path, atime, mtime) => run("utimes", path, (c) => c.utimes({ path, atime, mtime })),
@@ -433,6 +453,11 @@ export function rpcSandboxFiles(
 
   return {
     ...base,
+    // One request for the whole walk instead of `FileSystem.make`'s per-directory listing.
+    glob: (pattern, options) =>
+      run("glob", options?.root, (c) =>
+        c.glob({ pattern, root: options?.root, exclude: options?.exclude, dot: options?.dot }),
+      ).pipe(Effect.map((found) => [...found])),
     // One request for the requested range instead of open/seek/read.
     stream: (path, options) =>
       Stream.unwrap(
@@ -446,9 +471,6 @@ export function rpcSandboxFiles(
             : Number(ByteSize.fromInputUnsafe(options.bytesToRead)),
         ).pipe(Effect.map((bytes) => Stream.make(bytes))),
       ),
-    lstat: (path) => run("lstat", path, (c) => c.lstat({ path })).pipe(Effect.map(fromWireInfo)),
-    readDirectoryEntries: (path) =>
-      run("readDirectoryEntries", path, (c) => c.readDirectoryEntries({ path })),
     scan: (pattern, options) => run("scan", options.cwd, (c) => c.scan({ pattern, ...options })),
     watchTarget: (target) =>
       Stream.unwrap(Effect.map(client, (c) => c.watchTarget(target))).pipe(

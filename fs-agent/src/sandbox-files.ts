@@ -1,13 +1,6 @@
 import { Context, Option, Schema, type Effect, type FileSystem, type Stream } from "effect";
 import type * as PlatformError from "effect/PlatformError";
 
-export type EntryType = "file" | "directory" | "symlink" | "other";
-
-export interface DirectoryEntry {
-  readonly name: string;
-  readonly type: EntryType;
-}
-
 /** The `glob` options OpenCode's FSUtil.scan uses; results must match `glob@13.0.5`. */
 export interface ScanOptions {
   readonly cwd?: string | undefined;
@@ -15,6 +8,7 @@ export interface ScanOptions {
   readonly dot?: boolean | undefined;
   readonly follow?: boolean | undefined;
   readonly nodir?: boolean | undefined;
+  readonly ignore?: readonly string[] | undefined;
 }
 
 /** What OpenCode's native watcher subscribes to: one file, named entries, or a whole tree. */
@@ -49,9 +43,6 @@ export interface SandboxFiles extends FileSystem.FileSystem {
   readonly lstat: (
     path: string,
   ) => Effect.Effect<FileSystem.File.Info, PlatformError.PlatformError>;
-  readonly readDirectoryEntries: (
-    path: string,
-  ) => Effect.Effect<readonly DirectoryEntry[], PlatformError.PlatformError>;
   readonly scan: (
     pattern: string,
     options: ScanOptions,

@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { Predicate, Schema } from "effect";
 import { chromium } from "playwright";
 import { expect, test } from "vite-plus/test";
+import { clientVersion } from "../src/lib/session/version.js";
 
 test.each([false, true])(
   "the built service worker controls the page and caches only the public shell (delayed activation: %s)",
@@ -248,7 +249,7 @@ test.each([false, true])(
 
         const bodyFor = () => {
           if (path === "/api/info")
-            return { version: "2.1.2", pid: 1, urls: [], paths: { tmp: "/tmp" } };
+            return { version: clientVersion, pid: 1, urls: [], paths: { tmp: "/tmp" } };
 
           if (path === "/api/project")
             return [

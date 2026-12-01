@@ -58,6 +58,9 @@ export const runtimeInstallArgs = [
   "--frozen-lockfile",
 ] as const;
 
+export const runtimeImportCheck =
+  'await import("./fs-agent/dist/index.mjs"); await import("./brain/dist/sandbox-module.mjs");';
+
 export function settings(environment: NodeJS.ProcessEnv): Settings {
   const value = Schema.decodeUnknownSync(Settings)({
     organization: environment.DOGFOOD_ORG ?? "alessandro-cuppari",
@@ -111,8 +114,9 @@ export function quote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
-export function loadState(file: string, selected: Settings): State {
+export function loadState(file: string, selected: Settings, create = true): State {
   if (!existsSync(file)) {
+    if (!create) throw new Error("Existing dogfood ownership state is required for deploy");
     const state = { ...selected, owner: randomUUID() };
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, JSON.stringify(state, null, 2), { mode: 0o600, flag: "wx" });
@@ -421,6 +425,78 @@ function installProject(command: Command, selected: Settings, bundle: string, re
   );
 }
 
+export function activateRuntime(
+  command: Command,
+  selected: Settings,
+  release: string,
+  archiveDigest: string,
+) {
+  remote(
+    command,
+    selected,
+    selected.brain,
+    [
+      "set -euo pipefail",
+      `export PATH="${home}/.local/bin:/.sprite/bin:$PATH"`,
+      `printf '%s  %s\n' ${quote(archiveDigest)} ${uploadDirectory}/runtime.tar.gz | sha256sum -c -`,
+      `if [ ! -f ${release}/.ready ]; then`,
+      `mkdir -p ${release}`,
+      `tar -xzf ${uploadDirectory}/runtime.tar.gz -C ${release}`,
+      `cd ${release}`,
+      `pnpm ${runtimeInstallArgs.join(" ")}`,
+      "fi",
+      `cd ${release}`,
+      `node --input-type=module -e ${quote(runtimeImportCheck)}`,
+      `touch ${release}/.ready`,
+      `if [ -e ${runtimeDirectory} ] && [ ! -L ${runtimeDirectory} ]; then echo 'Refusing to overwrite a non-symlink runtime' >&2; exit 1; fi`,
+      `ln -sfn ${release} ${runtimeDirectory}.next`,
+      `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
+      `if [ -e ${recoveryInstallDirectory} ] && [ ! -L ${recoveryInstallDirectory} ]; then echo 'Refusing to overwrite a non-symlink recovery install' >&2; exit 1; fi`,
+      `ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`,
+      `mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`,
+      `chmod 700 ${uploadDirectory}/start-brain.sh`,
+      `sprite-env services create brain --cmd /bin/bash --args ${uploadDirectory}/start-brain.sh --dir ${runtimeDirectory} --http-port 4096 --no-stream`,
+      "sprite-env services restart brain --no-stream",
+      `rm ${uploadDirectory}/runtime.tar.gz`,
+    ].join("\n"),
+  );
+}
+
+/** Update only an already-owned Brain; preserve Sandbox setup, routes, keys and credentials. */
+export function deployRuntime(command: Command, selected: Settings, state: State, root: string) {
+  const owner = remote(
+    command,
+    selected,
+    selected.brain,
+    `cat ${quote(`${configDirectory}/owner`)}`,
+  );
+
+  if (owner !== state.owner)
+    throw new Error(`Refusing to deploy to unowned Sprite ${selected.brain}`);
+  const temp = mkdtempSync(path.join(os.tmpdir(), "dogfood-deploy-"));
+
+  try {
+    const runtime = path.join(temp, "runtime");
+    const digest = stageRuntime(root, runtime);
+    const archive = path.join(temp, "runtime.tar.gz");
+    command("tar", ["-czf", archive, "-C", runtime, "."]);
+    const archiveDigest = createHash("sha256").update(readFileSync(archive)).digest("hex");
+    push(command, selected, selected.brain, archive, `${uploadDirectory}/runtime.tar.gz`);
+    push(
+      command,
+      selected,
+      selected.brain,
+      path.join(root, "tooling/dogfood/start-brain.sh"),
+      `${uploadDirectory}/start-brain.sh`,
+    );
+    activateRuntime(command, selected, `${home}/remote-opencode-releases/${digest}`, archiveDigest);
+
+    return digest;
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 export function provision(
   command: Command,
   selected: Settings,
@@ -513,33 +589,7 @@ export function provision(
     const organization = path.join(temp, "sprites-org");
     writeFileSync(organization, selected.organization);
     push(command, selected, selected.brain, organization, `${configDirectory}/sprites-org`);
-    remote(
-      command,
-      selected,
-      selected.brain,
-      [
-        "set -euo pipefail",
-        `export PATH="${home}/.local/bin:/.sprite/bin:$PATH"`,
-        `printf '%s  %s\\n' ${quote(archiveDigest)} ${uploadDirectory}/runtime.tar.gz | sha256sum -c -`,
-        `if [ ! -f ${release}/.ready ]; then`,
-        `mkdir -p ${release}`,
-        `tar -xzf ${uploadDirectory}/runtime.tar.gz -C ${release}`,
-        `cd ${release}`,
-        `pnpm ${runtimeInstallArgs.join(" ")}`,
-        `touch ${release}/.ready`,
-        "fi",
-        `if [ -e ${runtimeDirectory} ] && [ ! -L ${runtimeDirectory} ]; then echo 'Refusing to overwrite a non-symlink runtime' >&2; exit 1; fi`,
-        `ln -sfn ${release} ${runtimeDirectory}.next`,
-        `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
-        `if [ -e ${recoveryInstallDirectory} ] && [ ! -L ${recoveryInstallDirectory} ]; then echo 'Refusing to overwrite a non-symlink recovery install' >&2; exit 1; fi`,
-        `ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`,
-        `mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`,
-        `chmod 700 ${uploadDirectory}/start-brain.sh`,
-        `sprite-env services create brain --cmd /bin/bash --args ${uploadDirectory}/start-brain.sh --dir ${runtimeDirectory} --http-port 4096 --no-stream`,
-        "sprite-env services restart brain --no-stream",
-        `rm ${uploadDirectory}/runtime.tar.gz`,
-      ].join("\n"),
-    );
+    activateRuntime(command, selected, release, archiveDigest);
 
     return { revision, digest };
   } finally {

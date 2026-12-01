@@ -82,4 +82,4 @@ test("npm pack installs a dependency-free bundled CLI that reports startup, serv
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-});
+}, 30000);

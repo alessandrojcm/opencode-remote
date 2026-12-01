@@ -15,7 +15,7 @@
     "test": "vp test run"
   },
   "dependencies": {
-    "@opencode/schema": "2.1.2",
-    "effect": "4.0.1"
+    "@opencode/schema": "2.4.3",
+    "effect": "4.1.0"
   }
 }

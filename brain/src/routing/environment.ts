@@ -89,12 +89,20 @@ export function sandboxDriverFiles(files: SandboxFiles): FilesImpl {
         if (info.type !== "directory")
           return yield* new WrongKind({ path: file, actual: info.type });
 
-        return [...(yield* files.readDirectoryEntries(file).pipe(Effect.mapError(lookup(file))))];
+        const entries = yield* files.readDirectoryEntries(file).pipe(Effect.mapError(lookup(file)));
+
+        return entries.map((entry) => ({
+          name: entry.name,
+          type: fileTypes.get(entry.type) ?? "other",
+        }));
       }),
     write: (file, bytes) =>
       files
         .makeDirectory(path.dirname(file), { recursive: true })
         .pipe(Effect.andThen(files.writeFile(file, bytes)), Effect.mapError(failed(file))),
+    // Like the local driver's appendFile: creates the file, not its directory.
+    append: (file, bytes) =>
+      files.writeFile(file, bytes, { flag: "a" }).pipe(Effect.mapError(failed(file))),
     remove: (file) =>
       files.remove(file, { recursive: true, force: true }).pipe(Effect.mapError(failed(file))),
     move: (from, to) =>
@@ -151,6 +159,7 @@ export const routedEnvironmentLayer: Layer.Layer<
       list: (file) => Effect.flatMap(side(file), (on) => on.list(file)),
       remove: (file) => Effect.flatMap(side(file), (on) => on.remove(file)),
       mkdir: (file) => Effect.flatMap(side(file), (on) => on.mkdir(file)),
+      append: (file, bytes) => Effect.flatMap(side(file), (on) => on.append(file, bytes)),
       move: (from, to) =>
         Effect.gen(function* () {
           if ((yield* router.sandboxFor(from)) !== (yield* router.sandboxFor(to)))
@@ -163,7 +172,9 @@ export const routedEnvironmentLayer: Layer.Layer<
         }),
     };
 
-    return Environment.Service.of({ files, spawner });
+    // The stock local environment (id, `local: true`, path rules, home, rg) with routed files:
+    // the Working copy reads as local, as with the pre-2.4 Environment of `{ files, spawner }`.
+    return Environment.Service.of({ ...Environment.local(spawner), files });
   }),
 );
 

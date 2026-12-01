@@ -534,12 +534,30 @@ server, util and plugin source modules importing `fs`/`child_process` is unchang
 supervisor's `resolve` is unchanged apart from minifier renames; the snapshot/worktree path
 shapes and `FSUtil`'s single `readDirectoryEntries` bypass are unchanged.
 
+The 2.2.5 upgrade replaces `Watcher.node` rather than the now-private `Watcher.nativeNode`;
+the routed service delegates Brain-local watches to the original node. The new OpenCode
+`FileWatch` consumes the routed Watcher and FSUtil services.
+
+Last audited at 2.4.3 (Effect 4.1.0) against 2.2.5: typecheck and the full suite pass. Effect
+4.1 adds `FileSystem.readDirectoryEntries` (`File`/`Directory`/… types) and derives `glob` from
+it, so the routed FileSystem routes `readDirectoryEntries` by path, and `FSUtil` no longer
+bypasses its FileSystem there: only `scan` and `globUp` remain replaced, and `Glob.Options` now
+carries `ignore`. `Environment.Interface` gained `id`, `local`, `available` and `path`; the Brain
+returns `Environment.local(spawner)` with routed `files` (including the new `append`), keeping
+`local: true`. Ripgrep therefore still spawns the Brain's resolved `rg` path through the routed
+spawner, as in 2.2.5, so that absolute path must exist on Sandboxes (it does on the shared Sprite
+image). Effect 4.1 command words and env values may be `Redacted`; the routed spawner and git
+routing unwrap them, since the Sandbox process must receive the value. New raw `fs` imports in
+core are Brain-home state only (`util/which` on Windows, Claude-agent session files, machine
+identity, the persistent-pty daemon's `service.json`); the supervisor's `resolve`, snapshot and
+worktree paths are unchanged.
+
 - **Entry points:** `@opencode/server/routes` `createRoutes(options, urls, replacements)`;
   `SessionRestart.Service.resumeSuspendedSessions`; `NodeHttpServer.make` as `ServerProcess` uses it.
   `ServerProcess.start` cannot take replacements, so the Brain reproduces its listen/continuity part.
 - **Nodes and services:** `CrossSpawnSpawner.node`; `FSUtil.node`, `FSUtil.layer`,
   `FSUtil.FileSystemError`; `Environment.node`/`Service`, `makeFiles`, `makeLocalDriver`, `Failed`,
-  `NotFound`, `WrongKind`; `Watcher.nativeNode`/`nativeLayer`/`Native`; `Project.node.mapLayer`
+  `NotFound`, `WrongKind`; `Watcher.node`/`Service`; `Project.node.mapLayer`
   (`resolve`); `Pty.node.mapLayer`; `PersistentPty.node.mapLayer` (new since 2.0.29: Session
   terminals through the `opencode-pty` daemon); `ConfigPluginSource.node.mapLayer`; `Location.Service`;
   `Config.Service.entries`; `Host.resolve`; `LayerNode.compile`; `makeLocationNode`; `Global.Path`.
@@ -549,8 +567,7 @@ shapes and `FSUtil`'s single `readDirectoryEntries` bypass are unchanged.
   re-enables it"; the registry re-running the previous version when a setup fails; the
   `session.execution.{started,succeeded,failed,interrupted}` events reaching the `BRAIN_DIRECTORY`
   instance from every Location.
-- **Untyped assumptions:** `FSUtil.layer` bypasses its FileSystem only in `readDirectoryEntries`,
-  `scan` and `globUp`; `glob` stays at FSUtil's version (13.0.5, bundled into the agent), and any
+- **Untyped assumptions:** `FSUtil.layer` bypasses its FileSystem only in `scan` and `globUp`; `glob` stays at FSUtil's version (13.0.5, bundled into the agent), and any
   other backend's `scan` must match it; git
   spawns use the worktree cwd or path flags; the snapshot store is
   `data/snapshot/<projectID>/<hash>` and default worktrees `data/worktree/<projectID:6>/`;

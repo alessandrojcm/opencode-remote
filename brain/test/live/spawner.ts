@@ -12,9 +12,9 @@ import {
   killLine,
   SandboxSpawners,
 } from "../../src/routing/spawner.ts";
-import { pinnedFsAgent } from "../../src/files/sandbox-fs-agent.ts";
 import { BrainProcess, SandboxTransports } from "../../src/routing/transport.ts";
 import { agentBackend } from "../files.ts";
+import { liveFsAgent } from "./fs-agent-package.ts";
 
 /**
  * Opt-in live run of Sandbox process cleanup over the production ssh transport and agent file
@@ -66,7 +66,7 @@ describe(`live Sandbox processes on ${name}`, () => {
         // The registry package, as production installs it: the default (a local `npm pack`
         // tarball) does not exist on a remote Sandbox, so pid-file removal would silently fail.
         agentBackend(
-          pinnedFsAgent,
+          liveFsAgent,
           SandboxTransports.layer().pipe(
             Layer.provideMerge(
               Layer.mergeAll(
