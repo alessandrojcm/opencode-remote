@@ -1,0 +1,85 @@
+Is this project synced with the remote
+
+---
+
+Can you check if that work belongs to a ticket
+
+---
+
+Tell me if this work is from a ticket or of it is something else
+
+---
+
+Okau cna you check previous sessions on this project to see wtf were we working on before this
+
+---
+
+Why are you checking the retro data there should be opencode sessions
+
+---
+
+OK do it....
+
+---
+
+Okay the open AI brain upload can be discarded, can we carry on with the upgrade, the failing upload, and the fa-agents publish
+
+---
+
+It's fine you can replace it
+
+---
+
+Also can you update everything to the latest opencode version
+
+---
+
+Yeah can't do that atm as I can't do it through ssh so just commit and push this
+
+---
+
+Yeah
+
+---
+
+Okay what is the next ticket?
+
+---
+
+Is it agent ready?
+
+---
+
+we were talking about puflishinb the fs-events is that correct? can you check the last few conversations in this repo
+
+---
+
+how do i auhthoirze publidhins again...
+
+---
+
+ugh can you check the split pane and tell me now why tf is my deploying failing
+
+---
+
+okay fix that
+
+---
+
+why did it fail now ffs why has npm made it so hard to publush a package
+
+---
+
+what link the console does not print anything
+
+---
+
+ok can we dogfood now
+
+---
+
+the app needs to be updated as well
+
+---
+
+thats done
