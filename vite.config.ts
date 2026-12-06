@@ -24,6 +24,7 @@ export default defineConfig({
       "opencode.jsonc",
       "skills-lock.json",
       "**/worker-configuration.d.ts",
+      "spikes/**",
     ],
   },
   lint: {
@@ -42,6 +43,8 @@ export default defineConfig({
       ".windsurf/**",
       "tooling/oxlint/anti-slop/**",
       "**/worker-configuration.d.ts",
+      // Throwaway spike code (spike/* branches only).
+      "spikes/**",
     ],
     jsPlugins: [
       { name: "repo", specifier: "./tooling/oxlint/test-layout.ts" },
