@@ -1,8 +1,7 @@
 # Contracts
 
 `@remote-opencode/contracts` holds runtime-neutral definitions shared by the
-[PWA](../pwa/README.md), [Worker](../worker/README.md) and
-[Brain](../brain/README.md). It is a private workspace library, not a service.
+[Worker](../worker/README.md) and [Brain](../brain/README.md). It is a private workspace library, not a service.
 
 ## Current implementation
 

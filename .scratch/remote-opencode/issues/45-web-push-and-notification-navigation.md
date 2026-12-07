@@ -1,7 +1,7 @@
 # Implement Brain-originated Web Push and notification navigation
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 39, 44
 Slice: E
 Spec: [§6, §10 E](../spec.md#6-sleep-live-updates-and-notifications)
@@ -28,3 +28,7 @@ The User can leave the PWA and return to the correct Session from a completion o
 ## References
 
 [Scoped push evidence](07-web-push-from-the-sprite.md). The old spike's successful `showNotification()` and two-second linger do not satisfy this ticket.
+
+## Answer
+
+Superseded on 2026-12-07 by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md): the PWA was dropped in favour of the stock OpenCode clients. Notifications come from OpenCode's own push: see [59](59-opencode-push-replaces-web-push.md). The Brain-side delivery from [44](44-push-delivery-contract.md) is removed there once OpenCode's push is confirmed.

@@ -18,12 +18,6 @@ export default defineConfig({
       clean: false,
     },
     {
-      entry: { "brain-plugins/gateway": "src/brain-plugins/plugins/gateway.ts" },
-      platform: "node",
-      dts: false,
-      clean: false,
-    },
-    {
       entry: { "brain-plugins/config": "src/brain-plugins/plugins/config.ts" },
       platform: "node",
       dts: false,

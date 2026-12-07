@@ -107,13 +107,26 @@ async function settled(project: string) {
   throw new Error("build did not settle");
 }
 
-const authorized = async (directory: string) =>
-  (
-    await h.request("POST", "/api/rpc/brain.gateway/authorize", {
-      directory: h.brainDirectory,
-      body: { input: { directory } },
-    })
-  ).body;
+/** Whether Project-scoped Brain RPCs accept the directory as a routed Project. */
+const authorized = async (directory: string) => {
+  const response = await h.request("POST", "/api/rpc/brain.secrets/list", {
+    directory: h.brainDirectory,
+    body: { input: { directory } },
+  });
+
+  expect(response.status).toBe(200);
+
+  return (
+    Schema.decodeUnknownSync(
+      Schema.Struct({
+        output: Schema.Struct({
+          names: Schema.Array(Schema.String),
+          error: Schema.optional(Schema.String),
+        }),
+      }),
+    )(response.body).output.error !== "Project is not authorized"
+  );
+};
 
 describe("brain.lifecycle through the emitted Brain", () => {
   let project = "";
@@ -165,7 +178,7 @@ describe("brain.lifecycle through the emitted Brain", () => {
     });
     expect(readFileSync(path.join(h.root, "installed"), "utf8")).toBe("web");
     expect(existsSync(path.join(directory, "README.md"))).toBe(true);
-    expect(await authorized(directory)).toEqual({ output: { allowed: true } });
+    expect(await authorized(directory)).toBe(true);
 
     // Base setup, the Blueprint and the clone went to the new Sandbox, not another one.
     const sandbox = done.sandbox?.name ?? "";
@@ -204,7 +217,7 @@ describe("brain.lifecycle through the emitted Brain", () => {
       operation: { state: "succeeded" },
       sandbox: { available: true },
     });
-    expect(await authorized(after.directory)).toEqual({ output: { allowed: true } });
+    expect(await authorized(after.directory)).toBe(true);
   });
 
   test("answers only at the Brain's RPC Location", async () => {

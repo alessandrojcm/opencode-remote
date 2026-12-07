@@ -1,18 +1,18 @@
 import { privateSpriteOrigin } from "@remote-opencode/contracts";
+import { RELAY_ORIGIN } from "./relay-origin.ts";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Output from "alchemy/Output";
-import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 
-/** The public origin; the Worker custom domain and Access destinations both come from it. */
-const APP_ORIGIN = "https://opencode.alessandrojcm.dev";
-const APP_HOSTNAME = new URL(APP_ORIGIN).hostname;
+const APP_HOSTNAME = new URL(RELAY_ORIGIN).hostname;
 const ACCESS_SESSION_DURATION = "730h";
-const WORKER_FIRST_PATHS = ["/api/*", "/auth/*", "/oauth/*"];
+
+/** How long an enrolled Cloudflare One client's session stands in for an Access login. */
+const CLOUDFLARE_ONE_SESSION_DURATION = "720h";
 
 /**
  * Which GitHub Access login method the owner policy requires. `existing` references an IdP that
@@ -53,6 +53,11 @@ export interface InfrastructureConfig {
   readonly accessOrganizationName: string;
   readonly ownerEmail: string;
   readonly github: GitHubAccess;
+  /**
+   * The existing Gateway device posture rule (traffic arrives through the Cloudflare One
+   * client), referenced by ID; it is owned outside this stack.
+   */
+  readonly gatewayPostureRuleId: string;
   readonly zoneId: string;
   readonly brainOrigin: string;
   /** Exact Sprite API name; omission keeps out-of-band recovery disabled. */
@@ -69,12 +74,19 @@ export const infrastructure = (config: InfrastructureConfig) =>
     if (brainSpriteName !== "" && !/^brain-[a-z0-9-]+$/.test(brainSpriteName))
       throw new Error("BRAIN_SPRITE_NAME must be an exact brain- Sprite name, or omitted");
 
-    // Organization is a singleton. Supplying the currently-observed name
-    // preserves it while changing only the requested global session lifetime.
+    // Organization is a singleton. Supplying the currently-observed name preserves it. The
+    // Cloudflare One settings let an enrolled client's session satisfy Access without a browser
+    // login, and answer a non-browser request without one with 401 instead of login HTML. They
+    // apply to every Access app in the account that does not opt out.
     const organization = yield* Cloudflare.Access.Organization("AccessOrganization", {
       authDomain: config.accessTeamDomain,
       name: config.accessOrganizationName,
       sessionDuration: ACCESS_SESSION_DURATION,
+      allowAuthenticateViaWarp: true,
+      warpAuthSessionDuration: CLOUDFLARE_ONE_SESSION_DURATION,
+      warpAuthNonBrowser401: true,
+      // Already on in the account; Alchemy would otherwise send the default (off).
+      strictServiceTokenAuth: true,
     });
 
     const githubLoginMethodId =
@@ -90,51 +102,42 @@ export const infrastructure = (config: InfrastructureConfig) =>
             },
           })).identityProviderId;
 
-    // PIN is an account singleton that other Access apps may use. Omitting `name` keeps its
-    // observed display name on adoption; retaining it means removing this declaration or
-    // destroying the stack never calls the provider's delete.
-    const emailPin = yield* Cloudflare.Access.IdentityProvider("EmailPin", {
-      type: "onetimepin",
-    }).pipe(RemovalPolicy.retain());
-
+    // Enrolling a device in the Cloudflare One client is the only interactive login.
     const githubOwner = yield* Cloudflare.Access.Policy("GitHubOwner", {
-      name: "OpenCode owner via GitHub",
+      name: "OpenCode owner device enrollment via GitHub",
       decision: "allow",
       include: [{ email: config.ownerEmail }],
       require: [{ loginMethod: { id: githubLoginMethodId } }],
     });
 
-    const pinOwner = yield* Cloudflare.Access.Policy("PinOwner", {
-      name: "OpenCode owner via email PIN",
-      decision: "allow",
-      include: [{ email: config.ownerEmail }],
-      require: [{ loginMethod: { id: emailPin.identityProviderId } }],
+    // The account has one device-enrollment (`warp`) app; Alchemy adopts an existing one.
+    const enrollment = yield* Cloudflare.Access.Application("DeviceEnrollment", {
+      type: "warp",
+      policies: [githubOwner],
     });
 
+    const ownerThroughCloudflareOne = yield* Cloudflare.Access.Policy("OwnerThroughCloudflareOne", {
+      name: "OpenCode owner through Cloudflare One",
+      decision: "allow",
+      include: [{ email: config.ownerEmail }],
+      require: [{ devicePosture: { integrationUid: config.gatewayPostureRuleId } }],
+    });
+
+    // Every path on the relay hostname, `/` included, needs the enrolled owner device.
     const application = yield* Cloudflare.Access.Application("GatewayAccess", {
       type: "self_hosted",
-      destinations: [
-        { type: "public", uri: `${APP_ORIGIN}/api/*` },
-        { type: "public", uri: `${APP_ORIGIN}/auth/login` },
-      ],
-      // beta.83 cannot plan an Output<string>[] in allowedIdps: it coerces
-      // that array output to `.name`. The loginMethod=require conditions
-      // below still limit authorization to GitHub/PIN; other team IdPs may
-      // appear in the chooser but cannot match either allow policy.
-      autoRedirectToIdentity: false,
+      // Declared with the destination: Alchemy otherwise keeps the stored domain, which
+      // Cloudflare rejects when it is not one of the destinations.
+      domain: APP_HOSTNAME,
+      destinations: [{ type: "public", uri: APP_HOSTNAME }],
       sessionDuration: ACCESS_SESSION_DURATION,
-      policies: [githubOwner, pinOwner],
+      policies: [ownerThroughCloudflareOne],
     });
 
     const gateway = yield* Cloudflare.Worker("Gateway", {
       main: "./worker/dist/remote_opencode/index.js",
       bundle: false,
       compatibility: { date: "2026-10-18", flags: ["nodejs_compat"] },
-      assets: {
-        directory: "./worker/dist/client",
-        notFoundHandling: "single-page-application",
-        runWorkerFirst: WORKER_FIRST_PATHS,
-      },
       domain: { name: APP_HOSTNAME, zoneId: config.zoneId },
       workersDev: false,
       // Automatic fetch traces persist url.full/url.query, including OpenCode's auth_token.
@@ -159,6 +162,7 @@ export const infrastructure = (config: InfrastructureConfig) =>
       accessApplicationId: application.applicationId,
       accessAudience: application.aud,
       accessTeamDomain: organization.authDomain,
+      deviceEnrollmentApplicationId: enrollment.applicationId,
     };
   });
 

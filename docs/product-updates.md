@@ -3,6 +3,8 @@
 Status: recorded proposal; release contract and implementation remain open.
 Date: 2026-10-29
 
+> **2026-12-07:** [ADR 0005](adr/0005-stock-opencode-clients-through-cloudflare-one.md) dropped the PWA. Browser build activation, service-worker refresh and ticket 55 no longer apply; read the release unit as the Brain server/plugins and the relay Worker.
+
 This records the direction from the [OpenCode updater research](../.scratch/remote-opencode/research/opencode-auto-update.md).
 The update unit is a tested product release: Brain server/plugins, their pinned
 OpenCode and fs-agent versions, and compatible Worker/PWA builds. OpenCode's CLI

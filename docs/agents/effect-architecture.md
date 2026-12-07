@@ -1,10 +1,7 @@
 # Effect architecture
 
 Applies to the Effect workspaces' production code: `brain/src`, `fs-agent/src`, `sprites/src`, `worker/src` and
-`contracts/src` and `pwa/src`. `sandbox/` stays portable and Promise-based. The PWA's one
-`ManagedRuntime` lives in `session/controller.svelte.ts`; components use that Promise-facing
-adapter, not Effect programs. Service-worker event callbacks are a separate browser context
-with native `waitUntil`/`respondWith` Promise contracts, not a second application runtime.
+`contracts/src`. `sandbox/` stays portable and Promise-based.
 `pnpm run lint:effect` (part of `typecheck`) enforces what syntax can show; `code-review` holds the
 rest of this document as the Standards axis. Look up Effect APIs with the `effect` skill.
 

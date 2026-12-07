@@ -12,7 +12,7 @@ const configured = {
 };
 
 test("production never trusts the committed local test key", async () => {
-  // SAFETY: health does not use the ASSETS binding.
+  // SAFETY: health reads only the JWT bindings supplied here.
   const env = { ...configured, GATEWAY_MODE: "production" } as Env;
 
   const response = await worker.fetch(
@@ -27,17 +27,16 @@ test("production never trusts the committed local test key", async () => {
 
 test("expired Sign-in gets a non-cacheable 401 for fetch streams and Pty upgrades, not login HTML", async () => {
   for (const [path, upgrade] of [
-    ["/api/oc/api/event", ""],
-    ["/api/oc/api/pty/pty_one/connect?location[directory]=/projects/one", "websocket"],
+    ["/api/event", ""],
+    ["/api/pty/pty_one/connect?ticket=fixture", "websocket"],
   ]) {
-    // SAFETY: unauthorized requests never reach ASSETS or the Brain.
+    // SAFETY: unauthorized requests never reach the Brain bindings.
     const env = configured as Env;
 
     const response = await worker.fetch(
       new Request(`http://localhost${path}`, {
         headers: {
           "Cf-Access-Jwt-Assertion": await signTestJwt({ expiration: "-1h" }),
-          "X-Requested-With": "XMLHttpRequest",
           Upgrade: upgrade!,
         },
       }),
@@ -79,11 +78,6 @@ test("rejects missing, forged, expired and wrong-audience JWTs", async () => {
   }
 });
 
-test("does not expose unimplemented API routes", async () => {
-  for (const path of ["/api/projects", "/api/healthz/", "/auth/callback", "/oauth/authorize"])
-    expect((await exports.default.fetch(`https://example.test${path}`)).status).toBe(404);
-});
-
 test("reports a missing or malformed local JWT configuration as unavailable", async () => {
   const token = await signTestJwt();
 
@@ -96,7 +90,7 @@ test("reports a missing or malformed local JWT configuration as unavailable", as
     { LOCAL_JWT_JWKS: JSON.stringify({ keys: [] }) },
     { LOCAL_JWT_JWKS: JSON.stringify({ keys: [{ kty: "bogus" }] }) },
   ]) {
-    // SAFETY: the health route never reads ASSETS, so the fixture omits the binding.
+    // SAFETY: the health route reads only the JWT bindings, so the fixture omits the rest.
     const env = { ...configured, ...overrides } as Env;
 
     const response = await worker.fetch(
@@ -110,31 +104,29 @@ test("reports a missing or malformed local JWT configuration as unavailable", as
   }
 });
 
-test("reserved roots and alternate spellings cannot fall back to the public shell", async () => {
+test("every path, including / and alternate spellings, is relayed only behind Access", async () => {
   for (const path of [
-    "/api",
-    "/auth",
-    "/oauth",
+    "/",
+    "/api/info",
+    "/api/healthz/",
     "/API/healthz",
-    "/API/projects",
-    "/%61pi/oc/api/info",
-    "/api//oc/api/info",
+    "/%61pi/info",
+    "/api//session",
+    "/auth/connect/code",
+    "/api/recovery/config/",
   ]) {
-    const response = await exports.default.fetch(`https://example.test${path}`, {
+    const denied = await exports.default.fetch(`http://localhost${path}`, {
       headers: { Accept: "text/html" },
     });
 
-    expect(response.status, path).toBe(404);
+    expect(denied.status, path).toBe(401);
+    expect(denied.headers.get("Cache-Control"), path).toBe("no-store");
+
+    // With Access, the unconfigured test Worker has no Brain to relay to.
+    const relayed = await exports.default.fetch(`http://localhost${path}`, {
+      headers: { "Cf-Access-Jwt-Assertion": await signTestJwt() },
+    });
+
+    expect(relayed.status, path).toBe(503);
   }
-});
-
-test("serves the static shell for browser deep links", async () => {
-  const response = await exports.default.fetch("https://example.test/projects/example", {
-    headers: { Accept: "text/html" },
-  });
-
-  expect(response.status).toBe(200);
-  const html = await response.text();
-  expect(html).toContain('lang="en"');
-  expect(html).toContain("_app/immutable/");
 });

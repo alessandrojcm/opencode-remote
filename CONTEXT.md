@@ -11,7 +11,7 @@ A person with their own isolated set of Projects, credentials, and Sessions.
 _Avoid_: Account, tenant, customer
 
 **Sign-in**:
-One browser or device signed in as a User. Signing out or expiring ends the Sign-in, never a Session.
+One device allowed to reach the User's Brain: enrolled in the User's Cloudflare One organization and paired with the Brain through a stock OpenCode client. Revoking or expiring it ends the Sign-in, never a Session.
 _Avoid_: Login session, session (when meaning authentication)
 
 ### Machines
@@ -33,8 +33,8 @@ A checkout of a Project's repository on its Sandbox, at the same path the Brain'
 _Avoid_: Worktree (when meaning any checkout), clone, mount, project directory
 
 **Control plane**:
-The Cloudflare Worker and the PWA it serves, through which the User reaches the Brain and manages Projects and Sandboxes. Fly's own management API is the Sprites API, not the Control plane.
-_Avoid_: Gateway, Worker (when meaning both), backend, dashboard
+What stands between the User's devices and the Brain: Cloudflare One device enrollment, Access, and the relay Worker that checks a Sign-in and wakes the Brain through its private Sprite URL (ADR 0005). It has no UI of its own; the User works through stock OpenCode clients, and manages Projects and Sandboxes by asking the agent. Fly's own management API is the Sprites API, not the Control plane.
+_Avoid_: Gateway, Worker (when meaning all of it), backend, dashboard
 
 ### Work
 
@@ -55,7 +55,7 @@ A skill, plugin, agent, command, instruction, or config a User (or the agent act
 _Avoid_: Extension, add-on, self-modification (as a noun)
 
 **Config repo**:
-One of the User's own GitHub repositories that the Brain keeps a clone of as their global Customizations: a skills repo, an OpenCode config repo, or both. The User attaches one through the Control plane; the agent edits it but never attaches or swaps one. Not a Project: it has no Sandbox.
+One of the User's own GitHub repositories that the Brain keeps a clone of as their global Customizations: a skills repo, an OpenCode config repo, or both. The User attaches one; the agent edits it but never attaches or swaps one on its own. Not a Project: it has no Sandbox.
 _Avoid_: Dotfiles, settings repo, Project (when meaning these)
 
 **Brain plugin**:

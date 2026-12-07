@@ -1,7 +1,7 @@
 # Build Projects, onboarding and configuration Settings screens
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 35, 38
 Slice: C
 Spec: [§3, §4, §5](../spec.md#3-user-experience)
@@ -28,3 +28,7 @@ The User can create/manage Projects and configure the Brain through the PWA rath
 ## References
 
 [Seven-screen scope](06-pwa-sign-in-and-api-contract.md). Preview/hold controls are ticket 43, login controls ticket 40 and recovery controls ticket 46.
+
+## Answer
+
+Superseded on 2026-12-07 by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md): the PWA was dropped in favour of the stock OpenCode clients. Projects, onboarding and Settings become agent-driven operations: see [57](57-brain-operations-as-agent-tools.md) and, for Secrets, [58](58-secrets-without-the-model.md). Nothing from this ticket was implemented.

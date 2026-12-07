@@ -27,3 +27,7 @@ Explicit, bounded Sandbox holds keep unattended work awake without changing ordi
 ## References
 
 [Preview/background decisions](12-previews-and-background-jobs.md). UI controls are completed in ticket 43; Preview connection holds must not borrow the background approval model.
+
+## Comments
+
+- 2026-12-07: Under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md), hold approval and visibility happen in the agent/stock app rather than Control plane screens ([57](57-brain-operations-as-agent-tools.md)).

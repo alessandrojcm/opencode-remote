@@ -1,7 +1,7 @@
 # Product update detection and safe PWA activation
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 28, 47
 Slice: E
 Spec: [§8, §10 E](../spec.md#8-security-stack-and-releases)
@@ -62,3 +62,7 @@ to bypass while ticket 28 remains open.
 - [Brain release contract](28-brain-release-contract.md)
 - [Release pipeline and emergency rollback](47-release-pipeline-and-emergency-rollback.md)
 - [Current PWA boundaries](../../../pwa/README.md)
+
+## Answer
+
+Superseded on 2026-12-07 by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md): the PWA was dropped in favour of the stock OpenCode clients. There is no product browser client to refresh; the stock OpenCode apps update themselves. Brain release coordination stays with [28](28-brain-release-contract.md) and [47](47-release-pipeline-and-emergency-rollback.md).

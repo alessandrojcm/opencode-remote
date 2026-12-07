@@ -1,8 +1,10 @@
 # Remote OpenCode
 
-Scaffold for a static SvelteKit PWA, Cloudflare gateway Worker and Node-hosted
-Brain. Product behaviour and production OpenCode embedding are not implemented yet. See
-the [spec](.scratch/remote-opencode/spec.md) and
+An embedded OpenCode V2 Brain on a Sprite, a Sandbox Sprite per Project, and a Cloudflare
+Control plane in front. There is no product UI: the User works through the stock OpenCode
+apps, reaching the Brain through Cloudflare One, Access and a relay Worker
+([ADR 0005](docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)). See the
+[spec](.scratch/remote-opencode/spec.md) and
 [delivery backlog](.scratch/remote-opencode/delivery.md).
 
 ## Setup
@@ -24,8 +26,7 @@ required. Existing Fly/fnox mise entries remain for research.
 
 | Directory                           | Responsibility                                                          |
 | ----------------------------------- | ----------------------------------------------------------------------- |
-| [`pwa/`](pwa/README.md)             | SvelteKit static SPA; browser code only                                 |
-| [`worker/`](worker/README.md)       | Gateway and static asset host in workerd                                |
+| [`worker/`](worker/README.md)       | Control plane gateway in workerd                                        |
 | [`brain/`](brain/README.md)         | Loopback Node server; future embedded OpenCode/runtime                  |
 | [`fs-agent/`](fs-agent/README.md)   | Public, self-contained Sandbox filesystem agent and shared RPC contract |
 | [`contracts/`](contracts/README.md) | Runtime-neutral Effect schemas; emitted ESM and declarations            |
@@ -33,8 +34,7 @@ required. Existing Fly/fnox mise entries remain for research.
 | `tooling/`                          | Dependency alignment checks, smoke tests and JWT fixtures               |
 | `infra/`                            | Reserved for the Cloudflare Alchemy stack in ticket 33                  |
 
-Contracts, Sprites and the fs agent build before consumers. The Worker build depends on the PWA build and
-copies its output as static assets. Build before tests/typechecks on a fresh
+Contracts, Sprites and the fs agent build before consumers. Build before tests/typechecks on a fresh
 install:
 
 ```sh
@@ -45,7 +45,7 @@ mise exec -- pnpm run check
 ```
 
 `check` combines Vite+ formatting, linting and type-aware checks. `typecheck`
-also runs Svelte diagnostics and regenerates Worker runtime/binding types.
+also regenerates Worker runtime/binding types.
 Separate `lint`, `format`, `format:check` and `check:versions` scripts are
 available. Historical research and existing agent configuration are outside
 the product formatter's scope.
@@ -61,46 +61,16 @@ runtime. See [dogfood setup, SSH access and recovery](tooling/dogfood/README.md)
 for credentials, ownership state, costs and remaining acceptance limits. These
 commands do not change the production Cloudflare gateway.
 
-### Local development
+### Local Worker
 
-Use `mise exec -- pnpm run dev` for integrated local development. The root
-runner builds the Worker and its workspace dependencies, starts the emitted
-gateway Worker in local workerd on an ephemeral loopback port, then starts the
-PWA on `http://localhost:5173` with API/auth/OAuth and `/cdn-cgi` requests
-routed through that gateway. The PWA child receives only the gateway URL and ordinary non-secret
-environment variables; Brain and Sprite credentials remain in the local
-gateway process.
-
-By default the runner connects to the existing persistent `brain-dogfood` in
-`alessandro-cuppari` (override the target with `DOGFOOD_ORG` and
-`DOGFOOD_BRAIN`). It reads `SPRITE_TOKEN` from the current environment or
-`mise`/`fnox`, asks the Sprite CLI for that Brain's private URL, and reads its
-existing Brain password. It does not create, restart, destroy, or import
-anything into Sprites. To use another existing Sprite Brain, set all of
-`BRAIN_ORIGIN`, `BRAIN_SPRITE_TOKEN`, and `BRAIN_PASSWORD`; partial overrides
-fail rather than silently selecting the dogfood Brain. Credentials are held in
-memory as local workerd bindings and are never written to `.dev.vars`, argv,
-Vite's environment, or logs.
-
-The frontend is one Node process using Vite's API; do not wrap it in a nested
-`pnpm exec vp dev` process. Vite+'s CLI wrapper creates another process group,
-which can outlive the gateway after Ctrl+C. Both listeners close on SIGINT/SIGTERM;
-`PWA_DEV_PORT` optionally overrides the strict frontend port for parallel local runs.
-
-The frontend-only workflow is still available as
-`mise exec -- pnpm run dev:frontend`; it does not provide a gateway backend, so
-API requests are not expected to work there.
-
-For the gateway serving the **built** PWA (separate from the integrated dev
-workflow):
+Run the gateway Worker locally (the Brain runs separately, for example the dogfood Brain):
 
 ```sh
 cp worker/.dev.vars.example worker/.dev.vars
 mise exec -- pnpm exec vp -C worker dev --port 8787
 ```
 
-Rebuild the PWA to update the shell served by the Worker. Run the Brain
-separately with:
+Run a local Brain with:
 
 ```sh
 mise exec -- pnpm exec vp run @remote-opencode/brain#dev
@@ -143,10 +113,8 @@ The fs agent has its own [Changesets/Alchemy release workflow](docs/fs-agent-rel
 reviewed semver release PRs, exact Brain pins and npm OIDC publishing. It is separate
 from Cloudflare deployment and the Brain release pipeline. The
 [product update proposal](docs/product-updates.md) records coordinated release
-delivery and safe PWA activation; the release contract and implementation remain open.
+delivery; the release contract and implementation remain open.
 
-Frontend/Svelte conventions and the anti-slop checks are documented in
-[frontend quality](docs/agents/frontend-quality.md). All generic and Effect
-rules are errors; `@oxlint/plugins` is pinned to Vite+'s bundled Oxlint version.
-Svelte formatting is explicitly enabled, and PWA compiler warnings fail its
-typecheck.
+All generic and Effect anti-slop rules are errors; `@oxlint/plugins` is pinned to Vite+'s
+bundled Oxlint version. The vendored plugin's provenance is in
+[`tooling/oxlint/anti-slop/UPSTREAM.md`](tooling/oxlint/anti-slop/UPSTREAM.md).

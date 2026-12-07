@@ -119,4 +119,4 @@ installed). The Worker relay does not yet expose `brain.lifecycle`; ticket 39 ow
     Connector created in the dashboard again. Base setup installs no Doppler credential.
   - Cleanup: the Connector was deleted (204), the `live37` environment and its tokens were deleted,
     the Sprite was destroyed and the local token file removed.
-
+- 2026-12-07: Project creation was to be reached from the PWA; under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md) the agent drives `brain.lifecycle` through tools ([57](57-brain-operations-as-agent-tools.md)).

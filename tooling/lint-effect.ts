@@ -10,7 +10,6 @@ export const EFFECT_SOURCES = [
   "sprites/src",
   "worker/src",
   "contracts/src",
-  "pwa/src",
 ];
 
 const CONFIG = "tooling/ast-grep/sgconfig.yml";

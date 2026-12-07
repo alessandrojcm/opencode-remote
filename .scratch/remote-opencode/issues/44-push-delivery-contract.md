@@ -40,3 +40,7 @@ Resolved 2026-10-29. The contract is [docs/push-delivery.md](../../../docs/push-
 User decisions (2026-10-29): a visible Session suppresses its notifications on every device; notifications show only the kind and the Project name.
 
 The spec's §6 and §9 now point at the contract. Brain-originated VAPID sends are kept, with no Cloudflare store, and iOS remains parked. No runtime, Worker route or service-worker code was added; ticket 45 implements them around these modules. `mise exec -- pnpm run verify` passed: 500 tests, 3 existing skips. A two-axis review (standards, spec) found two issues, both fixed: a restart could allow a sixth attempt, and a settled in-flight send was not aborted or ordered. The `sessionID`/`directory` data-clump note was left as a judgement call.
+
+## Comments
+
+- 2026-12-07: Under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md) the stock OpenCode push replaces this delivery once confirmed ([59](59-opencode-push-replaces-web-push.md)); the contract stays until then.

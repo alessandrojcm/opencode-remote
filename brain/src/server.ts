@@ -37,7 +37,7 @@ import type { BrainConfig } from "./config.ts";
 import { ensureNodePluginRuntime } from "./plugins/runtime.ts";
 import { agentFileBackend } from "./files/agent.ts";
 import { SandboxFsAgent } from "./files/sandbox-fs-agent.ts";
-import { authorizeProject } from "./gateway-authority.ts";
+import { authorizeProject } from "./project-authority.ts";
 import { Seams } from "./seams.ts";
 import { ConfigRepoLock, ConfigRepos, type ConfigRepoKind } from "./config-repos/config-repos.ts";
 import { FnoxAge } from "./config-repos/fnox-age.ts";
@@ -438,16 +438,10 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               version: BRAIN_HOST_VERSION,
               brainDirectory: config.brainDirectory,
               activeSessions: sessions.active,
-              authorizeProject: (input) =>
-                authorizeProject(config.brainDirectory, input).pipe(
-                  Effect.provideService(Session.Service, sessions),
-                  Effect.provideService(Seams, seams),
-                ),
               configRecovery: recovery,
               projectSecrets: {
                 names: (directory) =>
-                  authorizeProject(config.brainDirectory, { directory }).pipe(
-                    Effect.provideService(Session.Service, sessions),
+                  authorizeProject(config.brainDirectory, directory).pipe(
                     Effect.provideService(Seams, seams),
                     Effect.flatMap((allowed) =>
                       allowed
@@ -456,8 +450,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
                     ),
                   ),
                 set: (directory, name, value) =>
-                  authorizeProject(config.brainDirectory, { directory }).pipe(
-                    Effect.provideService(Session.Service, sessions),
+                  authorizeProject(config.brainDirectory, directory).pipe(
                     Effect.provideService(Seams, seams),
                     Effect.flatMap((allowed) =>
                       allowed
@@ -466,8 +459,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
                     ),
                   ),
                 remove: (directory, name) =>
-                  authorizeProject(config.brainDirectory, { directory }).pipe(
-                    Effect.provideService(Session.Service, sessions),
+                  authorizeProject(config.brainDirectory, directory).pipe(
                     Effect.provideService(Seams, seams),
                     Effect.flatMap((allowed) =>
                       allowed

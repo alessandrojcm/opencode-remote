@@ -28,3 +28,7 @@ A Preview has a stable private URL and definition, with Control plane-managed ro
 ## References
 
 [Ticket 12 design](12-previews-and-background-jobs.md), [probe and cleanup](../research/cloudflared-previews.md). Alchemy owns deployment resources; runtime changes are not an Alchemy reconcile loop.
+
+## Comments
+
+- 2026-12-07: Preview transport is unaffected by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md); Preview access from the phone goes through Cloudflare One like the relay ([56](56-production-relay-and-pairing.md)).

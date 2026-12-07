@@ -46,3 +46,4 @@ implementation; ticket [55](55-product-update-detection-and-safe-pwa-activation.
 owns product update detection and safe browser activation after that contract.
 
 Source: [OpenCode updater findings](../research/opencode-auto-update.md).
+- 2026-12-07: Under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md) the release unit no longer includes a PWA build or browser activation.

@@ -141,15 +141,7 @@ function runtimeFixture() {
   writeFileSync(path.join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages: []\n");
 
-  for (const workspace of [
-    "brain",
-    "contracts",
-    "sandbox",
-    "sprites",
-    "fs-agent",
-    "pwa",
-    "worker",
-  ]) {
+  for (const workspace of ["brain", "contracts", "sandbox", "sprites", "fs-agent", "worker"]) {
     const directory = path.join(root, workspace);
     mkdirSync(path.join(directory, "src"), { recursive: true });
     writeFileSync(path.join(directory, "src", "private.ts"), "must not ship");
@@ -183,7 +175,7 @@ test("Brain runtime staging contains emitted code and manifests, never source or
   expect(existsSync(path.join(staged, "brain", "src"))).toBe(false);
   expect(existsSync(path.join(staged, ".env"))).toBe(false);
   expect(existsSync(path.join(staged, "node_modules"))).toBe(false);
-  expect(existsSync(path.join(staged, "pwa", "src"))).toBe(false);
+  expect(existsSync(path.join(staged, "worker", "src"))).toBe(false);
 });
 
 test("operator SSH sends only a public key and launches the TUI against the embedded server", () => {

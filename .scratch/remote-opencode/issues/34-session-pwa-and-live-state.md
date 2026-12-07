@@ -99,3 +99,7 @@ their removal. Closed the acceptance tab. Production Cloudflare assets/Worker,
 Access and shared Alchemy state remain. The Worker points to the now-deleted
 fixture, so a new Brain and binding/credential update are needed for live API
 work. See [deployment state](../../../infra/README.md#current-deployment-state).
+
+## Comments
+
+- 2026-12-07: The PWA built here was removed from the codebase under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md). This ticket remains the historical record of its acceptance.

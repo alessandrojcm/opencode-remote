@@ -67,7 +67,7 @@ const team = (name: string, time = manualClock()) => {
     return respond(call.signal);
   };
 
-  // SAFETY: health requests never reach the ASSETS binding or the Brain.
+  // SAFETY: health requests read only the JWT bindings, never the Brain ones.
   const env = {
     GATEWAY_MODE: "production",
     ACCESS_TEAM_DOMAIN: issuer,

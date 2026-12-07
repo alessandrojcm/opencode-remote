@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 39
+Blocked by: 57
 Slice: C
 Spec: [§3, §5](../spec.md#5-customizations-secrets-and-recovery)
 
@@ -27,3 +27,7 @@ The User completes provider and MCP setup from the PWA without forwarding localh
 ## References
 
 [Credential/login decisions](04-credentials-and-rebuild.md), [PWA scope](06-pwa-sign-in-and-api-contract.md). No paste-back or laptop tunnel is the normal login path.
+
+## Comments
+
+- 2026-12-07: Was blocked by 39 (Settings UI, superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)); now blocked by [57](57-brain-operations-as-agent-tools.md). The stock app already offers provider auth; the remaining question is mainly MCP OAuth callbacks through the relay.

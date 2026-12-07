@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 29, 40, 43, 45
+Blocked by: 29, 40, 43, 57
 Slice: E
 Spec: [§5, §10 E](../spec.md#5-customizations-secrets-and-recovery)
 
@@ -29,3 +29,7 @@ The Control plane can replace a Brain from the agreed copy source without assumi
 ## References
 
 [Backup findings/candidates](18-probe-litestream-to-tigris.md), [rebuild decisions](04-credentials-and-rebuild.md). No mandatory adapter or Brain checkpoint rollback.
+
+## Comments
+
+- 2026-12-07: Was blocked by 45 (superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)); move/rebuild orchestration becomes agent/command driven ([57](57-brain-operations-as-agent-tools.md)).

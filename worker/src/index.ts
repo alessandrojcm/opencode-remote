@@ -1,9 +1,15 @@
-import { Health, safePathCharacters } from "@remote-opencode/contracts";
-import { Context, Effect, Layer, Redacted, Result, Stream } from "effect";
+import { Health } from "@remote-opencode/contracts";
+import { Context, Effect, Layer, Option, Redacted, Result, Stream } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AccessJwt, AccessKeys } from "./access-jwt.ts";
-import { BrainRelay, GatewayError } from "./brain-relay.ts";
+import {
+  BrainRelay,
+  CredentialRejected,
+  GatewayError,
+  OpenCodeUnauthorized,
+} from "./brain-relay.ts";
 import { ConfigRecovery } from "./config-recovery.ts";
+import { openCodeSecret } from "./opencode-credential.ts";
 import { SpriteExec } from "./sprites-exec.ts";
 import { Sprites } from "@remote-opencode/sprites";
 
@@ -15,12 +21,22 @@ const noStore = { "Cache-Control": "no-store" } as const;
 const failure = (status: number, text: string) =>
   Effect.succeed(HttpServerResponse.text(text, { status, headers: noStore }));
 
-/** The one mapping from authentication and gateway failures to non-cacheable responses. */
+const gatewayMessages = new Map([
+  [404, "Not found"],
+  [502, "Brain unavailable"],
+]);
+
+/** The one mapping from authentication and relay failures to non-cacheable responses. */
 const respondToFailures = Effect.catchTags({
   Unauthorized: () => failure(401, "Unauthorized"),
   AuthUnconfigured: () => failure(503, "Authentication unavailable"),
+  CredentialRejected: () =>
+    HttpServerResponse.schemaJson(OpenCodeUnauthorized)(
+      OpenCodeUnauthorized.make({ message: "Authentication required" }),
+      { status: 401, headers: noStore },
+    ).pipe(Effect.orDie),
   GatewayError: ({ status }: GatewayError) =>
-    failure(status, status === 404 ? "Not found" : "Request unavailable"),
+    failure(status, gatewayMessages.get(status) ?? "Request unavailable"),
 });
 
 /** Selects production verification unless an explicitly local, loopback request uses the test key. */
@@ -56,13 +72,10 @@ const healthRoute = HttpRouter.route("GET", "/api/healthz", (request) =>
   }).pipe(respondToFailures),
 );
 
+/** Every other path, `/` included, goes to the Brain once Access and OpenCode's credential pass. */
 const relayRequest = Effect.fn("Worker.relay")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  const path = new URL(request.originalUrl, "http://worker.invalid").pathname;
-
-  if (!path.startsWith("/api/oc/") && !path.startsWith("/api/brain/"))
-    return yield* new GatewayError({ status: 404 });
   yield* verifyJwt(request);
   const env = yield* WorkerEnv;
 
@@ -85,9 +98,11 @@ const relayRequest = Effect.fn("Worker.relay")(function* (
   return HttpServerResponse.raw(response, { status: response.status });
 }, respondToFailures);
 
-const relayRoute = HttpRouter.route("*", "/api/oc/*", relayRequest);
-const brainRpcRoute = HttpRouter.route("*", "/api/brain/*", relayRequest);
-
+/**
+ * Out-of-band Config repo recovery for a Brain that cannot boot, so it cannot be a Brain tool.
+ * OpenCode serves no such path. It needs Access and the OpenCode credential (password or
+ * pairing session token), which a cross-site page cannot attach; the body must be empty.
+ */
 const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
   Effect.gen(function* () {
     const url = new URL(request.originalUrl, "http://worker.invalid");
@@ -95,14 +110,13 @@ const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
     if (url.pathname !== "/api/recovery/config" || url.search || request.method !== "POST")
       return yield* new GatewayError({ status: 404 });
     yield* verifyJwt(request);
-    const origin = request.headers.origin;
-
-    if (
-      (origin && origin !== url.origin) ||
-      (!origin && request.headers["x-requested-with"] !== "XMLHttpRequest")
-    )
-      return yield* new GatewayError({ status: 403 });
+    const env = yield* WorkerEnv;
     const web = yield* HttpServerRequest.toWeb(request);
+
+    if (!env.BRAIN_PASSWORD) return yield* new GatewayError({ status: 503 });
+
+    if (Option.isNone(yield* openCodeSecret(web, Redacted.make(env.BRAIN_PASSWORD))))
+      return yield* new CredentialRejected();
 
     if (web.body) {
       yield* Stream.fromReadableStream({
@@ -116,8 +130,6 @@ const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
         Effect.mapError(() => new GatewayError({ status: 400 })),
       );
     }
-
-    const env = yield* WorkerEnv;
 
     if (!env.BRAIN_SPRITE_NAME || !env.BRAIN_SPRITE_TOKEN || !env.BRAIN_ORIGIN)
       return yield* new GatewayError({ status: 503 });
@@ -146,69 +158,16 @@ const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
   }).pipe(respondToFailures),
 );
 
-const loginRoute = HttpRouter.route("GET", "/auth/login", (request) =>
-  Effect.gen(function* () {
-    yield* verifyJwt(request);
-
-    const target =
-      new URL(request.url, "http://worker.invalid").searchParams.get("returnTo") ?? "/";
-
-    const destination =
-      target.startsWith("/") &&
-      !target.startsWith("//") &&
-      safePathCharacters(target) &&
-      !target.includes(" ") &&
-      !reserved(target.split(/[?#]/)[0]!)
-        ? target
-        : "/";
-
-    return HttpServerResponse.empty({
-      status: 303,
-      headers: { Location: destination, ...noStore },
-    });
-  }).pipe(respondToFailures),
-);
-
-/** Reserved namespaces never fall back to a cacheable public shell. */
-const reserved = (path: string) =>
-  /^\/(api|auth|oauth)(\/|$)/i.test(
-    path.replaceAll(/%([0-9a-f]{2})/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
-  );
-
-/**
- * Reserved prefixes are 404; everything else is the SvelteKit shell and its assets, including
- * SPA deep links. One route checks the prefix because the router's `/api/*` also matches `/api`.
- */
-const fallbackRoute = HttpRouter.route("*", "*", (request) =>
-  Effect.gen(function* () {
-    const path = new URL(request.url, "http://worker.invalid").pathname;
-
-    if (reserved(path))
-      return HttpServerResponse.text("Not found", { status: 404, headers: noStore });
-
-    const env = yield* WorkerEnv;
-    const webRequest = yield* HttpServerRequest.toWeb(request);
-    const response = yield* Effect.tryPromise(() => env.ASSETS.fetch(webRequest));
-
-    return HttpServerResponse.raw(response, { status: response.status });
-  }),
-);
+const relayRoute = HttpRouter.route("*", "*", relayRequest);
 
 /**
  * Built once per isolate. `env` only arrives with each invocation, so routes read it from
  * `WorkerEnv`, which the adapter below provides as the request's context. Only public Access
- * keys outlive a request; assertions and authorization decisions never do. Exact path matching
- * keeps `/api/healthz` from also answering `/API/healthz/`.
+ * keys outlive a request; assertions and credential decisions never do. Exact path matching
+ * keeps `/api/healthz` from also answering `/API/healthz/`, which is relayed instead.
  */
 export const { handler } = HttpRouter.toWebHandler(
-  HttpRouter.addAll([
-    healthRoute,
-    relayRoute,
-    brainRpcRoute,
-    recoveryRoute,
-    loginRoute,
-    fallbackRoute,
-  ]).pipe(
+  HttpRouter.addAll([healthRoute, recoveryRoute, relayRoute]).pipe(
     // Built with the handler, so Access public keys are reused across this isolate's requests.
     Layer.provideMerge(AccessKeys.layer),
   ),

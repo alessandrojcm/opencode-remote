@@ -1,5 +1,4 @@
 packages:
-  - pwa
   - worker
   - brain
   - fs-agent
@@ -27,9 +26,6 @@ minimumReleaseAgeExclude:
   - "@opencode/simulation@2.4.3"
   - "@opencode/util@2.4.3"
   - marked@18.1.2
-  - "@wterm/core@0.5.8"
-  - "@wterm/dom@0.5.8"
-  - "@wterm/ghostty@0.5.8"
 
 overrides:
   effect: 4.1.0

@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 46, 47, 48, 55
+Blocked by: 46, 47, 48, 56, 57, 59, 60
 Slice: E
 Spec: [§10](../spec.md#10-proposed-delivery-slices-and-acceptance)
 
@@ -32,3 +32,7 @@ Evidence that the deployed product meets the initial spec, with remaining limita
 ## Limits
 
 This ticket verifies integration and owns failures caused by that integration. It does not reopen parked non-Project Sessions, large-clone probes, checkpoint workflows or alternate hosting architectures.
+
+## Comments
+
+- 2026-12-07: Was blocked by 55 (superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)). Daily-driver acceptance now means the stock OpenCode app through the relay ([56](56-production-relay-and-pairing.md)), agent-driven operations ([57](57-brain-operations-as-agent-tools.md)), OpenCode push ([59](59-opencode-push-replaces-web-push.md)) and the plugin-load hang fixed ([60](60-project-plugin-load-hang.md)); revise its acceptance list when those land.

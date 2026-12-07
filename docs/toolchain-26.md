@@ -1,5 +1,7 @@
 # Ticket 26 toolchain verification
 
+> **2026-12-07:** the PWA workspace was removed ([ADR 0005](adr/0005-stock-opencode-clients-through-cloudflare-one.md)). PWA, SvelteKit and Browser Mode entries below are historical.
+
 Verified locally on macOS arm64, 2026-10-18. CI is configured but has not run on
 GitHub because this changeset has not been pushed.
 

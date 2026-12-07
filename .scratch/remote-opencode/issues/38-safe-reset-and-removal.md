@@ -28,3 +28,7 @@ Explicit lifecycle operations preserve Git-backed work and Session history befor
 ## References and limits
 
 [Lifecycle decisions](11-sandbox-scope-and-lifecycle.md), [ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md). WIP is not backup of ignored files/databases, and re-adding the same repository does not promise automatic history reattachment.
+
+## Comments
+
+- 2026-12-07: Under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md) there is no product UI: User-facing Reset/removal controls become agent tools with the authority rules preserved ([57](57-brain-operations-as-agent-tools.md)).

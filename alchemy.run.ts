@@ -2,6 +2,7 @@ import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { Stage } from "alchemy/Stage";
 import { githubAccessConfig, infrastructure } from "./infra/stack.ts";
 
@@ -25,6 +26,11 @@ export default Alchemy.Stack(
     const ownerEmail = yield* Config.String("ACCESS_OWNER_EMAIL");
     const github = yield* githubAccessConfig;
 
+    const gatewayPostureRuleId = yield* Config.schema(
+      Schema.String.check(Schema.isUUID()),
+      "ACCESS_GATEWAY_POSTURE_ID",
+    );
+
     const zoneId = yield* Config.String("CLOUDFLARE_ZONE_ID");
     const brainOrigin = yield* Config.String("BRAIN_ORIGIN");
     const brainSpriteName = yield* Config.String("BRAIN_SPRITE_NAME").pipe(Config.withDefault(""));
@@ -36,6 +42,7 @@ export default Alchemy.Stack(
       accessOrganizationName,
       ownerEmail,
       github,
+      gatewayPostureRuleId,
       zoneId,
       brainOrigin,
       brainSpriteName,

@@ -47,7 +47,7 @@ export const runtimeDirectory = `${home}/remote-opencode-runtime`;
 /** Fixed install path of the Control plane's recovery command (`worker/src/config-recovery.ts`). */
 export const recoveryInstallDirectory = `${home}/remote-opencode`;
 export const projectDirectory = "/projects/remote-opencode";
-const workspaces = ["brain", "contracts", "sandbox", "sprites", "fs-agent", "pwa", "worker"];
+const workspaces = ["brain", "contracts", "sandbox", "sprites", "fs-agent", "worker"];
 
 /** The production-only install of a staged runtime (`pnpm <args>` in the release directory). */
 export const runtimeInstallArgs = [
@@ -419,7 +419,6 @@ function installProject(command: Command, selected: Settings, bundle: string, re
       "mise trust --yes mise.toml",
       "mise install",
       "mise exec -- pnpm install --frozen-lockfile",
-      "mise exec -- pnpm --filter @remote-opencode/pwa test:install --with-deps",
       `rm ${uploadDirectory}/source.bundle`,
     ].join("\n"),
   );
