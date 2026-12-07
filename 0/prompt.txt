@@ -1,0 +1,1 @@
+now would it just be better to investigate some virtualization technology so i can just keep usign this laptop with tailcale, but opencode is virtualized
