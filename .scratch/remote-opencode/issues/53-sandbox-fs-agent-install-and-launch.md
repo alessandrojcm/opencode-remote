@@ -1,7 +1,7 @@
 # Install and launch the pinned fs agent through `SandboxFsAgent`
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: 52
 Slice: A
 Spec: [§4](../spec.md#4-projects-and-sandbox-lifecycle)
@@ -46,11 +46,44 @@ class SandboxFsAgent extends Context.Service<SandboxFsAgent, {
 
 ## Acceptance
 
-- [ ] One contract test runs against the local and fake-ssh transports and covers: a first launch that installs; a second launch that doesn't reinstall; concurrent `install` and `launch`; a pin change that installs alongside the old version; install failure versus launch failure; reconnecting after startup.
-- [ ] `node src/index.ts` (source mode) starts the Brain without a prior `dist` lookup.
+- [x] One contract test runs against the local and fake-ssh transports and covers: a first launch that installs; a second launch that doesn't reinstall; concurrent `install` and `launch`; a pin change that installs alongside the old version; install failure versus launch failure; reconnecting after startup.
+- [x] `node src/index.ts` (source mode) starts the Brain without a prior `dist` lookup.
 - [ ] A real Sprite installs from the registry. Prove it in the opt-in live smoke, not in normal tests.
-- [ ] Verify that Sandboxes have `npm` on `SANDBOX_PATH` and can reach the registry, or record what base setup must add.
+- [x] Verify that Sandboxes have `npm` on `SANDBOX_PATH` and can reach the registry, or record what base setup must add.
 
 ## References
 
 [publish](52-publish-fs-agent-package.md), [Project creation](37-project-creation-and-blueprints.md), `brain/src/files/agent.ts`.
+
+## Comments
+
+### 2026-10-29 — Implemented; live smoke written, not run over ssh
+
+`SandboxFsAgent` (`brain/src/files/sandbox-fs-agent.ts`) has the agreed interface;
+`agentFileBackend` is now a Layer over it, and `findAgentBundle`, `agentBundle`, the
+upload and the `/tmp/oc-fs-agent-*` path are gone. The install identity is
+`pinnedFsAgent`, read from the Brain's exact `package.json` pin (as
+`OPENCODE_VERSION` is). `FsAgentPackage` has an optional `root` so tests sharing one
+disk use their own install roots. `BRAIN_FS_AGENT_PACKAGE` replaces only the
+`npm install` argument; the emitted-Brain harness sets it to an `npm pack` tarball,
+so normal tests stay offline and out of the developer's home.
+
+Install/launch errors reach the RPC client as a `SocketReadError` cause, which
+fails in-flight calls; the client still reconnects on its default schedule. Reserved
+install exit code: 97. No launch timeout was added: a hung `npm install` blocks the
+first file call on that Sandbox.
+
+Verification: `test/sandbox-fs-agent.test.ts` (8 cases × local and fake-ssh
+transports) covers all six listed cases, plus a protocol mismatch. Full
+`pnpm run verify` passes. `node src/index.ts` with isolated XDG/HOME reached
+`Brain listening` with no `dist` lookup.
+
+Real Sprite: no ssh alias for a Sandbox was set up on this machine, so
+`test/live/fs-agent.ts` (added to `test:live`) is typechecked but has not run. The
+production `SandboxFsAgent` code was instead run against `sbx-dogfood` through
+`SandboxTransports.layer` with an ssh-shaped `sprite exec` wrapper: a fresh `/tmp`
+root installed `@alessandrojcm/remote-opencode-fs-agent@0.1.2` from the registry in
+about 0.9 s and answered an `access` RPC. The probe directories were removed.
+`npm` is on `SANDBOX_PATH` there: dogfood's `~/.local/bin` (Node 26.12, npm 11.20),
+and the Sprite image's own `/.sprite/bin/node`/`npm` as fallback, so base setup does
+not need to add npm. The live-acceptance box stays open until the ssh-based smoke runs.

@@ -9,6 +9,7 @@ import { SandboxModuleLive } from "../../src/routing/sandbox-backend.ts";
 import { BrainSpawner, SandboxSpawners } from "../../src/routing/spawner.ts";
 import { SandboxTransports } from "../../src/routing/transport.ts";
 import { sandbox } from "../../src/sandbox-module.ts";
+import { pinnedFsAgent } from "../../src/files/sandbox-fs-agent.ts";
 import { agentBackend, TestBrainProcess } from "../files.ts";
 
 /**
@@ -44,8 +45,9 @@ describe(`live Sandbox ${name}`, () => {
     SandboxModuleLive.pipe(
       Layer.provideMerge(SandboxSpawners.layer),
       Layer.provideMerge(
+        // The registry package, as production installs it (the default root, shared by runs).
         agentBackend(
-          undefined,
+          pinnedFsAgent,
           SandboxTransports.layer().pipe(
             Layer.provideMerge(
               Layer.mergeAll(BrainSpawner.layer, TestBrainProcess, NodeFileSystem.layer),

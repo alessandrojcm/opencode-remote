@@ -264,10 +264,36 @@ forbids caching. A file backend is a `SandboxFileBackend` layer, `(sandbox) => S
 how it reaches the Sandbox is its own business. `Seams.layer({ files })` takes it, so swapping
 backends is a composition-root change; nothing else in the Brain knows which one runs.
 
-| Backend                                 | Module                                                               | Wiring                                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agentFileBackend(bundle)` (production) | `files/agent.ts`, `../fs-agent/src/rpc.ts`, `../fs-agent/src/cli.ts` | Uploads the pinned package's bundled agent (Effect included, so the Sandbox needs only `node`) content-addressed to `/tmp/oc-fs-agent-<hash>.mjs`, runs it over the Sandbox's transport, and speaks `SandboxFilesRpcs` (ndjson Effect RPC) on its stdio. The client reconnects, re-uploading if needed; watches resubscribe. Registry installation replaces uploading in ticket 53. |
-| `LocalFileBackend`                      | `../fs-agent/src/local.ts`                                           | This machine's disk. The agent serves exactly this, so a backend is tested by running the same contract against it.                                                                                                                                                                                                                                                                 |
+| Backend                         | Module                                                                                            | Wiring                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `agentFileBackend` (production) | `files/agent.ts`, `files/sandbox-fs-agent.ts`, `../fs-agent/src/rpc.ts`, `../fs-agent/src/cli.ts` | `SandboxFsAgent` launches the pinned agent on the Sandbox (see below) and the backend speaks `SandboxFilesRpcs` (ndjson Effect RPC) on its stdio. The Brain never uploads the agent. Install and launch failures fail the calls in flight (not a silent socket-open retry); the client reconnects on its schedule and watches resubscribe. |
+| `LocalFileBackend`              | `../fs-agent/src/local.ts`                                                                        | This machine's disk. The agent serves exactly this, so a backend is tested by running the same contract against it.                                                                                                                                                                                                                        |
+
+### Fs agent install and launch
+
+`SandboxFsAgent` (`files/sandbox-fs-agent.ts`) owns the agent on each Sandbox. The install
+identity is the exact npm version the Brain pins (`dependencies` in `package.json`, read as
+`pinnedFsAgent`): a fix ships as a new version even when the protocol is unchanged.
+
+- `launch(sandbox, { stdin })` is one shell line: unless
+  `~/.local/lib/remote-opencode/fs-agent/<version>/node_modules/.bin/remote-opencode-fs-agent`
+  exists, `npm install` the package into a temporary directory beside it and rename that into
+  place, then `exec node` the agent. Install failures exit 97 before `exec`
+  (`FsAgentInstallError`). `launch` returns only after the agent's stderr startup report; an exit
+  before it or another protocol version is `FsAgentLaunchError`.
+- `install(sandbox)` is the same install without the launch, for base setup and Reset (ticket 37).
+- Racing installers each finish with the complete install: a losing `mv` nests its copy inside
+  the winner's directory, which the line then removes. Old versions stay; cleanup is deferred.
+- Sandboxes need `npm` on `SANDBOX_PATH` and registry access. Sprites ship `/.sprite/bin/npm`;
+  the dogfood Sandbox also has its pinned Node in `~/.local/bin` (verified 2026-10-29: npm 11.20,
+  registry install about 1 s).
+- `BRAIN_FS_AGENT_PACKAGE` replaces the `npm install` argument (not the version) with, for
+  example, an `npm pack` tarball of the same version. Tests and the emitted-Brain harness use
+  `test/fs-agent-package.ts`'s tarball and their own install roots, so they never hit the registry
+  or the developer's home.
+
+`test/sandbox-fs-agent.test.ts` is the contract over the local transport and the fake ssh.
+`test/live/fs-agent.ts`, part of `test:live`, installs the registry package on a real Sandbox.
 
 `test/sandbox-files.test.ts` is the interface contract; it runs against the local adapter, the RPC
 adapter in process (`RpcTest`) and the agent over the local transport. A new backend joins that
@@ -300,7 +326,7 @@ reload failures, a mid-turn `brain.task` reload and a SIGKILL mid-command with t
 Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only.
 `test/fake-ssh.ts` is an `ssh` (passed as `SandboxTransports.layer(() => ({ command }))`, or on
 `PATH` for the emitted Brain) that records each host and remote line, then runs the line locally.
-Only the ssh transport's own tests and the emitted-Brain integration use it. `test/brain.test.ts` boots the emitted Brain with two git Projects routed to
+Only the ssh transport's own tests, the `SandboxFsAgent` contract and the emitted-Brain integration use it. `test/brain.test.ts` boots the emitted Brain with two git Projects routed to
 `sbx-a`/`sbx-b` and checks auth, Project identity, shell coherence (edit → `fs.read` and
 `vcs.diff` immediately), Project plugins with the routed Sandbox module and the guard warning,
 default-directory worktrees, persisted Project routes, and that no call for one Project reaches
@@ -309,7 +335,7 @@ canary need real Sprites.
 
 The live suite, `test/live/` (its own Vite config, never discovered by `pnpm test`), runs the
 shared `@remote-opencode/sandbox` contract through the routed module, agent backend and ssh
-transport against a real Sandbox. Run it on a host whose ssh config reaches the Sandbox by name:
+transport against a real Sandbox, and installs the pinned fs agent there from the npm registry. Run it on a host whose ssh config reaches the Sandbox by name:
 
 ```sh
 BRAIN_LIVE_SANDBOX=sbx-… mise exec -- pnpm --filter @remote-opencode/brain test:live

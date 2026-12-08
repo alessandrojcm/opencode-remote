@@ -1,14 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Context, Effect, Exit, Fiber, type Layer, ManagedRuntime, Option, Stream } from "effect";
@@ -19,9 +10,10 @@ import {
   type SandboxFiles,
   type WatchChange,
 } from "../src/files/sandbox-files.ts";
+import { freshInstallRoot } from "./fs-agent-package.ts";
 import {
   agentBackend,
-  bundle,
+  agentPackage,
   InMemoryRpcBackend,
   LocalBackend,
   recordingTransports,
@@ -193,35 +185,35 @@ sandboxFilesContract("local disk", LocalBackend);
 
 sandboxFilesContract("RPC adapter, in process", InMemoryRpcBackend);
 
-/** A fresh upload path, so killing one test's agent cannot touch another's. */
-function ownBundle() {
-  const own = { source: bundle.source, path: `/tmp/oc-fs-agent-test-${randomUUID()}.mjs` };
+/** A fresh install root, so killing one test's agent cannot touch another's. */
+function ownAgent() {
+  const own = { ...agentPackage, root: freshInstallRoot() };
 
-  afterAll(() => rmSync(own.path, { force: true }));
+  afterAll(() => rmSync(own.root, { recursive: true, force: true }));
 
   return own;
 }
 
-sandboxFilesContract("agent over the local transport", agentBackend(ownBundle()));
+sandboxFilesContract("agent over the local transport", agentBackend(ownAgent()));
 
 describe("agent file backend", () => {
-  const own = ownBundle();
+  const own = ownAgent();
   const calls: string[] = [];
   const files = useSandboxFiles(agentBackend(own, recordingTransports(calls)), "sbx-files");
 
-  test("uploads the content-addressed bundle once and keeps one connection", async () => {
+  test("launches the agent once and keeps one connection", async () => {
     await run(files().exists("/"));
 
-    // One process uploads the bundle, one runs the agent.
-    expect(calls).toEqual(["sbx-files", "sbx-files"]);
-    expect(readFileSync(own.path)).toEqual(Buffer.from(own.source));
+    // One process installs and runs the agent.
+    expect(calls).toEqual(["sbx-files"]);
+    expect(existsSync(path.join(own.root, own.version))).toBe(true);
 
     await run(files().exists("/tmp"));
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
   });
 
   test("reconnects after the agent dies", async () => {
-    execFileSync("pkill", ["-f", own.path]);
+    execFileSync("pkill", ["-f", own.root]);
 
     // In-flight calls during the restart may fail; a later call reaches the new agent.
     let ok = false;
@@ -233,6 +225,6 @@ describe("agent file backend", () => {
     }
 
     expect(ok).toBe(true);
-    expect(calls.length).toBeGreaterThan(2);
+    expect(calls.length).toBeGreaterThan(1);
   });
 });

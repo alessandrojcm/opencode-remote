@@ -14,6 +14,10 @@ import path from "node:path";
 import { Schema } from "effect";
 import { createFakeSsh, type FakeSsh } from "./fake-ssh.ts";
 import { fakeTasksApi } from "./fake-tasks-api.ts";
+import { packFsAgent } from "./fs-agent-package.ts";
+
+/** Sandboxes install the workspace agent's tarball, not the registry package (tests run offline). */
+let fsAgentTarball: string | undefined;
 
 export interface Harness {
   readonly root: string;
@@ -82,6 +86,8 @@ export async function startHarness(
   const pidDirectory = path.join(root, "pids");
   const tasks = fakeTasksApi(path.join(root, "sprite-api.sock"));
 
+  fsAgentTarball ??= packFsAgent().spec;
+
   await tasks.listen();
   setup({ ...projects, root });
 
@@ -126,6 +132,7 @@ export async function startHarness(
           BRAIN_DIRECTORY: brainDirectory,
           BRAIN_PID_DIRECTORY: pidDirectory,
           BRAIN_SPRITE_API: path.join(root, "sprite-api.sock"),
+          BRAIN_FS_AGENT_PACKAGE: fsAgentTarball,
           PORT: "0",
           ...options.env,
         },

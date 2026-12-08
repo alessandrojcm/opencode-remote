@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * The fs agent: this machine's files served as `SandboxFilesRpcs` (newline-delimited JSON
- * RPC) on stdin/stdout. The Brain's agent file backend uploads the bundle to a Sandbox and
- * runs it over ssh; it exits when stdin closes. Bundled with its dependencies (Effect, and the
+ * RPC) on stdin/stdout. Each Sandbox installs this package from npm and the Brain runs it over
+ * ssh; it exits when stdin closes. Bundled with its dependencies (Effect, and the
  * `glob` release FSUtil uses), so the Sandbox needs only `node`.
  */
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";

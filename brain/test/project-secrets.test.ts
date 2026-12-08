@@ -21,7 +21,7 @@ import { ProjectSecrets } from "../src/config-repos/project-secrets.ts";
 import { ProjectRouteStore, SandboxRouter } from "../src/routing/router.ts";
 import { RoutedSpawner, SandboxSpawners } from "../src/routing/spawner.ts";
 import { SandboxFileBackend } from "../src/files/sandbox-files.ts";
-import { agentBackend, bundle, recordingTransports } from "./files.ts";
+import { agentBackend, agentPackage, recordingTransports } from "./files.ts";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -105,7 +105,7 @@ function contract(name: string, local: boolean) {
             };
           });
         }),
-      ).pipe(Layer.provideMerge(agentBackend(bundle, recordingTransports(transportCalls))));
+      ).pipe(Layer.provideMerge(agentBackend(agentPackage, recordingTransports(transportCalls))));
 
       const recordingSpawner = Layer.effect(
         RoutedSpawner,

@@ -35,7 +35,8 @@ import { SpriteTasks } from "./holds/sprite-tasks.ts";
 import { TaskHolds } from "./holds/task-holds.ts";
 import type { BrainConfig } from "./config.ts";
 import { ensureNodePluginRuntime } from "./plugins/runtime.ts";
-import { agentFileBackend, findAgentBundle } from "./files/agent.ts";
+import { agentFileBackend } from "./files/agent.ts";
+import { SandboxFsAgent } from "./files/sandbox-fs-agent.ts";
 import { authorizeProject } from "./gateway-authority.ts";
 import { Seams } from "./seams.ts";
 import { ConfigRepoLock, ConfigRepos, type ConfigRepoKind } from "./config-repos/config-repos.ts";
@@ -221,15 +222,13 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   const recovery = Context.get(recoveryContext, ConfigRecovery);
 
-  const bundle = yield* findAgentBundle().pipe(Effect.provide(NodeFileSystem.layer));
-
   // Built in the server's scope: file backends (fs agents) close only when the Brain stops.
   const built = yield* Layer.build(
     Seams.layer({
       routes: config.routes,
       dataDirectory: Global.Path.data,
       stateDirectory: Global.Path.state,
-      files: agentFileBackend(bundle),
+      files: agentFileBackend.pipe(Layer.provide(SandboxFsAgent.layer(config.fsAgent))),
       brainPluginGuard: config.pluginGuard,
     }),
   );

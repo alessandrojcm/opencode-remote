@@ -10,7 +10,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock } from "../../src/config-repos/config-repos.ts";
 import { FnoxAge } from "../../src/config-repos/fnox-age.ts";
 import { ProjectSecrets } from "../../src/config-repos/project-secrets.ts";
-import { agentFileBackend, findAgentBundle } from "../../src/files/agent.ts";
+import { agentFileBackend } from "../../src/files/agent.ts";
+import { pinnedFsAgent, SandboxFsAgent } from "../../src/files/sandbox-fs-agent.ts";
 import { ProjectRouteStore, SandboxRouter } from "../../src/routing/router.ts";
 import { BrainSpawner, RoutedSpawner, SandboxSpawners } from "../../src/routing/spawner.ts";
 import { BrainProcess, SandboxTransports, shq } from "../../src/routing/transport.ts";
@@ -106,10 +107,6 @@ describe("live Project Secrets across two independent Sandboxes", () => {
       await ssh(host, setup);
     }
 
-    const bundle = await Effect.runPromise(
-      findAgentBundle().pipe(Effect.provide(NodeFileSystem.layer)),
-    );
-
     const router = SandboxRouter.layer({
       routes: projects.map((prefix, index) => ({ prefix, sandbox: required(hosts, index) })),
       dataDirectory: path.join(local, "brain-data"),
@@ -128,7 +125,12 @@ describe("live Project Secrets across two independent Sandboxes", () => {
     const services = ProjectSecrets.layer.pipe(
       Layer.provideMerge(RoutedSpawner.layer),
       Layer.provideMerge(SandboxSpawners.layer),
-      Layer.provideMerge(agentFileBackend(bundle).pipe(Layer.provideMerge(transports))),
+      Layer.provideMerge(
+        agentFileBackend.pipe(
+          Layer.provide(SandboxFsAgent.layer(pinnedFsAgent)),
+          Layer.provideMerge(transports),
+        ),
+      ),
       Layer.provideMerge(router),
       Layer.provideMerge(ConfigRepoLock.layer),
       Layer.provideMerge(FnoxAge.layer("fnox").pipe(Layer.provide(NodeServices.layer))),

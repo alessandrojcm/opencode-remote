@@ -1,5 +1,6 @@
 import { brainDirectory } from "@remote-opencode/contracts";
 import { Config, Effect, FileSystem, Option, Redacted, Schema } from "effect";
+import { pinnedFsAgent, type FsAgentPackage } from "./files/sandbox-fs-agent.ts";
 import { SPRITE_API_SOCKET } from "./holds/sprite-tasks.ts";
 
 const AbsolutePath = Schema.String.check(Schema.isPattern(/^\//));
@@ -65,6 +66,12 @@ export interface BrainConfig {
   readonly spriteApi: Option.Option<string>;
   /** Existing private file read by the configured Sandbox SSH ProxyCommand. */
   readonly sandboxTokenFile: Option.Option<string>;
+  /**
+   * What Sandboxes install as the fs agent: the pinned registry package, unless
+   * `BRAIN_FS_AGENT_PACKAGE` names another `npm install` argument (an `npm pack` tarball of the
+   * same version, for tests and development).
+   */
+  readonly fsAgent: FsAgentPackage;
 }
 
 /** Reads and validates the routes file; no file means no routes. */
@@ -168,5 +175,11 @@ export const brainConfig: Effect.Effect<
     pluginGuard,
     spriteApi: yield* spriteApi,
     sandboxTokenFile: yield* Config.option(Config.schema(AbsolutePath, "BRAIN_SANDBOX_TOKEN_FILE")),
+    fsAgent: {
+      ...pinnedFsAgent,
+      spec: yield* Config.String("BRAIN_FS_AGENT_PACKAGE").pipe(
+        Config.withDefault(pinnedFsAgent.spec),
+      ),
+    },
   };
 });
