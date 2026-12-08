@@ -1,7 +1,8 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Schema } from "effect";
@@ -155,27 +156,107 @@ export async function waitForPublication(
 }
 
 /** Retry-safe across lost Alchemy state: an identical published version is already complete. */
+/** Where the latest npm web-approval link is written (gitignored Alchemy state). */
+export const APPROVAL_LINK_FILE = ".alchemy/npm-approval-link";
+
+/** How long npm may wait for the owner's web approval (possibly more than one prompt). */
+const PUBLISH_TIMEOUT_MS = 10 * 60_000;
+
+export interface PublishOptions {
+  /** File that receives each npm web-approval link, unwrapped. */
+  readonly approvalLinkFile?: string;
+  /** Opens an approval link for the owner; defaults to the browser on a local macOS session. */
+  readonly openApprovalLink?: ((link: string) => void) | undefined;
+}
+
+/**
+ * The local browser, when there is one: macOS outside SSH. Over SSH the owner opens the link
+ * from the link file on their own device instead.
+ */
+function browserOpener(): ((link: string) => void) | undefined {
+  if (process.platform !== "darwin" || process.env.SSH_CONNECTION || process.env.SSH_TTY)
+    return undefined;
+
+  return (link) => {
+    const opener = spawn("open", [link], { stdio: "ignore", detached: true });
+
+    opener.once("error", () => {});
+    opener.unref();
+  };
+}
+
 export async function publishFsAgent(
   artifact: FsAgentArtifact,
   registry = NPM_REGISTRY,
+  options: PublishOptions = {},
 ): Promise<string> {
   if (integrity(await readFile(artifact.tarball)) !== artifact.integrity)
     throw new Error("The fs agent tarball changed after planning; plan again");
 
-  if (!(await checkPublished(artifact, registry))) await publishTarball(artifact.tarball, registry);
+  if (!(await checkPublished(artifact, registry))) {
+    const linkFile = resolve(options.approvalLinkFile ?? APPROVAL_LINK_FILE);
+    const open = "openApprovalLink" in options ? options.openApprovalLink : browserOpener();
+
+    // A link left from an earlier run has expired; never let `cat` show it.
+    rmSync(linkFile, { force: true });
+
+    await publishTarball(artifact.tarball, registry, (link) => {
+      mkdirSync(dirname(linkFile), { recursive: true, mode: 0o700 });
+      writeFileSync(linkFile, `${link}\n`, { mode: 0o600 });
+      open?.(link);
+
+      return `\nnpm approval ${open ? "opened in your browser; link also" : "link"} in: cat ${relative(process.cwd(), linkFile)}\n`;
+    });
+  }
 
   await waitForPublication(artifact, registry);
 
   return `${artifact.name}@${artifact.version}`;
 }
 
+// oxlint-disable-next-line no-control-regex -- terminal escape sequences are the point
+const TERMINAL_ESCAPES = /\u001B(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001B]*(?:\u0007|\u001B\\))/g;
+
+/** A complete link: one already followed by whitespace, so a chunk boundary cannot cut it. */
+const APPROVAL_LINK = /https?:\/\/\S+?\/auth\/cli\/[\w.~-]+(?=\s)/g;
+
+/**
+ * Finds npm's web-approval links in its raw output. Alchemy's renderer wraps long lines inside
+ * its box, which splits the link; the raw stream never does. Returns each new link once.
+ */
+export function approvalLinkScanner(): (chunk: string) => string[] {
+  const seen = new Set<string>();
+  let tail = "";
+
+  return (chunk) => {
+    tail = (tail + chunk).replaceAll(TERMINAL_ESCAPES, "").slice(-4096);
+
+    const found: string[] = [];
+
+    for (const [link] of tail.matchAll(APPROVAL_LINK)) {
+      if (seen.has(link)) continue;
+
+      seen.add(link);
+      found.push(link);
+    }
+
+    return found;
+  };
+}
+
 /**
  * npm's web 2FA flow requires terminal stdin and stdout. Give npm its own PTY,
  * then relay that PTY's output through this process: Alchemy's interactive
  * renderer captures parent stream writes, whereas inherited file descriptors
- * write behind the renderer and hide the approval link.
+ * write behind the renderer and hide the approval link. The renderer still wraps
+ * and redraws over that output, so each link also goes to `onLink`, whose returned
+ * notice is relayed after it.
  */
-function publishTarball(tarball: string, registry: string): Promise<void> {
+function publishTarball(
+  tarball: string,
+  registry: string,
+  onLink: (link: string) => string,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const npmArgs = [
       "publish",
@@ -203,10 +284,21 @@ function publishTarball(tarball: string, registry: string): Promise<void> {
             ],
           ] as const);
 
-    const child = spawn(command, args, { stdio: ["inherit", "pipe", "pipe"], timeout: 120_000 });
+    const child = spawn(command, args, {
+      stdio: ["inherit", "pipe", "pipe"],
+      timeout: PUBLISH_TIMEOUT_MS,
+    });
 
-    child.stdout.pipe(process.stdout);
-    child.stderr.pipe(process.stderr);
+    const scan = approvalLinkScanner();
+
+    const relay = (target: NodeJS.WriteStream) => (chunk: Buffer) => {
+      target.write(chunk);
+
+      for (const link of scan(chunk.toString("utf8"))) target.write(onLink(link));
+    };
+
+    child.stdout.on("data", relay(process.stdout));
+    child.stderr.on("data", relay(process.stderr));
 
     child.once("error", (error) =>
       reject(new Error(`Could not start npm publish: ${error.message}`)),

@@ -66,6 +66,14 @@ Run the interactive publish from a real terminal. npm's web 2FA approval opens a
 `npmjs.com/auth/cli/...` link and needs that terminal's standard input, output and
 error streams. CI uses OIDC and remains non-interactive.
 
+Alchemy's renderer wraps and redraws over npm's output, so the printed link is
+usually unreadable. On a local macOS session the publish step opens each approval
+link in the browser; everywhere it writes the link whole to
+`.alchemy/npm-approval-link` (mode 0600, cleared at the start of each publish) for
+`cat` from another pane. Approve within about five minutes: npm's approval session
+then expires and polling ends in `E404` at `/-/v1/done`. npm may ask more than once;
+the publish step waits up to ten minutes in total.
+
 Over SSH, copy the freshly printed approval link into a browser on your own device;
 opening it on the remote host is not sufficient. npm trust configuration requires
 a separate approval after publication. Links expire, so generate them only when
