@@ -16,7 +16,7 @@
     "typecheck:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch --fail-on-warnings"
   },
   "dependencies": {
-    "@opencode/client": "2.1.2",
+    "@opencode/client": "2.4.3",
     "@pierre/diffs": "1.6.2",
     "@remote-opencode/contracts": "workspace:*",
     "@shadcn-svelte/primitives": "0.0.1",
@@ -24,7 +24,7 @@
     "@wterm/ghostty": "0.5.8",
     "bits-ui": "2.20.3",
     "dompurify": "3.4.17",
-    "effect": "4.0.1",
+    "effect": "4.1.0",
     "marked": "18.1.2",
     "shiki": "4.5.0",
     "svelte": "5.57.2"
@@ -38,7 +38,7 @@
     "@sveltejs/kit": "3.1.0",
     "@sveltejs/vite-plugin-svelte": "7.3.1",
     "@tailwindcss/vite": "4.3.3",
-    "@vitest/browser-playwright": "5.0.5",
+    "@vitest/browser-playwright": "5.1.0",
     "cn": "0.5.0",
     "playwright": "1.64.1",
     "shadcn-svelte": "1.7.0",

@@ -1,4 +1,4 @@
-// effect-boundary: Effect's FileSystem has no lstat and no typed directory entries (readdir withFileTypes)
+// effect-boundary: Effect's FileSystem has no lstat
 import fs from "node:fs";
 import path from "node:path";
 import { ByteSize, Context, Effect, FileSystem, Layer, Option, Stream } from "effect";
@@ -6,7 +6,6 @@ import * as PlatformError from "effect/PlatformError";
 import { glob } from "glob";
 import {
   SandboxFileBackend,
-  type DirectoryEntry,
   type SandboxFiles,
   type WatchChange,
   type WatchTarget,
@@ -53,7 +52,7 @@ function attempt<A>(method: string, file: string | undefined, run: () => Promise
   });
 }
 
-function fileType(stats: fs.Stats): FileSystem.File.Type {
+function fileType(stats: fs.Stats | fs.BigIntStats): FileSystem.File.Type {
   if (stats.isFile()) return "File";
 
   if (stats.isDirectory()) return "Directory";
@@ -70,7 +69,7 @@ function fileType(stats: fs.Stats): FileSystem.File.Type {
 }
 
 /** node's Stats as FileSystem's Info, field for field as NodeFileSystem.stat builds it. */
-function fileInfo(stats: fs.Stats): FileSystem.File.Info {
+function fileInfo(stats: fs.BigIntStats): FileSystem.File.Info {
   return {
     type: fileType(stats),
     mtime: Option.some(stats.mtime),
@@ -79,22 +78,16 @@ function fileInfo(stats: fs.Stats): FileSystem.File.Info {
     dev: stats.dev,
     rdev: Option.some(stats.rdev),
     ino: Option.some(stats.ino),
-    mode: stats.mode,
+    mode: Number(stats.mode),
     nlink: Option.some(stats.nlink),
-    uid: Option.some(stats.uid),
-    gid: Option.some(stats.gid),
-    size: ByteSize.bytes(BigInt(stats.size)),
-    blksize: Option.some(ByteSize.bytes(BigInt(stats.blksize))),
+    // Effect models these as numbers; Node returns bigints because the stat call requests exact
+    // filesystem identifiers. POSIX uid/gid values are conventionally within Number's safe range.
+    uid: Option.some(Number(stats.uid)),
+    gid: Option.some(Number(stats.gid)),
+    size: ByteSize.bytes(stats.size),
+    blksize: Option.some(ByteSize.bytes(stats.blksize)),
     blocks: Option.some(stats.blocks),
   };
-}
-
-function entryType(entry: fs.Dirent): DirectoryEntry["type"] {
-  if (entry.isDirectory()) return "directory";
-
-  if (entry.isSymbolicLink()) return "symlink";
-
-  return entry.isFile() ? "file" : "other";
 }
 
 const changeTypes: Record<FileSystem.WatchEvent["_tag"], WatchChange["type"]> = {
@@ -145,16 +138,13 @@ export class LocalFiles extends Context.Service<LocalFiles, SandboxFiles>()(
       return LocalFiles.of({
         ...fileSystem,
         lstat: (file) =>
-          attempt("lstat", file, () => fs.promises.lstat(file)).pipe(Effect.map(fileInfo)),
-        readDirectoryEntries: (directory) =>
-          attempt("readDirectoryEntries", directory, () =>
-            fs.promises.readdir(directory, { withFileTypes: true }),
-          ).pipe(
-            Effect.map((entries) =>
-              entries.map((entry) => ({ name: entry.name, type: entryType(entry) })),
-            ),
+          attempt("lstat", file, () => fs.promises.lstat(file, { bigint: true })).pipe(
+            Effect.map(fileInfo),
           ),
-        scan: (pattern, options) => attempt("scan", options.cwd, () => glob(pattern, options)),
+        scan: (pattern, { ignore, ...options }) =>
+          attempt("scan", options.cwd, () =>
+            glob(pattern, { ...options, ignore: ignore ? [...ignore] : undefined }),
+          ),
         watchTarget,
       });
     }),

@@ -1,67 +1,67 @@
-import { Effect, Fiber, FiberSet, Layer, Stream } from "effect";
+import path from "node:path";
+import { Effect, Layer, Stream } from "effect";
 import { Watcher } from "@opencode/core/filesystem/watcher";
 import { SandboxFileBackend } from "../files/sandbox-files.ts";
 import { SandboxRouter } from "./router.ts";
 
 /**
- * `Watcher.nativeLayer` with routed watches: a watch on a routed path runs on the Sandbox
- * through its file backend's `watchTarget`, so config, `AGENTS.md`, skills, git HEAD and
- * Project plugins reload from the Sandbox. Other watches keep the stock backend. Sandbox
- * watches run in the layer's scope and stop with it.
+ * Decorates `Watcher.Service` with routed watches. A watch on a routed path runs on the Sandbox
+ * through its file backend's `watchTarget`, so config, `AGENTS.md`, skills, git HEAD and Project
+ * plugins reload from the Sandbox. The original `Watcher.node` layer remains underneath as the
+ * native fallback for paths owned by the Brain.
  */
 export const routedWatcherLayer: Layer.Layer<
-  Watcher.Native,
+  Watcher.Service,
   never,
-  SandboxRouter | SandboxFileBackend
+  Watcher.Service | SandboxRouter | SandboxFileBackend
 > = Layer.effect(
-  Watcher.Native,
+  Watcher.Service,
   Effect.gen(function* () {
-    const stock = yield* Watcher.Native;
+    const watcher = yield* Watcher.Service;
     const router = yield* SandboxRouter;
     const backend = yield* SandboxFileBackend;
-    const watches = yield* FiberSet.make();
-    const runPromise = yield* FiberSet.runtimePromise(watches)();
 
-    // effect-boundary: OpenCode's Watcher.NativeInterface takes `unsubscribe: () => Promise<void>`
-    const subscription = (fiber: Fiber.Fiber<void>, sandbox: string): Watcher.Subscription => ({
-      unsubscribe: () => runPromise(Fiber.interrupt(fiber)),
-      backend: `sandbox:${sandbox}`,
-    });
-
-    return Watcher.Native.of({
-      subscribe: (input) =>
+    return Watcher.Service.of({
+      subscribe: (input, onReady = Effect.void) =>
         Effect.gen(function* () {
-          const sandbox = yield* router.sandboxFor(input.target);
+          // Match Watcher's own normalization before selecting a Sandbox or building its target.
+          const target = path.resolve(input.path);
+          const sandbox = yield* router.sandboxFor(target);
 
-          if (!sandbox) return yield* stock.subscribe(input);
+          if (!sandbox) return yield* watcher.subscribe(input, onReady);
+
+          const names = input.type === "entries" ? [...new Set(input.names)].toSorted() : undefined;
+
+          const ignore =
+            input.type === "directory" ? [...new Set(input.ignore ?? [])].toSorted() : undefined;
 
           const changes = backend(sandbox).watchTarget({
-            target: input.target,
+            target,
             type: input.type,
-            names: input.names,
-            ignore: input.ignore,
+            names,
+            ignore,
           });
 
-          const fiber = yield* Stream.runForEach(changes, (change) =>
-            Effect.sync(() => input.publish(change)),
-          ).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning(`Sandbox watch of ${input.target} on ${sandbox} failed`, error),
+          return changes.pipe(
+            Stream.onStart(onReady),
+            Stream.catchCause((cause) =>
+              Stream.fromEffect(
+                Effect.logWarning(`Sandbox watch of ${target} on ${sandbox} failed`, { cause }),
+              ).pipe(Stream.drain),
             ),
-            FiberSet.run(watches),
           );
-
-          return subscription(fiber, sandbox);
         }),
     });
   }),
-).pipe(Layer.provide(Watcher.nativeLayer));
+);
 
-/** Replaces `Watcher.nativeNode`, the backend under OpenCode's Watcher. */
+/** Decorates `Watcher.node`; `Watcher.Native` and its subscription type are private in OpenCode 2.2.5. */
 export const routedWatcherReplacement = Effect.gen(function* () {
   const context = yield* Effect.context<SandboxRouter | SandboxFileBackend>();
 
-  return Watcher.nativeNode.replace(
-    routedWatcherLayer.pipe(Layer.provide(Layer.succeedContext(context))),
+  return Watcher.node.replace(
+    Watcher.node.mapLayer((layer) =>
+      routedWatcherLayer.pipe(Layer.provide(layer), Layer.provide(Layer.succeedContext(context))),
+    ),
   );
 });

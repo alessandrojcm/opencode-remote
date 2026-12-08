@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  deployRuntime,
   loadState,
   prepareOperator,
   provision,
@@ -48,11 +49,19 @@ try {
       break;
     }
 
+    case "deploy": {
+      const state = loadState(path.join(root, ".dogfood", "state.json"), selected, false);
+      const digest = deployRuntime(run, selected, state, root);
+      console.log(`Deployed Brain runtime ${digest} to ${selected.brain}; Sandbox unchanged`);
+      console.log(verify(run, selected));
+      break;
+    }
+
     case "verify":
       console.log(verify(run, selected));
       break;
     default:
-      throw new Error("Usage: node tooling/dogfood.ts plan|apply|verify");
+      throw new Error("Usage: node tooling/dogfood.ts plan|apply|deploy|verify");
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Dogfood bootstrap failed");

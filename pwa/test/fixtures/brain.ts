@@ -10,6 +10,7 @@ import {
   Skill,
 } from "@opencode/client/effect";
 import type { Schema } from "effect";
+import { clientVersion } from "../../src/lib/session/version.js";
 
 export const directory = "/projects/one";
 export const sessionID = "ses_one";
@@ -112,7 +113,7 @@ export function fixtureBrain() {
     }
 
     if (path === "/api/info")
-      return Response.json({ version: "2.1.2", pid: 1, urls: [], paths: { tmp: "/tmp" } });
+      return Response.json({ version: clientVersion, pid: 1, urls: [], paths: { tmp: "/tmp" } });
 
     if (path === "/api/project")
       return Response.json([

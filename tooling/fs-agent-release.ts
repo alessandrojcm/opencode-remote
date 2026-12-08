@@ -169,14 +169,44 @@ export async function publishFsAgent(
   return `${artifact.name}@${artifact.version}`;
 }
 
-/** npm's web 2FA flow needs the caller's terminal, unlike `npm pack` above. */
+/**
+ * npm's web 2FA flow requires terminal stdin and stdout. Give npm its own PTY,
+ * then relay that PTY's output through this process: Alchemy's interactive
+ * renderer captures parent stream writes, whereas inherited file descriptors
+ * write behind the renderer and hide the approval link.
+ */
 function publishTarball(tarball: string, registry: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      "npm",
-      ["publish", tarball, "--ignore-scripts", "--access", "public", "--registry", registry],
-      { stdio: "inherit", timeout: 120_000 },
-    );
+    const npmArgs = [
+      "publish",
+      tarball,
+      "--ignore-scripts",
+      "--access",
+      "public",
+      "--registry",
+      registry,
+    ];
+
+    const [command, args] =
+      process.platform === "darwin"
+        ? (["script", ["-q", "/dev/null", "npm", ...npmArgs]] as const)
+        : ([
+            "script",
+            [
+              "-q",
+              "-e",
+              "-c",
+              ["npm", ...npmArgs]
+                .map((argument) => `'${argument.replaceAll("'", "'\"'\"'")}'`)
+                .join(" "),
+              "/dev/null",
+            ],
+          ] as const);
+
+    const child = spawn(command, args, { stdio: ["inherit", "pipe", "pipe"], timeout: 120_000 });
+
+    child.stdout.pipe(process.stdout);
+    child.stderr.pipe(process.stderr);
 
     child.once("error", (error) =>
       reject(new Error(`Could not start npm publish: ${error.message}`)),

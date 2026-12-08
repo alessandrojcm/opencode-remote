@@ -1,4 +1,4 @@
-import { scratchStack, toEffect, type MakeOptions } from "alchemy/Test/Core";
+import { scratchStack, toEffect, type MakeOptions } from "@alchemy.run/test/Core";
 import type * as Plan from "alchemy/Plan";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Provider from "alchemy/Provider";

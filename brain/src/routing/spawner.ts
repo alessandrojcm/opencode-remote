@@ -18,6 +18,7 @@ import { LayerNode } from "@opencode/util/effect/layer-node";
 import { SandboxFileBackend } from "../files/sandbox-files.ts";
 import * as PlatformError from "effect/PlatformError";
 import { SandboxRouter } from "./router.ts";
+import { plainEnv, plainWord } from "./words.ts";
 import {
   BrainProcess,
   DEFAULT_PID_DIRECTORY,
@@ -45,10 +46,11 @@ const RECORD_START = `s=; [ -r /proc/$$/stat ] && read -r _ _ _ _ _ _ _ _ _ _ _ 
 function shellLine(command: ChildProcess.StandardCommand) {
   const shell = command.options.shell;
   const program = shell === true ? "sh" : shell;
+  const words = [command.command, ...command.args.map((arg) => plainWord(arg))];
 
-  if (!program) return [command.command, ...command.args].map(shq).join(" ");
+  if (!program) return words.map(shq).join(" ");
 
-  return `${shq(program)} -c ${shq([command.command, ...command.args].join(" "))}`;
+  return `${shq(program)} -c ${shq(words.join(" "))}`;
 }
 
 /**
@@ -68,7 +70,7 @@ export function processLine(
     `mkdir -p ${directory} && ${RECORD_START}; echo "$$ $s" > ${directory}/${id}`,
     SANDBOX_PATH,
     cwd ? `cd -- ${shq(cwd)} || exit 127` : undefined,
-    `exec ${envPrefix(command.options.env, brainEnv)}${shellLine(command)}`,
+    `exec ${envPrefix(plainEnv(command.options.env), brainEnv)}${shellLine(command)}`,
   ]
     .filter((part) => part !== undefined)
     .join("; ");
@@ -221,7 +223,8 @@ function killedBySignal(command: ChildProcess.StandardCommand, signal: ChildProc
     _tag: killedReason,
     module: "ChildProcess",
     method: "exitCode",
-    pathOrDescriptor: [command.command, ...command.args].join(" "),
+    // As CrossSpawnSpawner formats it; `String` keeps a Redacted argument hidden.
+    pathOrDescriptor: [command.command, ...command.args].map(String).join(" "),
     cause: new KilledBySignal(signal),
   });
 }

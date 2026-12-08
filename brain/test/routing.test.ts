@@ -2,9 +2,10 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeFileSystem } from "@effect/platform-node";
-import { Context, Effect, Layer, ManagedRuntime } from "effect";
+import { Context, Effect, Layer, ManagedRuntime, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import { Environment } from "@opencode/core/environment/index";
+import { Watcher } from "@opencode/core/filesystem/watcher";
 import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner";
 import { LayerNode } from "@opencode/util/effect/layer-node";
 import { FSUtil } from "@opencode/util/fs-util";
@@ -14,6 +15,7 @@ import { SandboxFileBackend } from "../src/files/sandbox-files.ts";
 import { sandbox } from "../src/sandbox-module.ts";
 import { routedEnvironmentLayer, sandboxDriverFiles } from "../src/routing/environment.ts";
 import { routedFSUtilLayer } from "../src/routing/routed-fs.ts";
+import { routedWatcherLayer } from "../src/routing/watcher.ts";
 import {
   ProjectRouteStore,
   ProjectRouteStoreError,
@@ -340,7 +342,7 @@ describe("routed file seams", () => {
     ]);
 
     expect(await run((util) => util.readDirectoryEntries(path.join(root, "a", "src")))).toEqual([
-      { name: "one.ts", type: "file" },
+      { name: "one.ts", type: "File" },
     ]);
 
     expect(
@@ -428,6 +430,129 @@ describe("routed file seams", () => {
     expect(result).toEqual({ routed: "file", brain: "directory", crossed: "Environment.Failed" });
     // Only the routed stat reached the Sandbox (the driver's `stat` is an lstat).
     expect(calls).toEqual(["lstat"]);
+  });
+});
+
+describe("routed watcher", () => {
+  test("watches a routed target through its Sandbox and preserves Watcher normalization", async () => {
+    const targets: Array<{
+      readonly target: string;
+      readonly type: string;
+      readonly names?: readonly string[];
+      readonly ignore?: readonly string[];
+    }> = [];
+
+    let ready = 0;
+    const target = path.join(root, "a", "AGENTS.md");
+
+    const backend = Layer.succeed(
+      SandboxFileBackend,
+      SandboxFileBackend.of(() => ({
+        ...localFiles,
+        watchTarget: (input) =>
+          Stream.fromEffect(
+            Effect.sync(() => {
+              targets.push(input);
+
+              return { path: input.target, type: "update" as const };
+            }),
+          ),
+      })),
+    );
+
+    const fallback = Layer.succeed(
+      Watcher.Service,
+      Watcher.Service.of({ subscribe: () => Effect.succeed(Stream.empty) }),
+    );
+
+    const layer = routedWatcherLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          fallback,
+          backend,
+          routerLayer(
+            [{ prefix: path.join(root, "a"), sandbox: "sbx-a" }],
+            undefined,
+            "/brain-data",
+          ),
+        ),
+      ),
+    );
+
+    const changes = await Effect.runPromise(
+      Effect.gen(function* () {
+        const watcher = yield* Watcher.Service;
+
+        const stream = yield* watcher.subscribe(
+          { path: target, type: "entries", names: ["z", "AGENTS.md", "z"] },
+          Effect.sync(() => {
+            ready += 1;
+          }),
+        );
+
+        return yield* Stream.runCollect(stream);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect([...changes]).toEqual([{ path: target, type: "update" }]);
+    expect(ready).toBe(1);
+    expect(targets).toEqual([
+      { target, type: "entries", names: ["AGENTS.md", "z"], ignore: undefined },
+    ]);
+  });
+
+  test("keeps the supplied Watcher service as the fallback for Brain paths", async () => {
+    const fallbackInputs: Watcher.WatchInput[] = [];
+    let ready = 0;
+    const target = path.join(root, "b", "brain-only.txt");
+
+    const fallback = Layer.succeed(
+      Watcher.Service,
+      Watcher.Service.of({
+        subscribe: (input, onReady = Effect.void) => {
+          fallbackInputs.push(input);
+
+          return Effect.succeed(
+            Stream.fromEffect(onReady).pipe(
+              Stream.map(() => ({ path: input.path, type: "update" as const })),
+            ),
+          );
+        },
+      }),
+    );
+
+    const layer = routedWatcherLayer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          fallback,
+          LocalBackend,
+          routerLayer(
+            [{ prefix: path.join(root, "a"), sandbox: "sbx-a" }],
+            undefined,
+            "/brain-data",
+          ),
+        ),
+      ),
+    );
+
+    const changes = await Effect.runPromise(
+      Effect.gen(function* () {
+        const watcher = yield* Watcher.Service;
+
+        const stream = yield* watcher.subscribe(
+          { path: target, type: "file" },
+          Effect.sync(() => {
+            ready += 1;
+          }),
+        );
+
+        return yield* Stream.runCollect(stream);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect([...changes]).toEqual([{ path: target, type: "update" }]);
+    expect(fallbackInputs).toEqual([{ path: target, type: "file" }]);
+    expect(ready).toBe(1);
   });
 });
 

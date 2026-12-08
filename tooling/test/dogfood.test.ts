@@ -6,6 +6,8 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  readlinkSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -13,15 +15,18 @@ import path from "node:path";
 import { afterEach, expect, test } from "vite-plus/test";
 import {
   configDirectory,
+  activateRuntime,
+  deployRuntime,
   ensureSprite,
   loadState,
+  home,
   provision,
   prepareOperator,
   quote,
   recoveryInstallDirectory,
   remote,
-  run,
   runtimeDirectory,
+  run,
   settings,
   stageRuntime,
   verify,
@@ -66,6 +71,12 @@ test("private local ownership state survives reruns and rejects changed targets"
   expect(() => loadState(file, { ...selected, brain: "brain-other" })).toThrow("disagrees");
   writeFileSync(file, JSON.stringify({ ...original, owner: "malformed" }));
   expect(() => loadState(file, selected)).toThrow("ownership");
+});
+
+test("runtime-only deploy requires existing local ownership state", () => {
+  const file = path.join(fixture(), "state.json");
+  expect(() => loadState(file, selected, false)).toThrow("Existing dogfood ownership state");
+  expect(existsSync(file)).toBe(false);
 });
 
 test("existing unowned Sprites are not adopted and failed inventory never creates", () => {
@@ -241,6 +252,85 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
   expect(lines).toContain(`mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`);
   expect(recoveryInstallDirectory).toBe("/home/sprite/remote-opencode");
 });
+
+test("runtime-only deploy targets the owned Brain without touching Sandbox setup or credentials", () => {
+  const calls: Array<{ program: string; args: readonly string[]; input?: string }> = [];
+
+  const command: Command = (program, args, input) => {
+    calls.push({ program, args, input });
+
+    if (program === "tar") execFileSync(program, args);
+
+    if (args.at(-1) === `cat ${quote(`${configDirectory}/owner`)}`) return owner;
+
+    return "";
+  };
+
+  expect(deployRuntime(command, selected, state, runtimeFixture())).toMatch(/^[a-f0-9]{64}$/);
+  expect(
+    calls
+      .filter((call) => call.program === "sprite")
+      .every((call) => call.args.includes(selected.brain)),
+  ).toBe(true);
+  expect(calls.every((call) => call.input === undefined)).toBe(true);
+  const lines = calls.map((call) => call.args.join(" ")).join("\n");
+  expect(lines).not.toMatch(
+    /sandbox-token|brain-password|setup-host|setup-sshd|source\.bundle|routes\.json/,
+  );
+  expect(lines).toContain("--prod --frozen-lockfile");
+  expect(lines.indexOf("await import")).toBeLessThan(lines.indexOf("touch "));
+  expect(lines.indexOf("await import")).toBeLessThan(lines.indexOf("ln -sfn"));
+});
+
+test("runtime-only deploy rejects an unowned Brain before uploading anything", () => {
+  const calls: string[] = [];
+
+  const command: Command = (program) => {
+    calls.push(program);
+
+    return "another-owner";
+  };
+
+  expect(() => deployRuntime(command, selected, state, "/missing")).toThrow("unowned");
+  expect(calls).toEqual(["sprite"]);
+});
+
+test.each([false, true])(
+  "a missing runtime import cannot activate a release (cached: %s)",
+  (cached) => {
+    const root = fixture();
+    const release = path.join(root, "remote-opencode-releases", "candidate");
+    const bin = path.join(root, ".local", "bin");
+    const active = path.join(root, "remote-opencode-runtime");
+    const old = path.join(root, "old-release");
+    mkdirSync(path.join(release, "fs-agent", "dist"), { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(old);
+    symlinkSync(old, active);
+    symlinkSync(process.execPath, path.join(bin, "node"));
+    writeFileSync(path.join(release, "fs-agent/dist/index.mjs"), 'import "effect";');
+
+    if (cached) writeFileSync(path.join(release, ".ready"), "");
+
+    for (const program of ["tar", "pnpm", "sha256sum"])
+      writeFileSync(path.join(bin, program), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    let result: ReturnType<typeof spawnSync> | undefined;
+
+    const command: Command = (_program, args) => {
+      const line = args.at(-1)!.replaceAll(home, root);
+      result = spawnSync("bash", ["-c", line], { encoding: "utf8" });
+
+      return "";
+    };
+
+    activateRuntime(command, selected, release, "a".repeat(64));
+    expect(result?.status).not.toBe(0);
+    expect(String(result?.stderr)).toContain("Cannot find package 'effect'");
+    expect(readlinkSync(active)).toBe(old);
+    expect(existsSync(`${active}.next`)).toBe(false);
+    expect(existsSync(path.join(release, ".ready"))).toBe(cached);
+  },
+);
 
 test("missing token stops before running any command", () => {
   const command: Command = () => {

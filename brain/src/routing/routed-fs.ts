@@ -79,6 +79,7 @@ export const routedFileSystem = Effect.gen(function* () {
     makeTempFileScoped: (options) => on(options?.directory, (fs) => fs.makeTempFileScoped(options)),
     open: (file, options) => on(file, (fs) => fs.open(file, options)),
     readDirectory: (file, options) => on(file, (fs) => fs.readDirectory(file, options)),
+    readDirectoryEntries: (file) => on(file, (fs) => fs.readDirectoryEntries(file)),
     readFile: (file) => on(file, (fs) => fs.readFile(file)),
     readFileString: (file, encoding) => on(file, (fs) => fs.readFileString(file, encoding)),
     readLink: (file) => on(file, (fs) => fs.readLink(file)),
@@ -114,12 +115,13 @@ function globOptions(options: Glob.Options = {}) {
     dot: options.dot,
     follow: options.symlink ?? false,
     nodir: options.include !== "all",
+    ignore: options.ignore,
   };
 }
 
 /**
- * FSUtil on the routed FileSystem. `FSUtil.layer` is reused as is; only the three methods that
- * bypass its injected FileSystem (readDirectoryEntries, scan, globUp) are replaced.
+ * FSUtil on the routed FileSystem. `FSUtil.layer` is reused as is; only the two methods that
+ * bypass its injected FileSystem (scan, globUp) are replaced.
  */
 export const routedFSUtilLayer: Layer.Layer<
   FSUtil.Service,
@@ -136,18 +138,6 @@ export const routedFSUtilLayer: Layer.Layer<
       router
         .sandboxFor(file)
         .pipe(Effect.map((sandbox) => (sandbox ? backend(sandbox) : undefined)));
-
-    const readDirectoryEntries = (directory: string) =>
-      Effect.flatMap(remoteFor(directory), (remote) =>
-        remote
-          ? remote.readDirectoryEntries(directory).pipe(
-              Effect.map((entries) => [...entries]),
-              Effect.mapError(
-                (cause) => new FSUtil.FileSystemError({ method: "readDirectoryEntries", cause }),
-              ),
-            )
-          : base.readDirectoryEntries(directory),
-      );
 
     const scan = (pattern: string, options?: Glob.Options) =>
       Effect.flatMap(
@@ -192,7 +182,7 @@ export const routedFSUtilLayer: Layer.Layer<
       return result;
     });
 
-    return FSUtil.Service.of({ ...base, readDirectoryEntries, scan, globUp });
+    return FSUtil.Service.of({ ...base, scan, globUp });
   }),
 ).pipe(
   Layer.provide(FSUtil.layer),

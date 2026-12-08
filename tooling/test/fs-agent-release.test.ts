@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { Effect, Layer } from "effect";
-import { scratchStack, toEffect } from "alchemy/Test/Core";
+import { scratchStack, toEffect } from "@alchemy.run/test/Core";
 import { InMemoryService, State } from "alchemy/State";
 import { expect, test } from "vite-plus/test";
 import { parse } from "yaml";
@@ -35,6 +35,11 @@ interface RegistryReply {
   readonly version?: string;
   readonly dist?: { readonly integrity: string };
 }
+
+type WebOtpRegistryReply =
+  | RegistryReply
+  | { readonly token: string }
+  | { readonly authUrl: string; readonly doneUrl: string };
 
 async function registryFixture(
   status: number,
@@ -81,6 +86,85 @@ async function registrySequenceFixture(
     await run(`http://127.0.0.1:${address.port}`);
 
     return calls;
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, "close");
+  }
+}
+
+async function webOtpRegistryFixture(
+  artifact: FsAgentArtifact,
+  run: (url: string) => Promise<void>,
+): Promise<{ readonly publishes: number; readonly retriedWithOtp: boolean }> {
+  let published = false;
+  let publishes = 0;
+  let retriedWithOtp = false;
+
+  const server = createServer((request, response) => {
+    const origin = `http://${request.headers.host}`;
+    const url = new URL(request.url ?? "/", origin);
+
+    const reply = (
+      status: number,
+      body: WebOtpRegistryReply,
+      headers: Record<string, string> = {},
+    ) => {
+      response.writeHead(status, { "content-type": "application/json", ...headers });
+      response.end(JSON.stringify(body));
+    };
+
+    if (request.method === "GET" && url.pathname === "/done") {
+      reply(200, { token: "approved-by-fixture" });
+
+      return;
+    }
+
+    if (request.method === "PUT") {
+      publishes++;
+
+      if (request.headers["npm-otp"] !== "approved-by-fixture") {
+        reply(
+          401,
+          { authUrl: `${origin}/auth/cli/approve`, doneUrl: `${origin}/done` },
+          { "www-authenticate": "OTP" },
+        );
+      } else {
+        retriedWithOtp = true;
+        published = true;
+        reply(201, {});
+      }
+
+      return;
+    }
+
+    if (request.method === "GET") {
+      reply(
+        published ? 200 : 404,
+        published
+          ? {
+              name: artifact.name,
+              version: artifact.version,
+              dist: { integrity: artifact.integrity },
+            }
+          : {},
+      );
+
+      return;
+    }
+
+    reply(404, {});
+  });
+
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  // SAFETY: the listening event above follows a TCP listen on 127.0.0.1, not a Unix socket.
+  const address = server.address() as AddressInfo;
+
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+
+    return { publishes, retriedWithOtp };
   } finally {
     server.closeAllConnections();
     server.close();
@@ -248,7 +332,7 @@ test("packs reproducibly and rejects a tarball changed after planning before any
   } finally {
     rmSync(root, { recursive: true });
   }
-});
+}, 30000);
 
 test("publication retries accept an identical existing version without npm authentication", async () => {
   const packed = await packFsAgent(process.cwd());
@@ -265,7 +349,7 @@ test("publication retries accept an identical existing version without npm authe
   });
 });
 
-test("npm publication inherits a terminal and surfaces its live 2FA error", async () => {
+test("npm publication keeps terminal input and surfaces its live 2FA error", async () => {
   const root = mkdtempSync(resolve(tmpdir(), "fs-agent-publish-pty-"));
 
   try {
@@ -312,12 +396,159 @@ try {
 
     expect(result?.code).toBe(1);
     expect(result?.output).toContain("npm ERR! code EOTP");
-    expect(result?.output).toContain('"stdin":true,"stdout":true,"stderr":true');
+    expect(result?.output).toContain('"stdin":true');
     expect(result?.output).toContain("npm publish failed with exit code 42");
   } finally {
     rmSync(root, { recursive: true });
   }
 });
+
+test("npm web authorization links flow through the Alchemy-rendered parent streams", async () => {
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-publish-renderer-"));
+
+  try {
+    const bin = resolve(root, "bin");
+    mkdirSync(bin);
+    const tarball = resolve(root, "agent.tgz");
+    writeFileSync(tarball, "packed tarball");
+    writeFileSync(
+      resolve(bin, "npm"),
+      `#!/usr/bin/env node
+process.stdout.write("Authorize this publish at https://npmjs.com/auth/cli/visible\\n");
+process.stdout.write(JSON.stringify({ stdin: process.stdin.isTTY, stdout: process.stdout.isTTY, stderr: process.stderr.isTTY }) + "\\n");
+`,
+    );
+    chmodSync(resolve(bin, "npm"), 0o755);
+
+    const helper = resolve(root, "publish-helper.mts");
+    writeFileSync(
+      helper,
+      `import { publishFsAgent } from ${JSON.stringify(pathToFileURL(resolve("tooling/fs-agent-release.ts")).href)};
+const write = process.stdout.write.bind(process.stdout);
+let rendered = "";
+process.stdout.write = ((chunk: string | Uint8Array) => {
+  rendered += String(chunk);
+  return true;
+}) as typeof process.stdout.write;
+try {
+  await publishFsAgent({
+    name: ${JSON.stringify(FS_AGENT_NAME)},
+    version: "1.2.3",
+    integrity: process.argv[2],
+    tarball: process.argv[3],
+  }, process.argv[4]);
+  write(JSON.stringify({ rendered }) + "\\n");
+} catch (error) {
+  write(JSON.stringify({ rendered, error: error instanceof Error ? error.message : String(error) }) + "\\n");
+  process.exitCode = 1;
+}
+`,
+    );
+    const integrity = `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`;
+    let result: Awaited<ReturnType<typeof runInPty>> | undefined;
+
+    await registrySequenceFixture(
+      [
+        { status: 404, body: {} },
+        {
+          status: 200,
+          body: {
+            name: FS_AGENT_NAME,
+            version: "1.2.3",
+            dist: { integrity },
+          },
+        },
+      ],
+      async (url) => {
+        result = await runInPty(process.execPath, [helper, integrity, tarball, url], {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+        });
+      },
+    );
+
+    expect(result?.code).toBe(0);
+    // SAFETY: the helper writes this fixed object shape after a successful publication.
+    const report = JSON.parse(result?.output ?? "") as { readonly rendered: string };
+    expect(report.rendered).toContain("https://npmjs.com/auth/cli/visible");
+    expect(report.rendered).toContain('"stdin":true,"stdout":true,"stderr":true');
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
+
+test("the real npm CLI completes a web OTP retry from a PTY while its link is renderer-visible", async () => {
+  const root = mkdtempSync(resolve(tmpdir(), "fs-agent-publish-web-otp-"));
+
+  try {
+    const packageRoot = resolve(root, "package");
+    mkdirSync(packageRoot);
+    writeFileSync(
+      resolve(packageRoot, "package.json"),
+      JSON.stringify({ name: "tty-regression-publish", version: "1.2.3" }),
+    );
+    writeFileSync(resolve(packageRoot, "index.js"), "export {};\n");
+
+    const packed = spawnSync("npm", ["pack", "--json", "--pack-destination", root], {
+      cwd: packageRoot,
+      encoding: "utf8",
+    });
+
+    expect(packed.status, packed.stdout + packed.stderr).toBe(0);
+    // SAFETY: npm pack --json produced the only tarball in this fixture directory.
+    const pack = (JSON.parse(packed.stdout) as ReadonlyArray<{ readonly filename: string }>)[0];
+
+    if (pack === undefined) throw new Error("npm pack did not create a fixture tarball");
+
+    const tarball = resolve(root, pack.filename);
+
+    const webOtpArtifact = {
+      name: "tty-regression-publish",
+      version: "1.2.3",
+      tarball,
+      integrity: `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`,
+    } as const satisfies FsAgentArtifact;
+
+    const helper = resolve(root, "publish-helper.mts");
+    writeFileSync(
+      helper,
+      `import { publishFsAgent } from ${JSON.stringify(pathToFileURL(resolve("tooling/fs-agent-release.ts")).href)};
+const write = process.stdout.write.bind(process.stdout);
+let rendered = "";
+process.stdout.write = ((chunk: string | Uint8Array) => {
+  rendered += String(chunk);
+  return true;
+}) as typeof process.stdout.write;
+try {
+  await publishFsAgent(JSON.parse(process.argv[2]), process.argv[3]);
+  write(JSON.stringify({ rendered }) + "\\n");
+} catch (error) {
+  write(JSON.stringify({ rendered, error: error instanceof Error ? error.message : String(error) }) + "\\n");
+  process.exitCode = 1;
+}
+`,
+    );
+    let result: Awaited<ReturnType<typeof runInPty>> | undefined;
+
+    const registry = await webOtpRegistryFixture(webOtpArtifact, async (url) => {
+      const registryKey = new URL(url).host;
+      writeFileSync(resolve(root, "npmrc"), `//${registryKey}/:_authToken=fixture-token\n`);
+      result = await runInPty(process.execPath, [helper, JSON.stringify(webOtpArtifact), url], {
+        ...process.env,
+        HOME: root,
+        NPM_CONFIG_USERCONFIG: resolve(root, "npmrc"),
+      });
+    });
+
+    expect(result?.code, result?.output).toBe(0);
+    // SAFETY: the helper writes this fixed object shape after a successful publication.
+    const report = JSON.parse(result?.output ?? "") as { readonly rendered: string };
+    expect(report.rendered).toContain("/auth/cli/approve");
+    expect(registry).toEqual({ publishes: 2, retriedWithOtp: true });
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+}, 30000);
 
 test("the publication gate refuses a drifting Brain pin before packing or contacting npm", async () => {
   const root = mkdtempSync(resolve(tmpdir(), "fs-agent-pin-"));

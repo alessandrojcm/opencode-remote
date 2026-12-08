@@ -1,6 +1,7 @@
 import path from "node:path";
 import { Context, Effect, FileSystem, Layer, Ref, Schema, SynchronizedRef } from "effect";
 import { ChildProcess } from "effect/process";
+import { plainWord } from "./words.ts";
 
 /** A Working copy path prefix and the Sandbox that holds it. */
 export interface Route {
@@ -53,7 +54,7 @@ export function sandboxIn(routes: readonly Route[], value: string | undefined) {
 function gitSandbox(routes: readonly Route[], command: ChildProcess.StandardCommand) {
   if (path.basename(command.command) !== "git") return undefined;
 
-  const args = command.args;
+  const args = command.args.map((arg) => plainWord(arg));
 
   for (const [index, arg] of args.entries()) {
     if (GIT_PATH_FLAGS.has(arg)) {
@@ -74,7 +75,7 @@ function gitSandbox(routes: readonly Route[], command: ChildProcess.StandardComm
   }
 
   for (const key of GIT_PATH_ENV) {
-    const found = sandboxIn(routes, command.options.env?.[key]);
+    const found = sandboxIn(routes, plainWord(command.options.env?.[key]));
 
     if (found) return found;
   }

@@ -36,37 +36,36 @@ adopt the unmarked resource. Failures retain resources and existing work, never
 auto-delete them. Child diagnostics are saved privately under `.dogfood/logs/`,
 not printed; treat those files as sensitive before sharing.
 
-Reruns preserve the existing Sandbox Git checkout and the Brain's password,
-SSH keys, database and Config repos. They reinstall dependencies and restart
-Services, so rerun only when no turn is active. Runtime files are installed into
-content-addressed release directories; dependencies finish installing before the
-active symlink changes. Old releases are retained, but this is **not** a guarantee
-that database migrations can be rolled back. Concurrent applies are unsupported.
+Reruns of `apply` preserve the existing Sandbox Git checkout and the Brain's
+password, SSH keys, database and Config repos. They reinstall dependencies and
+restart Services, so rerun only when no turn is active. Runtime files are installed
+into content-addressed release directories; dependencies finish installing before
+the active symlink changes. Old releases are retained, but this is **not** a
+guarantee that database migrations can be rolled back. Concurrent applies or
+deploys are unsupported.
 
-## Connect over SSH
+## Update only the Brain runtime
 
-Apply creates a private local operator SSH key under `.dogfood/`, uploads only its
-public half to the Brain, and pins the Brain host key fetched through the
-authenticated Sprite control channel. It does not modify your normal SSH config.
+For an existing owned pair, use this instead of repeating host/Sandbox setup:
 
 ```sh
 SPRITE_TOKEN="$(mise exec -- fnox --no-daemon --non-interactive get SPRITE_TOKEN)" \
-  ssh -F .dogfood/ssh-config -t brain-dogfood /home/sprite/.local/bin/dogfood
+  mise exec -- pnpm run dogfood:deploy
 ```
 
-Alternatively, open `sprite console -o alessandro-cuppari -s brain-dogfood` and run
-`~/.local/bin/dogfood`. The launcher loads the Brain password from its private
-file and explicitly connects the pinned TUI to our embedded server—never a stock
-background server. The Brain has an empty logical cwd placeholder (and the normal
-Project-plugin mirror), **not** a repository checkout. Project tools still run on
-the Sandbox.
+This runs full local verification and checks the fs-agent artifact against its
+published version. It uploads the emitted runtime from the local working tree,
+installs production dependencies, checks runtime imports, and restarts only the
+Brain. Existing `.dogfood/state.json` and the matching remote ownership marker
+are required. It does not update the Sandbox checkout/toolchain, routes, SSH keys
+or credentials. Do not deploy during an active turn.
 
-Model access can be configured through OpenCode's own provider login or the
-explicit credential transfer below. Use the pinned CLI's `auth login --help`
-with the explicit server and `OPENCODE_PASSWORD` loaded from the same private
-file; keep credentials out of command arguments. Git pushes also need the selected
-GitHub Connector configured; bootstrap deliberately leaves Connector grants and
-Git credentials unchanged. A reachable TUI is not proof of a real model turn or
+Both `apply` and `deploy` check the fs-agent library and Sandbox module imports
+before marking a release ready or changing the active symlink, even for cached
+releases. The deployed workspace root supplies Effect as a production dependency
+for the fs-agent library's optional peer; the standalone fs-agent CLI remains
+dependency-free. A failed import leaves the previous active release untouched.
+
 GitHub push.
 
 Keep the TUI on the repository's pinned server version. Its `/update` suggestion

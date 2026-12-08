@@ -4,15 +4,17 @@ import { promisify } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, test } from "vite-plus/test";
-import { pinnedFsAgent, SandboxFsAgent } from "../../src/files/sandbox-fs-agent.ts";
+import { SandboxFsAgent } from "../../src/files/sandbox-fs-agent.ts";
 import { BrainSpawner } from "../../src/routing/spawner.ts";
 import { SANDBOX_PATH, SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
 import { isAccessSuccess, launchAndCall } from "../fs-agent-package.ts";
+import { liveFsAgent } from "./fs-agent-package.ts";
 
 /**
- * Opt-in: a real Sandbox installs the pinned fs agent from the npm registry, through the ssh
- * transport, into a fresh root, then serves RPC. See brain/README.md.
+ * Opt-in: a real Sandbox installs the exact fs-agent pin through the ssh transport, into a fresh
+ * root, then serves RPC. `BRAIN_LIVE_FS_AGENT_PACKAGE` selects a pre-uploaded tarball for an
+ * unpublished candidate. See brain/README.md.
  */
 const name = process.env.BRAIN_LIVE_SANDBOX;
 
@@ -24,7 +26,7 @@ const ssh = async (line: string) =>
   (await run("ssh", ["-T", "-o", "BatchMode=yes", name, line], { encoding: "utf8" })).stdout;
 
 const root = `/tmp/fs-agent-live-${randomUUID().slice(0, 8)}`;
-const pkg = { ...pinnedFsAgent, root };
+const pkg = { ...liveFsAgent, root };
 
 const transports = SandboxTransports.layer().pipe(
   Layer.provide(Layer.mergeAll(BrainSpawner.layer, TestBrainProcess, NodeFileSystem.layer)),
@@ -40,16 +42,16 @@ const using = <A, E>(body: (agent: SandboxFsAgent["Service"]) => Effect.Effect<A
 describe(`fs agent on live Sandbox ${name}`, () => {
   afterAll(() => ssh(`rm -rf ${shq(root)}`));
 
-  test("npm is on SANDBOX_PATH and reaches the registry", async () => {
-    const version = await ssh(`${SANDBOX_PATH}; npm view ${shq(pinnedFsAgent.spec)} version`);
+  test("npm is on SANDBOX_PATH", async () => {
+    const version = await ssh(`${SANDBOX_PATH}; npm --version`);
 
-    expect(version.trim()).toBe(pinnedFsAgent.version);
+    expect(version.trim()).not.toBe("");
   });
 
-  test("installs the pinned version from the registry, then launches it", async () => {
+  test("installs the exact pinned version, then launches it", async () => {
     await using((agent) => agent.install(name));
 
-    expect((await ssh(`ls ${shq(root)}`)).trim()).toBe(pinnedFsAgent.version);
+    expect((await ssh(`ls ${shq(root)}`)).trim()).toBe(liveFsAgent.version);
 
     const reply = await using((agent) => launchAndCall(agent, name));
 

@@ -170,7 +170,12 @@ export const SandboxModuleLive: Layer.Layer<
           sandboxFiles.writeFile(file, bytes).pipe(Effect.mapError(nodeError)),
         list: (directory) =>
           sandboxFiles.readDirectoryEntries(directory).pipe(
-            Effect.map((entries) => [...entries]),
+            Effect.map((entries) =>
+              entries.map((entry) => ({
+                name: entry.name,
+                type: entryTypes.get(entry.type) ?? "other",
+              })),
+            ),
             Effect.mapError(nodeError),
           ),
         stat: (file) =>

@@ -92,14 +92,20 @@ function sandboxFilesContract(name: string, backend: Layer.Layer<SandboxFileBack
       const entries = await run(files().readDirectoryEntries(path.join(root, "src")));
 
       expect([...entries].toSorted((a, b) => a.name.localeCompare(b.name))).toEqual([
-        { name: "alias.ts", type: "symlink" },
-        { name: "deep", type: "directory" },
-        { name: "one.ts", type: "file" },
+        { name: "alias.ts", type: "SymbolicLink" },
+        { name: "deep", type: "Directory" },
+        { name: "one.ts", type: "File" },
       ]);
 
       const found = await run(files().scan("**/*.ts", { cwd: root, nodir: true }));
 
       expect([...found].toSorted()).toEqual(["src/alias.ts", "src/deep/two.ts", "src/one.ts"]);
+
+      const kept = await run(
+        files().scan("**/*.ts", { cwd: root, nodir: true, ignore: ["src/deep/**"] }),
+      );
+
+      expect([...kept].toSorted()).toEqual(["src/alias.ts", "src/one.ts"]);
     });
 
     test("fails as node would: reason from errno, errno fields on the cause", async () => {
