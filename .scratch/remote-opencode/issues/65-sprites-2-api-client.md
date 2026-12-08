@@ -1,7 +1,7 @@
 # Cover the Sprites 2 API in `@remote-opencode/sprites`
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: None
 Spec: [Effect architecture](../../../docs/agents/effect-architecture.md)
 
@@ -31,11 +31,23 @@ Ticket 61 found ([evidence](../research/sprites-2-spike.md#1-clients)):
 
 ## Acceptance
 
-- [ ] Generated client checked in or generated in the build, and covered by `pnpm run typecheck`.
-- [ ] The contract test covers the new operations over `layerTest`.
-- [ ] The live smoke is extended to mint and revoke a child token, create a grant and fork, then destroy, in a Sprites 2 org.
-- [ ] `mise exec -- pnpm run verify` passes.
+- [x] Generated client checked in or generated in the build, and covered by `pnpm run typecheck`.
+- [x] The contract test covers the new operations over `layerTest`.
+- [x] The live smoke is extended to mint and revoke a child token, create a grant and fork, then destroy, in a Sprites 2 org.
+- [x] `mise exec -- pnpm run verify` passes.
 
 ## References
 
 [61](61-sprites-2-spike.md), [30](30-sprites-and-rpc-foundation.md), [sprites/README.md](../../../sprites/README.md).
+
+## Comments
+
+### 2026-12-08
+
+Done on branch `65-sprites-2-api-client` (stacked on `60-stale-credential-lock`). See [sprites/README.md](../../../sprites/README.md#generated-api-client).
+
+- **Client:** `sprites/src/generated/` from Hey API 0.99.0 over the vendored `sprites/openapi/sprites-beta-2026-12-01.json`; `sprites/scripts/generate-api.ts` (`generate:api`, `--refresh` re-downloads) patches the spec first. `sprites/src/api-version.ts` pins the version for the spec file, URL and `Sprites-Api-Beta` header. TypeScript stays at 6.0.3. Checked in and covered by `typecheck`; Oxlint/format ignore it and `lint:effect` excludes it with an `effect-boundary` reason.
+- **Service:** `SpritesSdk`/`Sprites` gained `setLabels`, `start`, `stop`, `keepAwake`/`getKeepAwake`/`releaseKeepAwake`, `putService`/`getService`, `checkpoint`, `fork`, `mintToken`/`revokeToken`/`tokenSelf`, and `createGrant`/`listGrants`/`deleteGrant` (org label selectors or cluster Sprite refs), with our own types. `SpritesError` now carries the API's error `code` (never its message). Prefix policy covers the new named operations, fork targets, cluster grants and minted children. Exec and Sprite CRUD stay on `@fly/sprites`.
+- **Spec gaps (verified live):** cluster grants are patched into the spec (body `{id, service_name, source_ref: <sprite>, target_ref: <sprite>/<service>}`; the target service must exist; `default/`-prefixed refs are rejected). Generated exec is unused, so the octet-stream body gap doesn't bite. New: the spec's `add_labels`/`remove_labels` are rejected (400 `request must include url_settings or labels`), so only replacing `setLabels` is exposed.
+- **Tests:** one contract suite over `SpritesSdk.layerTest` and `SpritesSdk.layer` with the offline API `sprites/test/fake-sprites-api.ts` (NDJSON-at-200 failures included).
+- **Live smoke** against `alessandro-cuppari-sprites-2`, run twice: `LIVE_SMOKE_NODE/WORKER/SPRITES2=passed`. It minted a child token (read back as the child, revoked, then refused), created cluster and org grants, checkpointed and forked, and destroyed everything; `LIVE_SMOKE_CLEANUP_REMAINING=none`. An independent check afterwards found no Sprites, grants or ticket-65 tokens in the org.

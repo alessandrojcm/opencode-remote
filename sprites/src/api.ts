@@ -1,0 +1,241 @@
+import { Option, Schema, type Duration, type Redacted } from "effect";
+import type { KeepAwakeLease as GeneratedLease } from "./generated/types.gen.ts";
+
+/** A Sprite's keep-awake lease and idle policy. */
+export interface KeepAwakeLease {
+  /** When the lease ends, in Unix milliseconds; null when none is held. */
+  readonly until: number | null;
+  readonly autoIdle: boolean;
+  readonly idleTimeoutMs: number;
+  /** The longest lease one request can take. */
+  readonly maxMs: number;
+}
+
+export function keepAwakeLease(lease: GeneratedLease): KeepAwakeLease {
+  return {
+    until: lease.keep_awake_until_ms,
+    autoIdle: lease.auto_idle,
+    idleTimeoutMs: lease.idle_timeout_ms,
+    maxMs: lease.max_keep_awake_ms,
+  };
+}
+
+/** A child of the presenting token. `ttl` is required; every other field narrows it. */
+export interface TokenMint {
+  readonly ttl: Duration.Input;
+  readonly description?: string;
+  /** Sprite names the child may touch must start with it. */
+  readonly namePrefix?: string;
+  /** Creations the child may make, forks and failed creates included. */
+  readonly maxSprites?: number;
+  /** Sprite name, or `*`, to the actions allowed on it, such as `["read", "exec"]`. */
+  readonly sprites?: ReadonlyMap<string, readonly string[]>;
+  /** Sprites must carry every label. */
+  readonly labels?: readonly string[];
+  /** An SSH public key line or `SHA256:` fingerprint; the child then works only over SSH. */
+  readonly sshKey?: string;
+}
+
+export interface MintedToken {
+  /** What `DELETE /v1/tokens/{id}` takes; null when the API omits it. */
+  readonly id: string | null;
+  readonly token: Redacted.Redacted<string>;
+  readonly expiresAt: string | null;
+}
+
+/** The presenting token. */
+export interface TokenInfo {
+  readonly id: string;
+  readonly format: "macaroon" | "opaque";
+  /** The longest child TTL it can mint now, in seconds; 0 when it can mint none. */
+  readonly maxChildTtlSeconds: number;
+  /** Creations counted against its limits, failed ones included; null for opaque tokens. */
+  readonly spritesCreated: number | null;
+  readonly expiresAt: string | null;
+}
+
+/** Where a grant lives: the organisation (label selectors) or one cluster (Sprite refs). */
+export type GrantScope =
+  | { readonly scope: "org" }
+  | { readonly scope: "cluster"; readonly cluster: string };
+
+/** Lets source Sprites call one service (or lifecycle capability) on target Sprites. */
+export type ServiceGrantSpec =
+  | {
+      readonly scope: "org";
+      readonly id: string;
+      readonly service: string;
+      readonly sourceLabels: readonly string[];
+      readonly targetLabels: readonly string[];
+      readonly description?: string;
+    }
+  | {
+      readonly scope: "cluster";
+      readonly cluster: string;
+      readonly id: string;
+      readonly service: string;
+      /** Source Sprite name. */
+      readonly source: string;
+      /** Target Sprite name; the grant reaches `service` on it. */
+      readonly target: string;
+      readonly description?: string;
+    };
+
+export interface ServiceGrant {
+  readonly id: string;
+  readonly service: string;
+  readonly scope: "org" | "cluster";
+  readonly cluster: string | null;
+  readonly sourceLabels: readonly string[];
+  readonly targetLabels: readonly string[];
+  /** Source Sprite name, for a cluster grant. */
+  readonly source: string | null;
+  /** Target Sprite name, for a cluster grant. */
+  readonly target: string | null;
+  readonly description: string | null;
+}
+
+/** Identifies one grant for deletion. */
+export type ServiceGrantRef = Pick<ServiceGrant, "id" | "service" | "scope" | "cluster">;
+
+/** Fields the grant endpoints return, in the list and event shapes alike. */
+interface GrantFields {
+  readonly id?: string;
+  readonly service_name?: string;
+  readonly scope?: "org" | "cluster";
+  readonly cluster_id?: string | null;
+  readonly source?: { readonly labels_all?: readonly string[] };
+  readonly target?: { readonly labels_all?: readonly string[] };
+  readonly source_ref?: string | null;
+  readonly target_ref?: string | null;
+  readonly description?: string | null;
+}
+
+/** A cluster grant's `target_ref` is `<sprite>/<service>`. */
+function targetSprite(ref: string | null | undefined, service: string) {
+  if (!ref) return null;
+
+  return ref.endsWith(`/${service}`) ? ref.slice(0, -service.length - 1) : ref;
+}
+
+export function serviceGrant(grant: GrantFields): ServiceGrant {
+  const service = grant.service_name ?? "";
+
+  return {
+    id: grant.id ?? "",
+    service,
+    scope: grant.scope ?? "org",
+    cluster: grant.cluster_id ?? null,
+    sourceLabels: [...(grant.source?.labels_all ?? [])],
+    targetLabels: [...(grant.target?.labels_all ?? [])],
+    source: grant.source_ref ?? null,
+    target: targetSprite(grant.target_ref, service),
+    description: grant.description ?? null,
+  };
+}
+
+/** A named service on a Sprite: an endpoint, a process, or both. */
+export interface ServiceDefinition {
+  readonly endpoint?: { readonly port: number; readonly protocol: "http" | "tcp" };
+  readonly process?: { readonly argv: readonly string[] } | { readonly shell: string };
+  readonly restart?: "always" | "on-failure" | "never";
+  /** Services to start first. */
+  readonly needs?: readonly string[];
+  /** Shown in discovery. */
+  readonly description?: string;
+}
+
+export interface ServiceInfo {
+  readonly name: string;
+  readonly running: boolean;
+  readonly exposure: "public" | "authenticated" | "internal" | null;
+  /** How granted Sprites reach it, such as `tcp://sshd--NAME--default.sprite.internal:2222`. */
+  readonly internalUrl: string | null;
+  readonly endpoint: { readonly port: number; readonly protocol: "http" | "tcp" } | null;
+}
+
+/** The runtime object is untyped in the spec; only `running` is read. */
+export const ServiceRuntime = Schema.Struct({ running: Schema.Boolean });
+
+/** Fork's final event: the fields `SpriteInfo` reads from the new Sprite. */
+export const ForkEvent = Schema.fromJsonString(
+  Schema.Struct({
+    type: Schema.Literal("fork"),
+    sprite: Schema.Struct({
+      id: Schema.optionalKey(Schema.String),
+      name: Schema.String,
+      status: Schema.optionalKey(Schema.String),
+      labels: Schema.optionalKey(Schema.Array(Schema.String)),
+      url: Schema.optionalKey(Schema.String),
+    }),
+  }),
+);
+
+const LabelSelector = Schema.Struct({
+  labels_all: Schema.optionalKey(Schema.Array(Schema.String)),
+});
+
+/** A grant mutation's final event. */
+export const GrantEvent = Schema.fromJsonString(
+  Schema.Struct({
+    type: Schema.Literal("service_grant"),
+    id: Schema.optionalKey(Schema.String),
+    service_name: Schema.optionalKey(Schema.String),
+    scope: Schema.optionalKey(Schema.Literals(["org", "cluster"])),
+    cluster_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    source: Schema.optionalKey(LabelSelector),
+    target: Schema.optionalKey(LabelSelector),
+    source_ref: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    target_ref: Schema.optionalKey(Schema.NullOr(Schema.String)),
+    description: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  }),
+);
+
+/**
+ * One NDJSON line. Mutations answer HTTP 200 even when they fail, ending with an error event:
+ * `{"type":"error","error":{"code":…}}`, or `code` at the top level for checkpoint create.
+ */
+const StreamEvent = Schema.Struct({
+  type: Schema.optionalKey(Schema.String),
+  code: Schema.optionalKey(Schema.String),
+  error: Schema.optionalKey(
+    Schema.Union([Schema.String, Schema.Struct({ code: Schema.optionalKey(Schema.String) })]),
+  ),
+});
+
+export type StreamOutcome =
+  | {
+      readonly ok: true;
+      readonly type: string | undefined;
+      /** The last line, for the caller to decode with the event schema it expects. */
+      readonly last: string | undefined;
+    }
+  | { readonly ok: false; readonly code: string | undefined };
+
+const decodeEvent = Schema.decodeUnknownOption(Schema.fromJsonString(StreamEvent));
+
+/** The outcome of an NDJSON (or single JSON) mutation body: its last event, or its error. */
+export function streamOutcome(body: string): StreamOutcome {
+  const lines = body.split("\n").filter((line) => line.trim() !== "");
+  const last = lines.at(-1);
+
+  if (last === undefined) return { ok: true, type: undefined, last: undefined };
+
+  const event = decodeEvent(last);
+
+  if (Option.isNone(event)) return { ok: false, code: undefined };
+
+  const { type, code, error } = event.value;
+
+  if (type === "error")
+    return { ok: false, code: Schema.is(Schema.String)(error) ? code : (error?.code ?? code) };
+
+  return { ok: true, type, last };
+}
+
+const ErrorBody = Schema.Struct({
+  error: Schema.Struct({ code: Schema.String }),
+});
+
+/** A failed JSON response's body; only its machine-readable code is ever read. */
+export const decodeErrorBody = Schema.decodeUnknownOption(ErrorBody);
