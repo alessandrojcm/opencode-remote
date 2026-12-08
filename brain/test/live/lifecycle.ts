@@ -19,7 +19,8 @@ import { ProjectStore } from "../../src/lifecycle/project-store.ts";
 import { SandboxProvisioner, sandboxSshConfig } from "../../src/lifecycle/provisioner.ts";
 import { ProjectRouteStore, SandboxRouter } from "../../src/routing/router.ts";
 import { BrainSpawner } from "../../src/routing/spawner.ts";
-import { SANDBOX_PATH, SandboxTransports, shq } from "../../src/routing/transport.ts";
+import { SPRITE_PROXY_PATH } from "../../src/routing/sprites-transport.ts";
+import { SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
 
 /**
@@ -66,9 +67,10 @@ const withSprites = <A, E>(effect: Effect.Effect<A, E, Sprites>) =>
 /** Sprites with this suite's prefix that existed before it; never destroyed by it. */
 let before: ReadonlySet<string> = new Set();
 
-const transports = SandboxTransports.layer(() => ({
-  options: ["-F", sandboxSshConfig(sshDirectory)],
-})).pipe(
+const transports = SandboxTransports.layer(
+  () => ({ options: ["-F", sandboxSshConfig(sshDirectory)] }),
+  SPRITE_PROXY_PATH,
+).pipe(
   Layer.provideMerge(Layer.mergeAll(BrainSpawner.layer, TestBrainProcess, NodeFileSystem.layer)),
 );
 
@@ -168,7 +170,7 @@ beforeAll(async () => {
       const status = yield* projects.status(project);
       const sandbox = status.sandbox?.name ?? "";
 
-      const line = (body: string) => onSandbox(sandbox, `${SANDBOX_PATH}; ${body}`);
+      const line = (body: string) => onSandbox(sandbox, body);
 
       const checks = {
         quiet: yield* line("true"),

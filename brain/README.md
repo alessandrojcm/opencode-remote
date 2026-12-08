@@ -127,7 +127,9 @@ The Brain's restricted Sprites token is not a Project Secret. The existing `toke
 OpenCode Config repo. Project Secret calls cannot select or replace the Brain's private token
 file. Connector credentials and OpenCode provider logins keep their existing storage boundaries.
 
-Set `BRAIN_SANDBOX_TOKEN_FILE` to the existing private file read by the Sandbox SSH ProxyCommand.
+Set `BRAIN_SANDBOX_TOKEN_FILE` to the existing private file read by the Sandbox SSH ProxyCommand
+(`sprite-proxy`) and, once at boot, by Project creation. The `sprites-internal` transport reads no
+token at all.
 Startup applies the encrypted token after Config repo sync and before Sandbox transports start.
 Replacement atomically updates that file with mode `0600`; decryption failure retains the previous
 file. Status reports `handoff: restart-required` when the current ciphertext was applied to the
@@ -142,24 +144,27 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
   mise exec -- node brain/dist/index.mjs
 ```
 
-| Variable                                 | Meaning                                                                                                      |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                    |
-| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                               |
-| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                    |
-| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                       |
-| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                    |
-| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                    |
-| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                               |
-| `BRAIN_SPRITE_API`                       | Sprite runtime socket for holds, or `none`; default `/.sprite/api.sock` when it exists.                      |
-| `BRAIN_SPRITE_HOLDS`                     | `tasks` (Sprites 1 Tasks API, the default) or `keep-awake` (Sprites 2 lease) on that socket.                 |
-| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller.  |
-| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                               |
-| `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`.      |
-| `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when both below set. |
-| `BRAIN_SPRITES_ORG`                      | The Sprites organisation new Sandboxes' `sprite proxy` reaches. Creation also needs the token file above.    |
-| `BRAIN_SPRITE_CLI`                       | The `sprite` CLI the generated ssh ProxyCommand runs; default `sprite` on PATH.                              |
-| `BRAIN_GITHUB_GATEWAY`                   | The Brain's GitHub Connector `gateway_base_url`, for the repository picker; unset means no picker.           |
+| Variable                                 | Meaning                                                                                                     |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                   |
+| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                              |
+| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                   |
+| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                      |
+| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                   |
+| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                   |
+| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                              |
+| `BRAIN_SPRITE_API`                       | Sprite runtime socket for holds, or `none`; default `/.sprite/api.sock` when it exists.                     |
+| `BRAIN_SPRITE_HOLDS`                     | `tasks` (Sprites 1 Tasks API, the default) or `keep-awake` (Sprites 2 lease) on that socket.                |
+| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller. |
+| `BRAIN_SANDBOX_TRANSPORT`                | `sprite-proxy` (Sprites 1, the default) or `sprites-internal` (Sprites 2 internal network); see below.      |
+| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                              |
+| `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`.     |
+| `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when configured.    |
+| `BRAIN_SPRITES_ORG`                      | `sprite-proxy`: the organisation new Sandboxes' `sprite proxy` reaches. Creation also needs the token file. |
+| `BRAIN_SPRITE_CLI`                       | `sprite-proxy`: the `sprite` CLI the generated ssh ProxyCommand runs; default `sprite` on PATH.             |
+| `BRAIN_SPRITE_LABEL`                     | `sprites-internal`: the label on the Brain's own Sprite; default `remote-opencode-brain`.                   |
+| `BRAIN_SANDBOX_LABEL`                    | `sprites-internal`: the label provisioning puts on every Sandbox; default `remote-opencode-sandbox`.        |
+| `BRAIN_GITHUB_GATEWAY`                   | The Brain's GitHub Connector `gateway_base_url`, for the repository picker; unset means no picker.          |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).
@@ -183,13 +188,65 @@ printed after all of that, so it means ready. `/srv/brain` must be writable by t
 
 Provisioned routes remain for fixtures and the dogfood pair; Projects created through
 `brain.lifecycle` (below) add their own routes from their records at boot, so do not add a second
-lifecycle here. Each Sandbox is reached through `SandboxTransports.layer`, ssh to
-`<host>`; the ControlMaster and `sprite proxy` ProxyCommand belong to the Brain's ssh
-configuration (base setup), not to this package. A top-level `"pluginMirror": "none"` marks a
+lifecycle here. A listed Sandbox's `ssh` settings (`command`, `host`, `options`, and `path`, the
+directories put ahead of the Sandbox's PATH) apply on either transport. A top-level `"pluginMirror": "none"` marks a
 local fixture whose Sandboxes share the Brain's disk: the composition root then provides
 `PluginMirror.layerNoop` instead of copying (mirroring a directory onto itself retriggers its
 watches). The default is `"copy"`. Settings are read with Effect `Config` (`brainConfig` in
 `src/config.ts`); a missing password or bad routes file fails with `BrainConfigError`.
+
+## Sandbox transports
+
+`Seams.layer` takes the `SandboxTransports` Layer as an option; the composition root builds it with
+`spriteTransports` (`src/routing/sprites-transport.ts`) from `BRAIN_SANDBOX_TRANSPORT`, so a new
+transport is a new Layer and a config value. Both Sprite transports are `SandboxTransports.layerSsh`
+with their own per-Sandbox `SshTarget` (command, host, options, PATH). The transport owns the
+Sandbox's tool PATH: it prefixes every `run` line and terminal with it, so callers never name
+host-image directories.
+
+- **`sprite-proxy`** (Sprites 1, the default until the dogfood moves, ticket 67): `ssh <host>`
+  through the Brain's ssh configuration. The ControlMaster and the `sprite proxy` ProxyCommand belong
+  to that configuration (base setup for the dogfood alias; `remote-opencode/sandbox-ssh/config` for
+  `sbx-*` Sandboxes Project creation made). PATH adds `$HOME/.local/bin:/.sprite/bin`.
+- **`sprites-internal`** (Sprites 2, ticket 63): plain ssh to `sshd--<sandbox>.sprite.internal:2222`,
+  the Sandbox's sshd registered as a TCP Sprite service and allowed by one org service grant
+  (`sshd`, Brain label → Sandbox label). No `sprite proxy`, no ProxyCommand, and no Sprites token on
+  the transport path. Every option is on the command line (`spritesInternalTarget`, with `-F none`
+  so the Brain's own ssh config cannot interfere): the Brain-owned key, `HostKeyAlias <sandbox>` and
+  `UserKnownHostsFile .../known_hosts/<sandbox>`, `StrictHostKeyChecking yes`, `ControlMaster auto`,
+  `ControlPath /tmp/ro-%C`. PATH adds `$HOME/.local/bin:/.sprite/bin:/usr/local/share/mise/shims`:
+  the Sprites 2 image's `/.sprite/bin` has only the Sprite CLIs, and `node`/`npm` are mise shims.
+
+**Host keys.** Each Sandbox name has its own pin, written by `connect` from the key read over
+Sprites exec (an authenticated channel). A Reset that replaces a Sandbox under a new name gets a new
+pin and never meets the old one; a Sandbox recreated under the same name has its pin overwritten.
+Forks share their template's disk, so the sshd Service command (`SSHD_START`) regenerates the host
+key whenever `ssh_host_ed25519_key.owner` does not name this Sprite's hostname (its name), and
+`connect` runs the same check before reporting the key.
+
+**Sleep policy.** Over the internal network an open connection holds the Sandbox awake, and it
+sleeps about 30 s after the last one closes; a new connection wakes it in 2–4 s (ticket 61). So the
+Brain decides when Sandboxes may sleep:
+
+- `ControlPersist 60`: an idle master closes 60 s after its last session, so a Sandbox with no
+  sessions sleeps about 90 s after the last one. Bursts within a minute reuse the master.
+- The fs agent connection (`agentFileBackend`, one per Sandbox, kept for the server's lifetime)
+  and routed watches are sessions too: once a Sandbox's files are used, it stays awake while the
+  Brain is awake. Releasing idle agents is [ticket 41](../.scratch/remote-opencode/issues/41-background-job-holds.md)'s
+  hold design, not a transport setting.
+- A sleeping Brain stops answering, so the Sandbox's sshd drops its connections after
+  `ClientAliveInterval 30` × `ClientAliveCountMax 4` (two minutes) and the Sandbox can sleep; the
+  Brain's clients reconnect when it wakes. `ServerAliveInterval 15` lets the Brain notice a dead
+  Sandbox connection in the same way.
+
+**sshd** (`SSHD_CONFIG`, equal to `tooling/dogfood/setup-sshd.sh`): key-only, port 2222, listening
+on loopback (`sprite-proxy`) or `0.0.0.0` (`sprites-internal`). `PerSourcePenalties no` stays: every
+internal connection arrives from one proxy address (198.18.0.1), as every `sprite proxy` one does.
+`MaxSessions 128` and `MaxStartups 64:30:256` replace the defaults of 10, which refused sessions in a
+20-session burst over one master.
+
+Plain OpenSSH semantics are unchanged on both transports: a remote signal gives the client 255, and
+a killed client leaves its remote command running, so the cleanup rules below apply as they are.
 
 ## Projects and Blueprint builds
 
@@ -215,15 +272,24 @@ never interrupts one.
   recorded as `requested` before its create call, so an unanswered create stays accounted for.
   Nothing is deleted automatically. `cancel` interrupts a build the same way. Repositories that are
   attached Config repos are refused.
-- **Provisioning** (`provisioner.ts`, `SandboxProvisioner`): `layer` creates a private Sprite with
-  `remote-opencode` labels (plus `remote-opencode-secrets` only when the User selects the Secrets
-  Connector for the Project). It then uses Sprites exec once to install sshd/rsync/git, guard
-  `.bashrc` `bind` lines and authorize the Brain's own key. The sshd config is kept equal to
-  `tooling/dogfood/setup-sshd.sh` by its test. The Brain writes
-  `remote-opencode/sandbox-ssh/{config,hosts/<name>.conf,known_hosts/<name>,proxy}`, and the transport
-  reaches unlisted `sbx-*` Sandboxes with `-F` on that config. The ProxyCommand reads
-  `BRAIN_SANDBOX_TOKEN_FILE` at each connection. The token is read once at boot for Sprites API calls,
-  so a replacement needs a restart. `layerLocal` serves shared-disk fixtures.
+- **Provisioning** (`provisioner.ts`, `SandboxProvisioner`, one Layer per transport): each creates a
+  private Sprite with `remote-opencode` labels (plus `remote-opencode-secrets` only when the User
+  selects the Secrets Connector for the Project). It then uses Sprites exec once (`infraSetup`) to
+  install sshd/rsync/git, guard `.bashrc` `bind` lines and authorize the Brain's own key. The sshd
+  config is kept equal to `tooling/dogfood/setup-sshd.sh` by its test. The token is read once at boot
+  for Sprites API calls, so a replacement needs a restart. `layerLocal` serves shared-disk fixtures.
+  - `layer` (`sprite-proxy`): sshd on loopback, registered in-VM with `sprite-env`. The Brain writes
+    `remote-opencode/sandbox-ssh/{config,hosts/<name>.conf,known_hosts/<name>,proxy}`, and the
+    transport reaches unlisted `sbx-*` Sandboxes with `-F` on that config. The ProxyCommand reads
+    `BRAIN_SANDBOX_TOKEN_FILE` at each connection.
+  - `layerInternal` (`sprites-internal`): adds `BRAIN_SANDBOX_LABEL` at creation (and to an existing
+    unlabelled Sandbox at `connect`), creates the org grant `remote-opencode-sshd` when no org grant
+    joins `BRAIN_SPRITE_LABEL` to it for `sshd`, registers sshd through the API
+    (`PUT /v1/sprites/<name>/services/sshd`, TCP 2222, `restart: always`) and checks the endpoint,
+    then pins the host key in `known_hosts/<name>`. The Brain's own Sprite must carry
+    `BRAIN_SPRITE_LABEL` from its creation (the dogfood bootstrap's job, ticket 67): label changes
+    need org-admin rights, which a restricted Brain token lacks (ticket 64), as is creating the
+    grant; with a restricted token, create the grant once at setup.
 - **Base setup** (`base-setup.ts`): the pinned fs agent through `SandboxFsAgent.install`, fnox
   `1.40.0` (through the signature-verified mise installer when absent), the Lua Connector provider at
   `~/.local/share/remote-opencode/fnox/sprites-connector.lua`, and a managed `~/.bash_profile` region
@@ -325,7 +391,9 @@ cannot be swept within a minute is logged and skipped. On a Sprite, run the Brai
 `bin/brain-service` (the Service command). There is one Brain Service per Sprite: before starting
 the server, and again when it exits for any reason, the wrapper kills every readable process
 carrying any `BRAIN_SERVICE_RUN`, not only its own run's (ssh clients, the ControlMaster and its
-`sprite proxy`), so the runtime can restart the Service at once. Earlier runs matter because a
+`sprite proxy`), plus its user's leftover Sandbox ControlMasters by their process title
+(`ssh: /tmp/ro-<hash> [mux]`; an internal-network master has no ProxyCommand to find it by and
+would also hold its Sandbox awake), so the runtime can restart the Service at once. Earlier runs matter because a
 `services restart` can kill a wrapper before its cleanup while the old teardown still starts a
 ControlMaster that the next run would share through the ControlPath (ticket 32 live run). The
 ControlMaster rewrites its environ for its process title, so it is found through its
@@ -414,7 +482,8 @@ identity is the exact npm version the Brain pins (`dependencies` in `package.jso
 - `install(sandbox)` is the same install without the launch, for base setup and Reset (ticket 37).
 - Racing installers each finish with the complete install: a losing `mv` nests its copy inside
   the winner's directory, which the line then removes. Old versions stay; cleanup is deferred.
-- Sandboxes need `npm` on `SANDBOX_PATH` and registry access. Sprites ship `/.sprite/bin/npm`;
+- Sandboxes need `npm` on the transport's PATH and registry access. Sprites 1 ship
+  `/.sprite/bin/npm`; the Sprites 2 image has it as a mise shim (`/usr/local/share/mise/shims`);
   the dogfood Sandbox also has its pinned Node in `~/.local/bin` (verified 2026-10-29: npm 11.20,
   registry install about 1 s). A fresh Sprite installed and launched the pin over ssh with only the
   image's `/.sprite/bin` Node 24.22/npm 12.0 (ticket 53 live smoke, 2026-11-05).
@@ -454,7 +523,7 @@ mise exec -- pnpm --filter @remote-opencode/brain test
 ```
 
 Each seam has one contract suite run against every Layer: `transport.test.ts`
-(`SandboxTransports.layer` over the fake ssh and `layerLocal`), `spawner.test.ts`,
+(`SandboxTransports.layer` and the `sprites-internal` Layer over the fake ssh, and `layerLocal`), `spawner.test.ts`,
 `mirror.test.ts` (`layer`/`layerNoop`), `plugins.test.ts` (`PluginGuard.layer`/`layerTest`),
 `routing.test.ts` (`SandboxRouter` over both `ProjectRouteStore` Layers) and
 `sandbox-files.test.ts`. Tests provide Layers; they do not call constructors.
@@ -478,18 +547,39 @@ canary need real Sprites.
 
 The live suite, `test/live/` (its own Vite config, never discovered by `pnpm test`), runs the
 shared `@remote-opencode/sandbox` contract through the routed module, agent backend and ssh
-transport against a real Sandbox, and installs the pinned fs agent there from the npm registry. Run it on a host whose ssh config reaches the Sandbox by name:
+transport against a real Sandbox, and installs the pinned fs agent there from the npm registry.
+`network.ts` adds a 24-session burst (with and without a ControlMaster), a remote kill (255) and
+the crash-cleanup sweep of a command whose client was SIGKILLed. Run it on the Brain.
+`BRAIN_LIVE_TRANSPORT` picks the transport as `BRAIN_SANDBOX_TRANSPORT` does (`test/live/transport.ts`):
 
 ```sh
+# sprite-proxy: a host whose ssh config reaches the Sandbox by name
 BRAIN_LIVE_SANDBOX=sbx-… mise exec -- pnpm --filter @remote-opencode/brain test:live
+# sprites-internal: the Brain-owned ssh state that `SandboxProvisioner.layerInternal` wrote
+BRAIN_LIVE_SANDBOX=sbx-… BRAIN_LIVE_TRANSPORT=sprites-internal \
+  BRAIN_LIVE_SSH_DIRECTORY=$XDG_STATE_HOME/opencode/remote-opencode/sandbox-ssh \
+  pnpm --filter @remote-opencode/brain test:live
 ```
+
+`test/live/sprites-internal.ts` is the resource-creating driver for all of that on Sprites 2. Run
+it from a developer machine against a disposable Sprites 2 organisation, never one with a real Brain:
+`mise exec -- fnox --no-daemon exec -- node brain/test/live/sprites-internal.ts` (reads
+`SPRITES2_TOKEN`, never prints it). It creates `s2-t63-<random>-{brain,sbx}`, provisions the Sandbox
+through `layerInternal` with run-scoped labels and grant, copies the workspace (no state or
+secrets) and the ssh state to the Brain Sprite, and runs `test:live` there. It then closes the
+Brain's master and watches the Sandbox's API status go to sleep, times a wake from that and from
+cold (after an API stop), checks that a fork regenerates its host key, then destroys every Sprite
+and the grant it made, even on failure. Sleep is read from the API, not an in-Sandbox ticker: a
+ticker started over ssh (`setsid nohup`) kept the Sandbox `running` for 90 s in two runs, while
+without it the Sandbox went `warm` 30–40 s after the master closed.
 
 From a laptop, give the Sandbox the key-only sshd described under
 [Project Secret live acceptance](#project-secret-live-acceptance) (a fresh Sprite image also
 needs `openssh-server`/`rsync` and its `.bashrc` `bind` lines guarded). The suites call plain
 `ssh <name>`, so put a temporary `ssh` shim on `PATH` that runs `/usr/bin/ssh -F <isolated
 config> "$@"` rather than editing `~/.ssh/config`. Configure that sshd with
-`tooling/dogfood/setup-sshd.sh`, which sets `PerSourcePenalties no`: every `sprite proxy`
+`tooling/dogfood/setup-sshd.sh`, which sets `PerSourcePenalties no`: every `sprite proxy` (and
+every internal-network)
 connection comes from one address and opens an extra unauthenticated connection, so the image's
 default OpenSSH 10.2 penalties would refuse all ssh for 16 s after a burst. Behind `sprite proxy`
 that shows up as a hang, not an error ([ticket 53](../.scratch/remote-opencode/issues/53-sandbox-fs-agent-install-and-launch.md#answer)).

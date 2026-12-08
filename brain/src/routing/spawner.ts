@@ -23,7 +23,6 @@ import {
   BrainProcess,
   DEFAULT_PID_DIRECTORY,
   envPrefix,
-  SANDBOX_PATH,
   shq,
   SandboxTransports,
 } from "./transport.ts";
@@ -68,7 +67,6 @@ export function processLine(
 
   return [
     `mkdir -p ${directory} && ${RECORD_START}; echo "$$ $s" > ${directory}/${id}`,
-    SANDBOX_PATH,
     cwd ? `cd -- ${shq(cwd)} || exit 127` : undefined,
     `exec ${envPrefix(plainEnv(command.options.env), brainEnv)}${shellLine(command)}`,
   ]

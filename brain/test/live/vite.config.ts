@@ -10,6 +10,7 @@ export default defineConfig({
       "test/live/spawner.ts",
       "test/live/fs-agent.ts",
       "test/live/watcher.ts",
+      "test/live/network.ts",
     ],
     testTimeout: 60000,
   },

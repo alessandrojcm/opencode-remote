@@ -12,7 +12,10 @@
 # start an ssh ControlMaster and `sprite proxy` that the next run then shares through the
 # ControlPath and that would hold back the next crash restart (live run, ticket 32). There is one
 # Brain Service per Sprite. The ControlMaster rewrites its environ for its process title, so it is
-# found through its ProxyCommand: killing the `sprite proxy` ends the master's connection.
+# found through its ProxyCommand: killing the `sprite proxy` ends the master's connection. A
+# master over the Sprites 2 internal network has no ProxyCommand; it is found by that title
+# instead (`ssh: /tmp/ro-<hash> [mux]`, the Brain-owned ControlPath), and while it lives it also
+# holds its Sandbox awake.
 #
 # Usage: brain-service [server arguments]. BRAIN_ENTRY overrides the server (dist/index.mjs).
 # Signals (TERM, INT, HUP) are forwarded to the server; HUP reloads the Brain plugins.
@@ -22,7 +25,8 @@ here=$(cd "$(dirname "$0")/.." && pwd)
 entry=${BRAIN_ENTRY:-$here/dist/index.mjs}
 run="$$-$(date +%s)-$RANDOM"
 
-# Kills every other process carrying any BRAIN_SERVICE_RUN; prints how many.
+# Kills every other process carrying any BRAIN_SERVICE_RUN, and this user's leftover Sandbox
+# ControlMasters; prints how many.
 kill_runs() {
   local dir pid killed=0
 
@@ -32,6 +36,8 @@ kill_runs() {
 
     # Redirect stderr first: other users' environ files are unreadable.
     if tr '\0' '\n' 2>/dev/null <"$dir/environ" | grep -q '^BRAIN_SERVICE_RUN='; then
+      kill -KILL "$pid" 2>/dev/null && killed=$((killed + 1))
+    elif [ -O "$dir" ] && tr '\0' ' ' 2>/dev/null <"$dir/cmdline" | grep -Eq '^ssh: /tmp/ro-[^ ]+ \[mux\]'; then
       kill -KILL "$pid" 2>/dev/null && killed=$((killed + 1))
     fi
   done

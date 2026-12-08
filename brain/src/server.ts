@@ -48,7 +48,8 @@ import { Blueprints } from "./lifecycle/blueprints.ts";
 import { GitHubRepositories } from "./lifecycle/github.ts";
 import { ProjectLifecycle, projectRoutes } from "./lifecycle/lifecycle.ts";
 import { ProjectStore } from "./lifecycle/project-store.ts";
-import { SandboxProvisioner, sandboxSshConfig } from "./lifecycle/provisioner.ts";
+import { SandboxProvisioner } from "./lifecycle/provisioner.ts";
+import { spriteTransports } from "./routing/sprites-transport.ts";
 import { SandboxFileBackend } from "./files/sandbox-files.ts";
 import { SandboxRouter } from "./routing/router.ts";
 import { SandboxTransports } from "./routing/transport.ts";
@@ -138,8 +139,9 @@ const bootBrainLocation = Effect.fn("Brain.bootBrainLocation")(function* (
 
 /**
  * How Project creation makes Sandboxes. `sprites` reads the Brain's Sprites token once (a
- * replacement token needs a restart, as for the ssh ProxyCommand); anything missing leaves
- * creation unavailable with the reason rather than failing the boot.
+ * replacement token needs a restart, as for the ssh ProxyCommand) and makes them reachable over
+ * the configured transport; anything missing leaves creation unavailable with the reason rather
+ * than failing the boot.
  */
 const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
   config: BrainConfig,
@@ -149,15 +151,20 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
 
   if (lifecycle.provisioner === "local") return SandboxProvisioner.layerLocal;
 
-  if (lifecycle.provisioner === "none")
-    return SandboxProvisioner.layerUnavailable(
-      "Project creation needs BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE",
-    );
+  const internal = config.sandboxTransport === "sprites-internal";
 
-  if (Option.isNone(lifecycle.organization) || Option.isNone(config.sandboxTokenFile))
-    return SandboxProvisioner.layerUnavailable(
-      "Sprites provisioning needs BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE",
-    );
+  const needs = internal
+    ? "BRAIN_SANDBOX_TOKEN_FILE"
+    : "BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE";
+
+  if (lifecycle.provisioner === "none")
+    return SandboxProvisioner.layerUnavailable(`Project creation needs ${needs}`);
+
+  if (
+    Option.isNone(config.sandboxTokenFile) ||
+    (!internal && Option.isNone(lifecycle.organization))
+  )
+    return SandboxProvisioner.layerUnavailable(`Sprites provisioning needs ${needs}`);
 
   const tokenFile = config.sandboxTokenFile.value;
 
@@ -172,12 +179,20 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
   if (Option.isNone(token) || token.value === "")
     return SandboxProvisioner.layerUnavailable("The Brain's Sprites token file could not be read");
 
-  return SandboxProvisioner.layer({
-    directory: sshDirectory,
-    organization: lifecycle.organization.value,
-    tokenFile,
-    sprite: lifecycle.spriteCli,
-  }).pipe(
+  const provisioner =
+    Option.isSome(lifecycle.organization) && !internal
+      ? SandboxProvisioner.layer({
+          directory: sshDirectory,
+          organization: lifecycle.organization.value,
+          tokenFile,
+          sprite: lifecycle.spriteCli,
+        })
+      : SandboxProvisioner.layerInternal({
+          directory: sshDirectory,
+          labels: lifecycle.grantLabels,
+        });
+
+  return provisioner.pipe(
     Layer.provide(Sprites.layer({ prefix: "sbx-", token: Redacted.make(token.value) })),
     Layer.provide(NodeServices.layer),
   );
@@ -319,11 +334,14 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
       dataDirectory: Global.Path.data,
       stateDirectory: Global.Path.state,
       files: agentFileBackend.pipe(Layer.provideMerge(SandboxFsAgent.layer(config.fsAgent))),
-      // Sandboxes Project creation made are reached through the Brain-owned ssh config.
-      sandboxSsh: (sandbox: string) =>
-        config.lifecycle.provisioner === "sprites" && sandbox.startsWith("sbx-")
-          ? { options: ["-F", sandboxSshConfig(sandboxSshDirectory)] }
-          : undefined,
+      // Listed Sandboxes use their routes-file settings; Sandboxes Project creation made are
+      // reached with the Brain-owned ssh state, over the configured network.
+      transports: spriteTransports({
+        kind: config.sandboxTransport,
+        directory: sandboxSshDirectory,
+        listed: (sandbox) => config.routes.sandboxes?.[sandbox]?.ssh,
+        provisioned: config.lifecycle.provisioner === "sprites",
+      }),
       brainPluginGuard: config.pluginGuard,
     }),
   );
