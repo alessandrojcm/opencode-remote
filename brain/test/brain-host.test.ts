@@ -13,7 +13,7 @@ import path from "node:path";
 import { Option, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { BRAIN_HOST_VERSION } from "../src/brain-plugins/host.ts";
-import { taskName } from "../src/holds/task-holds.ts";
+import { holdName } from "../src/holds/task-holds.ts";
 import { startFakeModel } from "./fake-model.ts";
 import { startHarness, type Harness } from "./harness.ts";
 
@@ -292,7 +292,7 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
 
   test("a running turn holds its own Sprite Task, released when it ends", async () => {
     const id = await newSession();
-    const task = taskName({ kind: "turn", id });
+    const task = holdName({ kind: "turn", id });
 
     model.queue({ text: "hello", seconds: 3 });
     await prompt(id);
@@ -347,7 +347,7 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
 
   test("reloading brain.task mid-turn keeps the turn's Task held throughout", async () => {
     const id = await newSession();
-    const task = taskName({ kind: "turn", id });
+    const task = holdName({ kind: "turn", id });
 
     model.queue({ text: "slow", seconds: 6 });
     await prompt(id);
@@ -386,7 +386,7 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
 
   test("a crash mid-command: the restart sweeps the old command before the turn resumes", async () => {
     const id = await newSession();
-    const task = taskName({ kind: "turn", id });
+    const task = holdName({ kind: "turn", id });
     const marker = path.join(h.root, "ran-after-crash");
 
     model.queue({ tool: "shell", input: { command: `sleep 20; echo ran >> ${marker}` } });

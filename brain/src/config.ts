@@ -1,7 +1,7 @@
 import { brainDirectory } from "@remote-opencode/contracts";
 import { Config, Effect, FileSystem, Option, Redacted, Schema } from "effect";
 import { pinnedFsAgent, type FsAgentPackage } from "./files/sandbox-fs-agent.ts";
-import { SPRITE_API_SOCKET } from "./holds/sprite-tasks.ts";
+import { SPRITE_API_SOCKET, SpriteHoldsMode } from "./holds/sprite-holds.ts";
 
 const AbsolutePath = Schema.String.check(Schema.isPattern(/^\//));
 
@@ -62,8 +62,10 @@ export interface BrainConfig {
   readonly pluginDirectory: Option.Option<string>;
   /** `off` lets config remove guarded Brain plugins: a debugging escape hatch, never config. */
   readonly pluginGuard: "on" | "off";
-  /** The Sprite runtime's API socket for Task holds; none off a Sprite. */
+  /** The Sprite runtime's API socket for holds; none off a Sprite. */
   readonly spriteApi: Option.Option<string>;
+  /** Which runtime API on that socket carries holds: Tasks (Sprites 1) or the keep-awake lease (Sprites 2). */
+  readonly spriteHolds: SpriteHoldsMode;
   /** Existing private file read by the configured Sandbox SSH ProxyCommand. */
   readonly sandboxTokenFile: Option.Option<string>;
   /**
@@ -212,6 +214,9 @@ export const brainConfig: Effect.Effect<
     pluginDirectory,
     pluginGuard,
     spriteApi: yield* spriteApi,
+    spriteHolds: yield* Config.schema(SpriteHoldsMode, "BRAIN_SPRITE_HOLDS").pipe(
+      Config.withDefault("tasks" as const),
+    ),
     sandboxTokenFile,
     fsAgent: {
       ...pinnedFsAgent,

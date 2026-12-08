@@ -106,6 +106,7 @@ That is **shape B**. **Shape A**, the proof of concept, is the Brain and one San
   - **Client:** `@fly/sprites` 0.2.5 still works; a Hey API client covers the new endpoints.
   - **Sandboxes:** templates fork in about 1 s.
   - Rework is tickets 62–67.
+- [Sprites 2 holds on the keep-awake lease](issues/62-sprites-2-holds-on-keep-awake-lease.md) — resolved 2026-12-08: `SpriteHolds.layerKeepAwake` merges `TaskHolds` into the one lease (selected with `BRAIN_SPRITE_HOLDS=keep-awake`; `tasks` stays the default until 67). The Brain keeps the default 30 s idle timeout plus holds. Live: held awake about 145 s past idle, asleep 30 s after the last release.
 
 ## Not yet specified
 

@@ -1,15 +1,15 @@
 import { Effect, Fiber, Layer, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect, test } from "vite-plus/test";
-import { SpriteTasks, SpriteTaskError } from "../src/holds/sprite-tasks.ts";
-import { TaskHolds, taskName } from "../src/holds/task-holds.ts";
+import { SpriteHolds, SpriteHoldError } from "../src/holds/sprite-holds.ts";
+import { TaskHolds, holdName } from "../src/holds/task-holds.ts";
 
-const holdsLayer = (tasks: Layer.Layer<SpriteTasks> = SpriteTasks.layerMemory) =>
+const holdsLayer = (tasks: Layer.Layer<SpriteHolds> = SpriteHolds.layerMemory) =>
   TaskHolds.layer().pipe(Layer.provideMerge(tasks));
 
 const run = <A, E>(
-  effect: Effect.Effect<A, E, TaskHolds | SpriteTasks>,
-  tasks?: Layer.Layer<SpriteTasks>,
+  effect: Effect.Effect<A, E, TaskHolds | SpriteHolds>,
+  tasks?: Layer.Layer<SpriteHolds>,
 ) =>
   Effect.runPromise(
     effect.pipe(
@@ -19,7 +19,7 @@ const run = <A, E>(
     ),
   );
 
-const spriteTasks = Effect.flatMap(SpriteTasks, (tasks) => tasks.list).pipe(
+const spriteTasks = Effect.flatMap(SpriteHolds, (tasks) => tasks.list).pipe(
   Effect.map((list) => list.map((task) => task.name).sort()),
 );
 
@@ -31,7 +31,7 @@ const turn = (id: string) => ({ kind: "turn", id });
 
 describe("TaskHolds", () => {
   test("turn Session IDs produce task names accepted by the Sprite Tasks API", () => {
-    expect(taskName(turn("ses_1Ab2Cd3"))).toMatch(/^brain-turn-[a-z0-9-]+$/);
+    expect(holdName(turn("ses_1Ab2Cd3"))).toMatch(/^brain-turn-[a-z0-9-]+$/);
   });
 
   test("each owner holds its own Sprite Task; releasing one leaves the others", async () => {
@@ -55,10 +55,10 @@ describe("TaskHolds", () => {
       }),
     );
 
-    const lifecycle = taskName({ kind: "lifecycle", id: "/projects/o/a" });
-    const oauth = taskName({ kind: "oauth", id: "state/1" });
+    const lifecycle = holdName({ kind: "lifecycle", id: "/projects/o/a" });
+    const oauth = holdName({ kind: "oauth", id: "state/1" });
 
-    expect(result.before).toEqual([lifecycle, oauth, taskName(turn("ses_1"))].sort());
+    expect(result.before).toEqual([lifecycle, oauth, holdName(turn("ses_1"))].sort());
     expect(result.after).toEqual([lifecycle, oauth].sort());
     expect(result.owners).toEqual(["lifecycle:/projects/o/a", "oauth:state/1"]);
   });
@@ -110,7 +110,7 @@ describe("TaskHolds", () => {
 
         yield* holds.acquire(turn("short"), { for: "30 seconds" });
 
-        const [task] = yield* Effect.flatMap(SpriteTasks, (sprite) => sprite.list);
+        const [task] = yield* Effect.flatMap(SpriteHolds, (sprite) => sprite.list);
         const now = yield* Effect.clockWith((clock) => clock.currentTimeMillis);
 
         return task ? Date.parse(task.expiresAt) - now : 0;
@@ -146,7 +146,7 @@ describe("TaskHolds", () => {
     const kept = Array.from({ length: 15 }, (_, index) => `ses_${index * 2}`);
 
     expect(result.owners).toEqual(kept.map((id) => `turn:${id}`).sort());
-    expect(result.tasks).toEqual(kept.map((id) => taskName(turn(id))).sort());
+    expect(result.tasks).toEqual(kept.map((id) => holdName(turn(id))).sort());
   });
 
   test("a scoped hold renews while its scope is open and ends with it", async () => {
@@ -173,24 +173,24 @@ describe("TaskHolds", () => {
 
   const failing = (times: number) =>
     Layer.effect(
-      SpriteTasks,
+      SpriteHolds,
       Effect.gen(function* () {
-        const memory = yield* SpriteTasks;
+        const memory = yield* SpriteHolds;
         const failures = yield* Ref.make(times);
 
-        return SpriteTasks.of({
+        return SpriteHolds.of({
           ...memory,
-          upsert: (name, expire) =>
+          hold: (name, expire) =>
             Ref.getAndUpdate(failures, (left) => left - 1).pipe(
               Effect.flatMap((left) =>
                 left > 0
-                  ? Effect.fail(new SpriteTaskError({ operation: "PUT", detail: "socket down" }))
-                  : memory.upsert(name, expire),
+                  ? Effect.fail(new SpriteHoldError({ operation: "PUT", detail: "socket down" }))
+                  : memory.hold(name, expire),
               ),
             ),
         });
       }),
-    ).pipe(Layer.provide(SpriteTasks.layerMemory));
+    ).pipe(Layer.provide(SpriteHolds.layerMemory));
 
   test("a briefly failing Tasks API is retried at once", async () => {
     const result = await run(
@@ -209,7 +209,7 @@ describe("TaskHolds", () => {
       failing(2),
     );
 
-    expect(result).toEqual([taskName(turn("ses_1"))]);
+    expect(result).toEqual([holdName(turn("ses_1"))]);
   });
 
   test("a Tasks API that stays down keeps the hold and retries on the next heartbeat", async () => {
@@ -235,7 +235,7 @@ describe("TaskHolds", () => {
 
     expect(result).toEqual({
       before: [],
-      after: [taskName(turn("ses_1"))],
+      after: [holdName(turn("ses_1"))],
       owners: ["turn:ses_1"],
     });
   });
@@ -252,11 +252,11 @@ describe("TaskHolds", () => {
         yield* holds.acquire(underscore, { for: "5 minutes" });
         yield* holds.release(slash);
 
-        return { names: [taskName(slash), taskName(underscore)], tasks: yield* spriteTasks };
+        return { names: [holdName(slash), holdName(underscore)], tasks: yield* spriteTasks };
       }),
     );
 
     expect(new Set(result.names).size).toBe(2);
-    expect(result.tasks).toEqual([taskName(underscore)]);
+    expect(result.tasks).toEqual([holdName(underscore)]);
   });
 });

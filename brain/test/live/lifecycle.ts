@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../../src/config-repos/config-repos.ts";
 import { agentFileBackend } from "../../src/files/agent.ts";
 import { pinnedFsAgent, SandboxFsAgent } from "../../src/files/sandbox-fs-agent.ts";
-import { SpriteTasks } from "../../src/holds/sprite-tasks.ts";
+import { SpriteHolds } from "../../src/holds/sprite-holds.ts";
 import { TaskHolds } from "../../src/holds/task-holds.ts";
 import { SandboxBaseSetup } from "../../src/lifecycle/base-setup.ts";
 import { Blueprints } from "../../src/lifecycle/blueprints.ts";
@@ -87,7 +87,7 @@ const lifecycle = ProjectLifecycle.layer({ projectsRoot: "/projects" }).pipe(
       SandboxRouter.layer({ routes: [], dataDirectory: path.join(root, "data") }).pipe(
         Layer.provide(ProjectRouteStore.layerMemory()),
       ),
-      TaskHolds.layer().pipe(Layer.provide(SpriteTasks.layerNone)),
+      TaskHolds.layer().pipe(Layer.provide(SpriteHolds.layerNone)),
       GitHubRepositories.layerUnavailable,
       agentFileBackend,
       ConfigRepos.layerTest({
