@@ -269,6 +269,30 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
         return ndjson({ type: "info", data: `  ID: ${id}` }, { type: "complete" });
       }
 
+      case "checkpoints": {
+        const key = `${info.name}/${service}`;
+
+        if (request.method === "DELETE") {
+          if (!checkpoints.delete(key)) return jsonError(404, "not_found");
+
+          return new Response(null, { status: 204 });
+        }
+
+        return Response.json(
+          [...checkpoints].flatMap((each, index) =>
+            each.startsWith(`${info.name}/`)
+              ? [
+                  {
+                    id: each.slice(info.name.length + 1),
+                    create_time: new Date(index * 1000).toISOString(),
+                    comment: null,
+                  },
+                ]
+              : [],
+          ),
+        );
+      }
+
       case "fork": {
         const fork = await body<{ id: string; new_sprite_name: string }>(request);
 

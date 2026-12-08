@@ -16,7 +16,7 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
  *
  * - `setup` makes, idempotently, what the Brain's restricted token cannot: the org `sshd` grant
  *   from the Brain's label to the Sandbox label, the Brain's label, and the labelled Sandbox
- *   template every Sandbox is forked from (ticket 66 prepares its contents).
+ *   template every Sandbox is forked from (the Brain builds and checkpoints its contents).
  * - `rotate brain` mints the Brain's child token (`sbx-` only), checks it with `tokens/self`,
  *   writes it atomically to the Brain's token file (the Brain reads it before every call), checks
  *   the file, then revokes the old token and confirms it is refused.

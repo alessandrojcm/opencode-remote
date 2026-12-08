@@ -77,10 +77,13 @@ const unguarded = Layer.succeed(
 const provisioner = await Effect.runPromise(
   SandboxProvisioner.pipe(
     Effect.provide(
-      SandboxProvisioner.layerInternal({ directory, sandboxLabel: labels.sandbox }).pipe(
-        Layer.provide(unguarded),
-        Layer.provide(NodeServices.layer),
-      ),
+      SandboxProvisioner.layerInternal({
+        directory,
+        sandboxLabel: labels.sandbox,
+        // This driver connects a root-created Sandbox and never forks.
+        template: `${prefix}-template`,
+        fsAgent: pinnedFsAgent,
+      }).pipe(Layer.provide(unguarded), Layer.provide(NodeServices.layer)),
     ),
   ),
 );
@@ -202,6 +205,17 @@ try {
     }),
   );
   await timed("createSandbox", () => run(sdk.create(sandbox, ["remote-opencode", labels.sandbox])));
+  // As a template fork has it: the pinned fs agent, which `connect` checks.
+  await bash(
+    sandbox,
+    [
+      "set -euo pipefail",
+      'export PATH="$HOME/.local/bin:/.sprite/bin:/usr/local/share/mise/shims:$PATH"',
+      `d="$HOME/.local/lib/remote-opencode/fs-agent/${pinnedFsAgent.version}"`,
+      '[ -d "$d" ] || npm install --prefix "$d" --no-audit --no-fund --loglevel=error ' +
+        shq(pinnedFsAgent.spec),
+    ].join("\n"),
+  );
   await timed("connect", () => run(provisioner.connect(sandbox)));
 
   const [info, service, grants] = await Promise.all([
@@ -268,18 +282,6 @@ try {
         `s=$(date +%s%N); ${ssh} 'hostname; uptime'; echo "$(( ($(date +%s%N) - s) / 1000000 )) ms"`,
       )
     ).trim(),
-  );
-
-  // As base setup does: the pinned fs agent is installed before anything launches it.
-  await bash(
-    sandbox,
-    [
-      "set -euo pipefail",
-      'export PATH="$HOME/.local/bin:/.sprite/bin:/usr/local/share/mise/shims:$PATH"',
-      `d="$HOME/.local/lib/remote-opencode/fs-agent/${pinnedFsAgent.version}"`,
-      '[ -d "$d" ] || npm install --prefix "$d" --no-audit --no-fund --loglevel=error ' +
-        shq(pinnedFsAgent.spec),
-    ].join("\n"),
   );
 
   const suite = await run(

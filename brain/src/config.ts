@@ -115,6 +115,11 @@ export interface LifecycleConfig {
    * setup (`tooling/sprites-tokens.ts`) labels the template and the Brain and makes the grant.
    */
   readonly sandboxLabel: string;
+  /**
+   * `sprites-internal` only: `BRAIN_SANDBOX_TEMPLATE` (default `SandboxNetwork.template`), the
+   * labelled template Sprite every Sandbox is forked from. The Brain checkpoints its contents.
+   */
+  readonly sandboxTemplate: string;
   /** `BRAIN_GITHUB_GATEWAY`: the Brain's GitHub Connector `gateway_base_url`, for the picker. */
   readonly githubGateway: Option.Option<string>;
 }
@@ -262,6 +267,9 @@ export const brainConfig: Effect.Effect<
       spriteCli: yield* Config.String("BRAIN_SPRITE_CLI").pipe(Config.withDefault("sprite")),
       sandboxLabel: yield* Config.schema(SpriteLabel, "BRAIN_SANDBOX_LABEL").pipe(
         Config.withDefault(SandboxNetwork.sandboxLabel),
+      ),
+      sandboxTemplate: yield* Config.schema(SpriteLabel, "BRAIN_SANDBOX_TEMPLATE").pipe(
+        Config.withDefault(SandboxNetwork.template),
       ),
       githubGateway: yield* Config.option(
         Config.schema(Schema.String.check(Schema.isPattern(/^https:\/\//)), "BRAIN_GITHUB_GATEWAY"),

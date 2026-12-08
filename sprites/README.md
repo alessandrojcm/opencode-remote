@@ -4,7 +4,7 @@
 Documented `@fly/sprites@0.2.3` operations cover private creation with labels,
 inspection, listing, destruction and bounded Node exec. A client generated from the
 Sprites 2 beta spec covers the rest: label replacement, start/stop, keep-awake
-leases, services, checkpoint and fork, child tokens and org- or cluster-scoped
+leases, services, checkpoints (create, list, delete) and fork, child tokens and org- or cluster-scoped
 service grants. It trusts typed results, projects them onto its own types without
 exposing SDK handles or credentials, and validates only untyped NDJSON event lines
 with Effect Schema. Nonzero command exits are results; transport and API failures
