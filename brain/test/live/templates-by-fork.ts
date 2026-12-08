@@ -1,11 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { SpritesSdk, type SpritesError, type SpritesSdkInterface } from "@remote-opencode/sprites";
+import { NodeSocket } from "@effect/platform-node";
+import {
+  ExecSocket,
+  SpritesSdk,
+  type SpritesError,
+  type SpritesSdkInterface,
+} from "@remote-opencode/sprites";
 import { type Duration, Effect, Layer, Redacted, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
+import { shq } from "../../src/routing/transport.ts";
 
 /**
  * Opt-in, resource-creating live driver for ticket 66, run from a developer machine with a
@@ -50,7 +54,12 @@ const BRAIN_ACTIONS = [
   "destroy",
 ];
 
-const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(FetchHttpClient.layer));
+/** Exec over Node's global WebSocket, with the token as a handshake header. */
+const nodeExec = ExecSocket.layerWebSocket.pipe(
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+
+const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(nodeExec));
 
 const sdk: SpritesSdkInterface = await Effect.runPromise(SpritesSdk.pipe(Effect.provide(sdkLayer)));
 
@@ -83,21 +92,20 @@ const bash = async (name: string, script: string, timeout: Duration.Input = "20 
   return stdout;
 };
 
-interface FlyFiles {
-  readonly SpritesClient: new (token: string) => {
-    sprite(name: string): {
-      filesystem(): { writeFile(file: string, data: Buffer): Promise<void> };
-    };
-  };
-}
+/**
+ * Writes `bytes` to `file` on `name` as the Sprite's user: base64 over exec stdin, since the
+ * Sprites client sends no binary bodies and exec arguments travel in a URL.
+ */
+const writeBytes = async (name: string, file: string, bytes: Buffer) => {
+  const result = await run(
+    sdk.exec(name, ["bash", "-c", `umask 077 && base64 -d > ${shq(file)}`], {
+      input: Redacted.make(bytes.toString("base64")),
+      timeout: "10 minutes",
+    }),
+  );
 
-// effect-boundary: a test driver loading the SDK the Sprites package wraps, for its file write.
-const fly: FlyFiles = await import(
-  pathToFileURL(createRequire(path.join(repo, "sprites", "package.json")).resolve("@fly/sprites"))
-    .href
-);
-
-const files = new fly.SpritesClient(token);
+  if (result.exitCode !== 0) throw new Error(`${name}: writing ${file} exited ${result.exitCode}`);
+};
 
 /** The workspace packages and root files `pnpm install --frozen-lockfile` needs; no state. */
 const bundle = () =>
@@ -121,6 +129,7 @@ const bundle = () =>
       "fs-agent",
       "sandbox",
       "sprites",
+      "sprites-api",
       "worker",
       "tooling",
     ],
@@ -168,8 +177,7 @@ try {
 
   // The Brain: this checkout and pnpm; the child token through the exec body, never argv.
   await timed("upload", async () => {
-    await files.sprite(brain).filesystem().writeFile("/tmp/t66.tgz", bundle());
-    await bash(brain, "sudo chown sprite:sprite /tmp/t66.tgz");
+    await writeBytes(brain, "/tmp/t66.tgz", bundle());
   });
   await bash(brain, "rm -rf ~/t66 && mkdir ~/t66 && tar xzf /tmp/t66.tgz -C ~/t66");
 
@@ -282,7 +290,7 @@ try {
       Effect.result(
         SpritesSdk.pipe(
           Effect.flatMap((childSdk) => childSdk.tokenSelf()),
-          Effect.provide(SpritesSdk.layer(child).pipe(Layer.provide(FetchHttpClient.layer))),
+          Effect.provide(SpritesSdk.layer(child).pipe(Layer.provide(nodeExec))),
         ),
       ),
     );

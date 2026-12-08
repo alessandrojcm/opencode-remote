@@ -1,25 +1,5 @@
-import { Sprites } from "@remote-opencode/sprites";
+import { ExecSocket, Sprites } from "@remote-opencode/sprites";
 import { Effect, Layer, Redacted } from "effect";
-import { SpriteExec } from "../../src/sprites-exec.ts";
-
-/** Reads the exec socket's stdout frames until the exit frame. */
-const stdoutUntilExit = (socket: WebSocket) =>
-  Effect.callback<string, Error>((resume) => {
-    const decoder = new TextDecoder();
-    let stdout = "";
-
-    socket.addEventListener("message", (event) => {
-      const frame = new Uint8Array(event.data);
-
-      if (frame[0] === 1) stdout += decoder.decode(frame.subarray(1), { stream: true });
-
-      if (frame[0] === 3) resume(Effect.succeed(stdout));
-    });
-    socket.addEventListener("error", () => resume(Effect.fail(new Error("Exec socket failed"))));
-    socket.addEventListener("close", () =>
-      resume(Effect.fail(new Error("Exec closed before exit"))),
-    );
-  });
 
 /** Local-only fixture; never added to the product Worker's route table. */
 export default {
@@ -37,16 +17,10 @@ export default {
 
         if (url.pathname !== "/exec") return Response.json(info);
 
-        const exec = yield* SpriteExec;
+        const result = yield* sprites.exec(name, ["printf", "ticket30-worker-ok"]);
 
-        const stdout = yield* Effect.scoped(
-          exec
-            .open(credential, name, ["printf", "ticket30-worker-ok"])
-            .pipe(Effect.flatMap(stdoutUntilExit), Effect.timeout("30 seconds")),
-        );
-
-        return Response.json({ name: info.name, stdout });
-      }).pipe(Effect.provide(Layer.merge(Sprites.layer(credential), SpriteExec.layer))),
+        return Response.json({ name: info.name, stdout: result.stdout });
+      }).pipe(Effect.provide(Sprites.layer(credential).pipe(Layer.provide(ExecSocket.layerFetch)))),
     );
   },
 };

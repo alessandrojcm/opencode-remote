@@ -1,12 +1,12 @@
 import { Context, Effect, Layer, Redacted, Result, Schema } from "effect";
 import { Sprites, SpritesSdk } from "@remote-opencode/sprites";
 import { FetchHttpClient } from "effect/http";
-import { afterEach, describe, expect, test, vi } from "vite-plus/test";
+import { describe, expect, test } from "vite-plus/test";
 import { signTestJwt, testAudience, testIssuer, testJwks } from "../../tooling/test/jwt.ts";
 import { OpenCodeUnauthorized } from "../src/brain-relay.ts";
 import { ConfigRecovery, RECOVERY_COMMAND, RecoveryFailure } from "../src/config-recovery.ts";
 import { WorkerEnv, handler } from "../src/index.ts";
-import { SpriteExec } from "../src/sprites-exec.ts";
+import { spriteResponse } from "../../sprites/test/fake-sprites-api.ts";
 
 const credential = { prefix: "brain-", token: Redacted.make("private-token") } as const;
 
@@ -23,39 +23,48 @@ const env = {
 
 const openCodeAuthorization = `Basic ${btoa("opencode:brain-password")}`;
 
-afterEach(() => vi.unstubAllGlobals());
+const brain = (url: string) =>
+  Response.json(
+    spriteResponse({ id: "1", name: "brain-test", status: "running", labels: [], url }),
+  );
+
+/** One `fetch` for the Worker: REST answers with `metadata`, exec upgrades go to `exec`. */
+const routed =
+  (
+    metadata: (request: Request) => Response,
+    exec: (url: URL) => Response,
+  ): typeof globalThis.fetch =>
+  async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+
+    return url.pathname.endsWith("/exec") ? exec(url) : metadata(request);
+  };
 
 for (const [name, layer] of [
   [
-    "socket",
-    (code: number) => {
-      const pair = new WebSocketPair();
-      pair[1].accept();
-      pair[1].addEventListener("message", () => pair[1].send(new Uint8Array([3, code])));
-
-      return ConfigRecovery.layer("brain-test", env.BRAIN_ORIGIN, credential).pipe(
+    "sprites",
+    (code: number) =>
+      ConfigRecovery.layer("brain-test", env.BRAIN_ORIGIN, credential).pipe(
         Layer.provide(
-          Layer.merge(
-            SpriteExec.layerTest(() => Effect.succeed(pair[0])),
-            Sprites.layerWithSdk(credential).pipe(
-              Layer.provide(
-                SpritesSdk.layerTest({
-                  sprites: [
-                    {
-                      id: "1",
-                      name: "brain-test",
-                      status: "running",
-                      labels: [],
-                      url: env.BRAIN_ORIGIN,
-                    },
-                  ],
-                }),
-              ),
+          Sprites.layerWithSdk(credential).pipe(
+            Layer.provide(
+              SpritesSdk.layerTest({
+                sprites: [
+                  {
+                    id: "1",
+                    name: "brain-test",
+                    status: "running",
+                    labels: [],
+                    url: env.BRAIN_ORIGIN,
+                  },
+                ],
+                exec: () => ({ stdout: "", stderr: "", exitCode: code }),
+              }),
             ),
           ),
         ),
-      );
-    },
+      ),
   ],
   [
     "memory",
@@ -82,22 +91,21 @@ for (const [name, layer] of [
 
 test("authenticated endpoint sends only the fixed command and handles empty streams", async () => {
   const calls: URL[] = [];
-  vi.stubGlobal("fetch", async () =>
-    Response.json({ id: "1", name: "brain-test", status: "running", url: env.BRAIN_ORIGIN }),
+
+  const fetch = routed(
+    () => brain(env.BRAIN_ORIGIN),
+    (url) => {
+      calls.push(url);
+      const pair = new WebSocketPair();
+      pair[1].accept();
+      pair[1].addEventListener("message", () => {
+        pair[1].send(new Uint8Array([2, 115, 101, 99, 114, 101, 116]));
+        pair[1].send(new Uint8Array([3, 0]));
+      });
+
+      return new Response(null, { status: 101, webSocket: pair[0] });
+    },
   );
-
-  const fetch: typeof globalThis.fetch = async (input) => {
-    const url = new URL(input instanceof Request ? input.url : input);
-    calls.push(url);
-    const pair = new WebSocketPair();
-    pair[1].accept();
-    pair[1].addEventListener("message", () => {
-      pair[1].send(new Uint8Array([2, 115, 101, 99, 114, 101, 116]));
-      pair[1].send(new Uint8Array([3, 0]));
-    });
-
-    return new Response(null, { status: 101, webSocket: pair[0] });
-  };
 
   const request = async (
     suffix: string,
@@ -161,15 +169,15 @@ test("authenticated endpoint sends only the fixed command and handles empty stre
 
 test("bad Brain names and failed execs never expose upstream output", async () => {
   let calls = 0;
-  vi.stubGlobal("fetch", async () =>
-    Response.json({ id: "1", name: "brain-test", status: "running", url: env.BRAIN_ORIGIN }),
+
+  const fetch = routed(
+    () => brain(env.BRAIN_ORIGIN),
+    () => {
+      calls++;
+
+      return new Response("private-token upstream details", { status: 500 });
+    },
   );
-
-  const fetch: typeof globalThis.fetch = async () => {
-    calls++;
-
-    return new Response("private-token upstream details", { status: 500 });
-  };
 
   const request = async (name: string) => {
     // SAFETY: the fixture supplies every binding these requests read.
@@ -201,17 +209,19 @@ test("authoritative metadata must match configured origin before any exec", asyn
   let execCalls = 0;
   let metadataUrl = "https://brain-other.sprites.app";
   const metadataRequests: Request[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    metadataRequests.push(new Request(input, init));
 
-    return Response.json({ id: "1", name: "brain-test", status: "running", url: metadataUrl });
-  });
+  const fetch = routed(
+    (request) => {
+      metadataRequests.push(request);
 
-  const fetch: typeof globalThis.fetch = async () => {
-    execCalls++;
+      return brain(metadataUrl);
+    },
+    () => {
+      execCalls++;
 
-    return new Response(null, { status: 500 });
-  };
+      return new Response(null, { status: 500 });
+    },
+  );
 
   // SAFETY: the fixture supplies every binding these requests read.
   const context = Context.make(WorkerEnv, env as Env).pipe(

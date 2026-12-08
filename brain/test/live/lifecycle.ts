@@ -2,10 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { NodeFileSystem, NodeServices } from "@effect/platform-node";
-import { ExecCommand, Sprites, SpritesSdk } from "@remote-opencode/sprites";
+import { NodeFileSystem, NodeServices, NodeSocket } from "@effect/platform-node";
+import { ExecCommand, ExecSocket, Sprites, SpritesSdk } from "@remote-opencode/sprites";
 import { Effect, Layer, Redacted, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../../src/config-repos/config-repos.ts";
 import { agentFileBackend } from "../../src/files/agent.ts";
@@ -107,13 +106,16 @@ const unguarded = Layer.effect(
         ),
     }),
   ),
-).pipe(
-  Layer.provide(SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(FetchHttpClient.layer))),
+).pipe(Layer.provide(SpritesSdk.layer(Redacted.make(token))));
+
+/** Exec over Node's global WebSocket, with the token as a handshake header. */
+const nodeExec = ExecSocket.layerWebSocket.pipe(
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
 );
 
-const sprites = internal
-  ? unguarded
-  : Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) });
+const sprites = (
+  internal ? unguarded : Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) })
+).pipe(Layer.provide(nodeExec));
 
 const withSprites = <A, E>(effect: Effect.Effect<A, E, Sprites>) =>
   Effect.runPromise(effect.pipe(Effect.provide(sprites)));

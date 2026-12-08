@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { Schema } from "effect";
-import { spritesSdkVersion } from "../sprites/src/metadata.ts";
 import { FS_AGENT_NAME } from "./fs-agent-release.ts";
 
 const DependencyVersions = Schema.Record(Schema.String, Schema.String);
@@ -36,6 +35,7 @@ export function checkVersions(root: string): string[] {
     "sprites/package.json",
     "sandbox/package.json",
     "fs-agent/package.json",
+    "sprites-api/package.json",
   ].map(read);
 
   const errors: string[] = [];
@@ -66,8 +66,10 @@ export function checkVersions(root: string): string[] {
 
   const server = dependency(manifests[2]!, "@opencode/server");
 
-  if (dependency(manifests[4]!, "@fly/sprites") !== spritesSdkVersion)
-    errors.push("Sprites metadata alias must match the pinned SDK version");
+  // The generated Sprites client must come from the generator release of the pinned Effect.
+  for (const name of ["@effect/openapi-generator", "@effect/platform-node"])
+    if (dependency(manifests[7]!, name) !== dependency(rootManifest, "effect"))
+      errors.push(`${name} in the Sprites API client must match pinned Effect`);
 
   if (!server) errors.push("The Brain must pin @opencode/server");
 

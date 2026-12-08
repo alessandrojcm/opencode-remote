@@ -4,6 +4,7 @@ packages:
   - fs-agent
   - contracts
   - sprites
+  - sprites-api
   - sandbox
 
 allowBuilds:

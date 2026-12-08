@@ -126,5 +126,6 @@ cancellation, body streaming (including zero-byte streams), WebSocket frames and
 projection. Cloudflare One, Access on the real zone and a real Brain need the checks in
 [ticket 56](../.scratch/remote-opencode/issues/56-production-relay-and-pairing.md).
 
-The Sprites metadata alias is shared by build/test; use `SpriteExec`, not the SDK's Node
-WebSocket transport, for Control plane exec operations ([Sprites](../sprites/README.md)).
+Control plane exec runs through `Sprites.exec` with `ExecSocket.layerFetch` (an authenticated
+`fetch` upgrade; workerd's WebSocket constructor cannot send `Authorization`). Its contract runs here
+in workerd ([Sprites](../sprites/README.md#exec)).

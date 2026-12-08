@@ -1,19 +1,17 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { NodeServices } from "@effect/platform-node";
+import { NodeServices, NodeSocket } from "@effect/platform-node";
 import {
   ExecCommand,
+  ExecSocket,
   Sprites,
   SpritesSdk,
   type SpritesError,
   type SpritesSdkInterface,
 } from "@remote-opencode/sprites";
 import { type Duration, Effect, Layer, Redacted, Result, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { pinnedFsAgent } from "../../src/files/sandbox-fs-agent.ts";
 import { SandboxProvisioner, SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
 import {
@@ -54,7 +52,12 @@ const directory = path.join(local, "sandbox-ssh");
 const remoteSsh = "/home/sprite/t63-ssh";
 const repo = path.resolve(import.meta.dirname, "../../..");
 
-const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(FetchHttpClient.layer));
+/** Exec over Node's global WebSocket, with the token as a handshake header. */
+const nodeExec = ExecSocket.layerWebSocket.pipe(
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+
+const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(nodeExec));
 
 const sdk: SpritesSdkInterface = await Effect.runPromise(SpritesSdk.pipe(Effect.provide(sdkLayer)));
 
@@ -122,30 +125,21 @@ const bash = async (name: string, script: string, timeout: Duration.Input = "20 
 };
 
 /**
- * `@fly/sprites`, the Sprites package's own dependency, for its file write (the Sprites package
- * exposes no file API, and exec arguments travel in a URL, too small for the workspace).
+ * Writes `bytes` to `file` on `name` as the Sprite's user: base64 over exec stdin, since the
+ * Sprites client sends no binary bodies and exec arguments travel in a URL.
  */
-interface FlyFiles {
-  readonly SpritesClient: new (token: string) => {
-    sprite(name: string): {
-      filesystem(): { writeFile(file: string, data: Buffer): Promise<void> };
-    };
-  };
-}
+const writeBytes = async (name: string, file: string, bytes: Buffer) => {
+  const result = await run(
+    sdk.exec(name, ["bash", "-c", `umask 077 && base64 -d > ${shq(file)}`], {
+      input: Redacted.make(bytes.toString("base64")),
+      timeout: "10 minutes",
+    }),
+  );
 
-// effect-boundary: a test driver loading the SDK the Sprites package wraps, by its own resolution.
-const fly: FlyFiles = await import(
-  pathToFileURL(createRequire(path.join(repo, "sprites", "package.json")).resolve("@fly/sprites"))
-    .href
-);
-
-const files = new fly.SpritesClient(token);
-
-/** Writes `bytes` to `file` on `name`, owned by the Sprite's user (the API writes as root). */
-const upload = async (name: string, file: string, bytes: Buffer) => {
-  await files.sprite(name).filesystem().writeFile(file, bytes);
-  await bash(name, `sudo chown sprite:sprite ${shq(file)}`);
+  if (result.exitCode !== 0) throw new Error(`${name}: writing ${file} exited ${result.exitCode}`);
 };
+
+const upload = writeBytes;
 
 /** The workspace packages and root files `pnpm install --frozen-lockfile` needs; no state. */
 const bundle = () =>
@@ -169,6 +163,7 @@ const bundle = () =>
       "fs-agent",
       "sandbox",
       "sprites",
+      "sprites-api",
       "worker",
       "tooling",
     ],

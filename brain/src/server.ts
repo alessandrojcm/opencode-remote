@@ -1,6 +1,6 @@
 // effect-boundary: NodeHttpServer.make adapts a Node `http.Server` and has no constructor of its own
 import { createServer } from "node:http";
-import { NodeFileSystem, NodeHttpServer, NodeServices } from "@effect/platform-node";
+import { NodeFileSystem, NodeHttpServer, NodeServices, NodeSocket } from "@effect/platform-node";
 import path from "node:path";
 import { SdkPlugins } from "@opencode/core/plugin/sdk";
 import { Session } from "@opencode/core/session";
@@ -53,7 +53,7 @@ import { spriteTransports } from "./routing/sprites-transport.ts";
 import { SandboxFileBackend } from "./files/sandbox-files.ts";
 import { SandboxRouter } from "./routing/router.ts";
 import { SandboxTransports } from "./routing/transport.ts";
-import { Sprites, SpritesSdk } from "@remote-opencode/sprites";
+import { ExecSocket, Sprites, SpritesSdk } from "@remote-opencode/sprites";
 import { readSpritesToken, watchTokenExpiry } from "./lifecycle/token-expiry.ts";
 
 export { OPENCODE_VERSION } from "./brain-plugins/host.ts";
@@ -182,8 +182,11 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
   if (Option.isNone(yield* Effect.option(token)))
     return unavailable("The Brain's Sprites token file could not be read");
 
+  // Exec dials Node's global WebSocket with the token as a handshake header.
   const sprites = Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
     Layer.provide(SpritesSdk.layerReloading(token)),
+    Layer.provide(ExecSocket.layerWebSocket),
+    Layer.provide(NodeSocket.layerWebSocketConstructor),
   );
 
   const provisioner =

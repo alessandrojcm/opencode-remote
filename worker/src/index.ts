@@ -10,8 +10,7 @@ import {
 } from "./brain-relay.ts";
 import { ConfigRecovery } from "./config-recovery.ts";
 import { openCodeSecret } from "./opencode-credential.ts";
-import { SpriteExec } from "./sprites-exec.ts";
-import { Sprites } from "@remote-opencode/sprites";
+import { ExecSocket, Sprites } from "@remote-opencode/sprites";
 
 /** The bindings workerd passes to this invocation's `fetch`; provided per request. */
 export class WorkerEnv extends Context.Service<WorkerEnv, Env>()("@remote-opencode/WorkerEnv") {}
@@ -141,7 +140,7 @@ const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
     const recovery = yield* ConfigRecovery.pipe(
       Effect.provide(
         ConfigRecovery.layer(env.BRAIN_SPRITE_NAME, env.BRAIN_ORIGIN, credential).pipe(
-          Layer.provide(Layer.merge(SpriteExec.layer, Sprites.layer(credential))),
+          Layer.provide(Sprites.layer(credential).pipe(Layer.provide(ExecSocket.layerFetch))),
         ),
       ),
     );
