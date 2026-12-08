@@ -68,7 +68,13 @@ export class Markdown extends Context.Service<
           for (const block of blocks) {
             const language = block.className.replace("language-", "");
             const lang = shiki.getLoadedLanguages().includes(language) ? language : "text";
-            const html = shiki.codeToHtml(block.textContent ?? "", { lang, theme: "github-light" });
+
+            const html = shiki.codeToHtml(block.textContent ?? "", {
+              lang,
+              themes: { light: "github-light", dark: "github-dark" },
+              defaultColor: false,
+            });
+
             const pre = block.parentElement;
 
             if (pre) pre.outerHTML = html;

@@ -9,6 +9,7 @@ import { SignInIdentity } from "../src/lib/session/identity.js";
 import { page } from "vite-plus/test/browser";
 
 test("the root offers Project selection without assuming the first OpenCode Project is routed", async () => {
+  await page.viewport(390, 844);
   const brain = fixtureBrain();
   brain.server.intercept = (request) => {
     const url = new URL(request.url);
@@ -42,20 +43,27 @@ test("the root offers Project selection without assuming the first OpenCode Proj
   const screen = await render(SessionWorkspace, { app, destination: { directory: "" } });
 
   try {
+    await screen.getByRole("button", { name: "Sessions", exact: true }).click();
     await expect
-      .element(screen.getByRole("combobox", { name: "Project", exact: true }))
+      .element(page.getByRole("combobox", { name: "Working copy", exact: true }))
       .toBeVisible();
-    await screen.getByRole("combobox", { name: "Project", exact: true }).selectOptions(directory);
+    await page
+      .getByRole("combobox", { name: "Working copy", exact: true })
+      .selectOptions(directory);
     await expect.element(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
     await app.open({ directory: "/home/sprite/remote-opencode" });
     await expect
       .element(screen.getByText("This Working copy is not available. Choose another Project."))
       .toBeVisible();
-    await screen.getByRole("combobox", { name: "Project", exact: true }).selectOptions(directory);
+    await screen.getByRole("button", { name: "Sessions", exact: true }).click();
+    await page
+      .getByRole("combobox", { name: "Working copy", exact: true })
+      .selectOptions(directory);
     await expect.element(screen.getByRole("textbox", { name: "Message" })).toBeVisible();
   } finally {
     await screen.unmount();
     await app.dispose();
+    await page.viewport(1280, 720);
   }
 });
 
@@ -469,7 +477,9 @@ test("User creates a Project Session and selects its agent and model", async () 
     await expect.poll(() => app.state.session?.id).toBe("ses_new");
     await screen.getByRole("combobox", { name: "Agent", exact: true }).selectOptions("build");
     await expect.poll(() => app.state.session?.agent).toBe("build");
-    await screen.getByRole("combobox", { name: "Model", exact: true }).selectOptions("test/model");
+    await screen.getByRole("button", { name: "Model", exact: true }).click();
+    await page.getByRole("searchbox", { name: "Search models", exact: true }).fill("test/model");
+    await page.getByRole("button", { name: "model · test", exact: true }).click();
     await expect.poll(() => app.state.session?.model?.id).toBe("model");
     expect(
       brain.requests.some(

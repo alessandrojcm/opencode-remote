@@ -63,18 +63,44 @@ commands do not change the production Cloudflare gateway.
 
 ### Local development
 
-Use `mise exec -- pnpm run dev` for the live Svelte app. After a build, the
-equivalent built-in is `mise exec -- pnpm exec vp -C pwa dev`.
+Use `mise exec -- pnpm run dev` for integrated local development. The root
+runner builds the Worker and its workspace dependencies, starts the emitted
+gateway Worker in local workerd on an ephemeral loopback port, then starts the
+PWA on `http://localhost:5173` with API/auth/OAuth and `/cdn-cgi` requests
+routed through that gateway. The PWA child receives only the gateway URL and ordinary non-secret
+environment variables; Brain and Sprite credentials remain in the local
+gateway process.
 
-For the gateway serving the **built** PWA:
+By default the runner connects to the existing persistent `brain-dogfood` in
+`alessandro-cuppari` (override the target with `DOGFOOD_ORG` and
+`DOGFOOD_BRAIN`). It reads `SPRITE_TOKEN` from the current environment or
+`mise`/`fnox`, asks the Sprite CLI for that Brain's private URL, and reads its
+existing Brain password. It does not create, restart, destroy, or import
+anything into Sprites. To use another existing Sprite Brain, set all of
+`BRAIN_ORIGIN`, `BRAIN_SPRITE_TOKEN`, and `BRAIN_PASSWORD`; partial overrides
+fail rather than silently selecting the dogfood Brain. Credentials are held in
+memory as local workerd bindings and are never written to `.dev.vars`, argv,
+Vite's environment, or logs.
+
+The frontend is one Node process using Vite's API; do not wrap it in a nested
+`pnpm exec vp dev` process. Vite+'s CLI wrapper creates another process group,
+which can outlive the gateway after Ctrl+C. Both listeners close on SIGINT/SIGTERM;
+`PWA_DEV_PORT` optionally overrides the strict frontend port for parallel local runs.
+
+The frontend-only workflow is still available as
+`mise exec -- pnpm run dev:frontend`; it does not provide a gateway backend, so
+API requests are not expected to work there.
+
+For the gateway serving the **built** PWA (separate from the integrated dev
+workflow):
 
 ```sh
 cp worker/.dev.vars.example worker/.dev.vars
 mise exec -- pnpm exec vp -C worker dev --port 8787
 ```
 
-Rebuild the PWA to update the shell served by the Worker. Integrated
-frontend/gateway HMR is not wired yet. Run the Brain separately with:
+Rebuild the PWA to update the shell served by the Worker. Run the Brain
+separately with:
 
 ```sh
 mise exec -- pnpm exec vp run @remote-opencode/brain#dev

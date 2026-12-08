@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "vp run -r build",
-    "dev": "vp run @remote-opencode/contracts#build && vp -C pwa dev",
+    "dev": "node tooling/dev.ts",
+    "dev:frontend": "vp run @remote-opencode/contracts#build && vp -C pwa dev",
     "check:versions": "node tooling/check-versions.ts",
     "infra:plan": "pnpm run build && pnpm exec alchemy plan --stage production",
     "infra:deploy": "pnpm run build && pnpm exec alchemy deploy --stage production",

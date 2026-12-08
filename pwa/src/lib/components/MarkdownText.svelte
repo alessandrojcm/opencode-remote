@@ -30,6 +30,27 @@ const rendered = $derived(app.markdown(text));
   border-radius: 0.5rem;
   font-size: 0.875rem;
   line-height: 1.25rem;
+  font-family: var(--font-mono);
+}
+.markdown :global(.shiki) {
+  color: var(--shiki-light);
+  background-color: var(--shiki-light-bg);
+}
+.markdown :global(.shiki span) {
+  color: var(--shiki-light);
+  background-color: transparent;
+}
+:global(.dark) .markdown :global(.shiki) {
+  color: var(--shiki-dark);
+  background-color: var(--shiki-dark-bg);
+}
+:global(.dark) .markdown :global(.shiki span) {
+  color: var(--shiki-dark);
+}
+.markdown :global(pre.shiki),
+:global(.dark) .markdown :global(pre.shiki) {
+  background-color: var(--card);
+  border: 1px solid var(--border);
 }
 .markdown :global(table) {
   display: block;

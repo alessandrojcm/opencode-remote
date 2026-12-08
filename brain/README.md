@@ -16,12 +16,24 @@ resolution. Attachment accepts credential-free GitHub HTTPS URLs and refuses a n
 destination, including an existing unmanaged OpenCode config directory. Git uses the Sprite's
 configured Connector; no PAT is copied by this service.
 
+The current authentication direction is the native Sprites GitHub OAuth
+Connector. Ticket 36's [2026-11-05 probe](../.scratch/remote-opencode/research/live-36-20261105.md)
+verified native REST access but smart-HTTP Git through its documented gateway
+returned GitHub REST 404. This leaves real GitHub Config repo clone/push/sync
+acceptance blocked; the historical PAT/Custom API setup is not an approved
+fallback. Fixture-local upstreams prove Git/recovery behavior, not that transport.
+
 At boot, after startup sync and before OpenCode starts, `brain.config/recoveryStatus` exposes an
 unverified candidate containing a random boot ID and the clean revision (or null for an absent
 repo) of each Config repo. The User must validate the running Brain after that fresh restart and
 explicitly confirm the exact boot ID and revisions with `acknowledged: true`. Confirmation rechecks
-Git state and publishes `config-state/verified-checkpoint-v1.json` atomically; it never imports a
-legacy `known-good.json`. A later boot retains the old verified checkpoint until the User replaces it.
+Git state and publishes `config-state/verified-checkpoint-v2.json` atomically (one rename): the
+verified revisions together with this Service's own Config roots (`roots.skills`,
+`roots.opencode`), taken from the trusted Service configuration and never from RPC caller paths.
+It never imports a legacy `known-good.json`, and a legacy `verified-checkpoint-v1.json` (no roots)
+is neither read nor migrated: the User must confirm a fresh boot again to publish a v2 target. The
+RPC still reports the v1 checkpoint shape. A later boot retains the old verified checkpoint until
+the User replaces it.
 Plugin health is not proof of the loaded generation: a failed reload can retain an older plugin.
 Observed customization edits, Config repo or system credential mutations, plugin reactivation and Service SIGHUP
 invalidate the current candidate, not a previously verified checkpoint. Watch failure invalidates
@@ -31,10 +43,16 @@ race-free containment against trusted same-uid code; external symlink targets ar
 The dedicated authenticated `POST /api/recovery/config` Worker endpoint runs only the fixed
 `brain/bin/brain-recover.mjs` command through Sprites exec, independently of OpenCode. The release
 must install that file and `brain/bin/recovery-git.mjs` at `/home/sprite/remote-opencode/brain/bin`;
-it requires Node and Git on PATH, the default Sprite home/config paths and `/srv/brain` state. It
-rejects missing or invalid verified checkpoints and refuses a formerly absent repo that is now
-nonempty. It preflights both repos before `sprite-env services stop brain`, waits for the wrapper's
-cleanup, writes recovery pins, rechecks Git state, restores the verified commits on new attached
+the dogfood bootstrap links `~/remote-opencode` to the current runtime symlink (refusing a
+non-symlink), and the command runs through that link (`import.meta.main`). It requires Node and Git
+on PATH and reads `config-state` under `BRAIN_DIRECTORY` (default `/srv/brain`; Sprites exec
+supplies no environment). It restores only the roots recorded in the v2 target, which must be
+absolute normalized paths outside the state directory, with neither root equal to or inside the
+other. It rejects missing, legacy or
+invalid verified checkpoints and refuses a formerly absent repo that is now nonempty. It preflights
+both repos before `sprite-env services stop brain`; a refused stop counts as stopped only when
+`sprite-env services get brain` confirms `failed` or `stopped` (a crashed Brain that exhausted its
+restarts). It waits for the wrapper's cleanup, writes recovery pins, rechecks Git state, restores the verified commits on new attached
 `recovery-active-*` branches, and calls `sprite-env services restart brain`. The active branch tracks
 the previous branch's upstream when one existed; the old branch is never moved or pushed.
 `config-state/recovery-pins/{skills,opencode}.json` contains `{ "version": 1, "revision": <sha-or-null> }`;
@@ -46,8 +64,10 @@ attempts a best-effort restart without retrying Git mutations. A pin or restore 
 reported as failure even if restart succeeds; if both restoration and restart fail, the original
 failure is retained. Pins may be incomplete if writing them failed before any checkout, so startup
 sync can still run for an unpinned repo. Service state can be stopped, running, or unknown after any
-failure or lost exec connection; inspect locally before retrying. A stale
-`config-state/recovery.lock` from a killed command requires operator review.
+failure or lost exec connection; inspect locally before retrying. Recovery holds
+`config-state/recovery.lock` throughout, and a Brain that starts meanwhile (supervisor backoff or
+an HTTP wake) waits for the lock, without a timeout, before startup sync touches Git. A stale
+lock from a killed command therefore also blocks Brain startup and requires operator review.
 
 The Git primitive retains the original HEAD in a `recovery-rescue-*`
 branch and staged, unstaged and untracked edits in `refs/brain-recovery/<id>` (also in Git's stash).
@@ -59,6 +79,13 @@ from these RPCs. Blueprint names are discovery only, not a
 Blueprint format, version or Secret-injection contract.
 
 ## Project Secrets
+
+The RPC/storage implementation described here is age-specific. The accepted
+[Blueprint/fnox contract](../docs/blueprints.md) (ticket 27, 2026-11-05) changes the
+future lifecycle design: Projects own fnox/providers, development plaintext is
+allowed, and live-service Doppler values use a Lua Connector with explicitly
+selected Sandbox access. Existing ciphertext/APIs stay unchanged. That contract
+does not implement generic provider mutation or prove runtime/Connector delivery.
 
 Project Secrets belong in the application's own repository, not the OpenCode Config repo (User
 decision, 2026-10-28). The `brain.secrets` named `list`, `set` and `remove` RPC inputs require an
@@ -88,8 +115,10 @@ Cloning the Project repo recovers ciphertext, not the decryption identity. Confi
 path for the current host: an explicit fnox provider `key_file` overrides `FNOX_AGE_KEY_FILE`.
 Deleting a current entry does not erase historical ciphertext from Git.
 
-This is storage and management, not runtime injection. Blueprint name resolution, private-key
-provisioning and delivery to Sandbox processes remain deferred; no Settings UI is added here.
+This is storage and management, not runtime injection. Ticket 27 settles fnox
+installation/interactive activation and Project ownership, without a product key
+provisioning or Brain-to-Sandbox Secret injection pipeline. Those lifecycle/Lua
+paths still need implementation and live acceptance; no Settings UI is added here.
 
 ### Brain system credential
 
@@ -113,18 +142,23 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
   mise exec -- node brain/dist/index.mjs
 ```
 
-| Variable                                 | Meaning                                                                                                     |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                   |
-| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                              |
-| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                   |
-| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                      |
-| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                   |
-| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                   |
-| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                              |
-| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                                    |
-| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller. |
-| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                              |
+| Variable                                 | Meaning                                                                                                      |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                    |
+| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                               |
+| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                    |
+| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                       |
+| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                    |
+| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                    |
+| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                               |
+| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                                     |
+| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller.  |
+| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                               |
+| `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`.      |
+| `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when both below set. |
+| `BRAIN_SPRITES_ORG`                      | The Sprites organisation new Sandboxes' `sprite proxy` reaches. Creation also needs the token file above.    |
+| `BRAIN_SPRITE_CLI`                       | The `sprite` CLI the generated ssh ProxyCommand runs; default `sprite` on PATH.                              |
+| `BRAIN_GITHUB_GATEWAY`                   | The Brain's GitHub Connector `gateway_base_url`, for the repository picker; unset means no picker.           |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).
@@ -146,14 +180,80 @@ printed after all of that, so it means ready. `/srv/brain` must be writable by t
 }
 ```
 
-Routes stand in for Project records until ticket 37's Project creation owns them; do not add a
-second lifecycle here. Each Sandbox is reached through `SandboxTransports.layer`, ssh to
+Provisioned routes remain for fixtures and the dogfood pair; Projects created through
+`brain.lifecycle` (below) add their own routes from their records at boot, so do not add a second
+lifecycle here. Each Sandbox is reached through `SandboxTransports.layer`, ssh to
 `<host>`; the ControlMaster and `sprite proxy` ProxyCommand belong to the Brain's ssh
 configuration (base setup), not to this package. A top-level `"pluginMirror": "none"` marks a
 local fixture whose Sandboxes share the Brain's disk: the composition root then provides
 `PluginMirror.layerNoop` instead of copying (mirroring a directory onto itself retriggers its
 watches). The default is `"copy"`. Settings are read with Effect `Config` (`brainConfig` in
 `src/config.ts`); a missing password or bad routes file fails with `BrainConfigError`.
+
+## Projects and Blueprint builds
+
+`brain.lifecycle` (`src/lifecycle/`, RPC `BrainLifecycleRpc` in contracts) implements
+[the Blueprint contract](../docs/blueprints.md) for Project creation (ticket 37). It registers no
+agent tools. Builds run in the server (`ProjectLifecycle`, through `BrainHost`), so a plugin reload
+never interrupts one.
+
+- **Blueprints** (`blueprint.ts`, `blueprints.ts`): `<config>/blueprints/<id>.kdl`, parsed with
+  `@bgotink/kdl` (KDL 2) and read on every call. The version is SHA-256 of a canonical encoding of the
+  validated build definition. Scripts are checked with `bash -n`, never run. Diagnostics name the
+  file/field/line and do not echo source.
+- **Records** (`project-store.ts`): `$XDG_STATE_HOME/opencode/remote-opencode/projects.json`,
+  replaced by rename. Each record holds the desired setup (revision-counted; editing runs nothing),
+  the captured snapshot every build stage used, per-script attempted/successful versions, the current
+  Sandbox and the resources a build made or may have made. At boot, available Projects' routes join
+  the routes file's before the seams start, and a build left `running` becomes `interrupted`.
+  Nothing is replayed automatically.
+- **Create** validates everything before any Sprite exists, saves the record, then builds in the
+  background under a `lifecycle` hold: `sandbox` → `transport` → `base` → `blueprint` → `checkout` →
+  `setup` → `route`. Blueprint and Project script exits are warnings, with output discarded.
+  Sprite, ssh, base-setup, clone and route failures are fatal and recorded at their stage. A Sprite is
+  recorded as `requested` before its create call, so an unanswered create stays accounted for.
+  Nothing is deleted automatically. `cancel` interrupts a build the same way. Repositories that are
+  attached Config repos are refused.
+- **Provisioning** (`provisioner.ts`, `SandboxProvisioner`): `layer` creates a private Sprite with
+  `remote-opencode` labels (plus `remote-opencode-secrets` only when the User selects the Secrets
+  Connector for the Project). It then uses Sprites exec once to install sshd/rsync/git, guard
+  `.bashrc` `bind` lines and authorize the Brain's own key. The sshd config is kept equal to
+  `tooling/dogfood/setup-sshd.sh` by its test. The Brain writes
+  `remote-opencode/sandbox-ssh/{config,hosts/<name>.conf,known_hosts/<name>,proxy}`, and the transport
+  reaches unlisted `sbx-*` Sandboxes with `-F` on that config. The ProxyCommand reads
+  `BRAIN_SANDBOX_TOKEN_FILE` at each connection. The token is read once at boot for Sprites API calls,
+  so a replacement needs a restart. `layerLocal` serves shared-disk fixtures.
+- **Base setup** (`base-setup.ts`): the pinned fs agent through `SandboxFsAgent.install`, fnox
+  `1.40.0` (through the signature-verified mise installer when absent), the Lua Connector provider at
+  `~/.local/share/remote-opencode/fnox/sprites-connector.lua`, and a managed `~/.bash_profile` region
+  that runs `fnox activate bash` in interactive shells only. A new profile first sources
+  `.bash_login`/`.profile`, as bash did before it existed. The provider calls
+  `<gateway>/v3/configs/config/secret` with no Authorization header. Projects opt in from their own
+  `fnox.toml` (example in the module's doc comment).
+- **Status** reports desired versus captured Blueprint/setup versions. `outOfDate` is `null` when
+  unknown, and a broken desired Blueprint is a `configurationError` that keeps the Sandbox. `fnoxStatus`
+  reports requirement names declared in the Project's `fnox.toml`, never values.
+
+`test/lifecycle.test.ts` covers the pipeline over Layers. `test/brain-lifecycle.test.ts` creates a
+Project through the emitted Brain with the fake ssh and real base setup. `test/base-setup.test.ts`
+runs the real fnox activation and Lua provider against a fake gateway. `test/live/lifecycle.ts` is the opt-in, resource-creating real-Sprite acceptance. It creates one
+`sbx-hello-world-*` Sprite through the real pipeline from a public repository, then destroys only
+Sprites it created:
+
+```sh
+BRAIN_LIVE_SPRITES_ORG=<org> mise exec -- fnox --no-daemon exec -- \
+  pnpm --filter @remote-opencode/brain test:live:lifecycle
+```
+
+It passed on 2026-11-10. Setting `BRAIN_LIVE_SECRETS_{GATEWAY,PROJECT,CONFIG,NAME,SHA256}` adds the
+Secrets Connector checks: the Project is created with `secretsConnector`, and its `fnox.toml` reads a
+test-only Doppler value through the Connector under the `live` profile, comparing only SHA-256s.
+Sprites has no native Doppler Connector, and the public API does not document creating a Custom
+API one. Create it in the dashboard (Custom API, base URL `https://api.doppler.com`, Bearer header,
+test URL `/v3/me`, a read-only service token for an isolated config, not a branch of a real one),
+then set its policy through the API to `sprite_labels: ["remote-opencode-secrets"]` and
+`allowed_endpoints: ["/v3/configs/config/secret"]`. Clones of private repositories remain
+unverified: ticket 36 found the native GitHub Connector does not carry smart-HTTP.
 
 ## Brain plugins, holds and crash cleanup
 
@@ -204,9 +304,14 @@ anything can start a turn, the boot runs `sweepLine` on each configured Sandbox,
 process session of every earlier boot's file whose pid still has the recorded start time (a reused
 pid is left alone), so a resumed turn never runs beside the command it interrupted. A Sandbox that
 cannot be swept within a minute is logged and skipped. On a Sprite, run the Brain through
-`bin/brain-service` (the Service command): when the server exits for any reason it kills every
-process still carrying its run's `BRAIN_SERVICE_RUN` (ssh clients, the ControlMaster and its
-`sprite proxy`), so the runtime can restart the Service at once.
+`bin/brain-service` (the Service command). There is one Brain Service per Sprite: before starting
+the server, and again when it exits for any reason, the wrapper kills every readable process
+carrying any `BRAIN_SERVICE_RUN`, not only its own run's (ssh clients, the ControlMaster and its
+`sprite proxy`), so the runtime can restart the Service at once. Earlier runs matter because a
+`services restart` can kill a wrapper before its cleanup while the old teardown still starts a
+ControlMaster that the next run would share through the ControlPath (ticket 32 live run). The
+ControlMaster rewrites its environ for its process title, so it is found through its
+ProxyCommand: killing the `sprite proxy` ends the master's connection.
 
 The routed spawner also stops the remote session when a process's scope closes;
 the transport's own finalizer only ends the local ssh client. A disconnected
@@ -293,7 +398,8 @@ identity is the exact npm version the Brain pins (`dependencies` in `package.jso
   the winner's directory, which the line then removes. Old versions stay; cleanup is deferred.
 - Sandboxes need `npm` on `SANDBOX_PATH` and registry access. Sprites ship `/.sprite/bin/npm`;
   the dogfood Sandbox also has its pinned Node in `~/.local/bin` (verified 2026-10-29: npm 11.20,
-  registry install about 1 s).
+  registry install about 1 s). A fresh Sprite installed and launched the pin over ssh with only the
+  image's `/.sprite/bin` Node 24.22/npm 12.0 (ticket 53 live smoke, 2026-11-05).
 - `BRAIN_FS_AGENT_PACKAGE` replaces the `npm install` argument (not the version) with, for
   example, an `npm pack` tarball of the same version. Tests and the emitted-Brain harness use
   `test/fs-agent-package.ts`'s tarball and their own install roots, so they never hit the registry
@@ -301,6 +407,14 @@ identity is the exact npm version the Brain pins (`dependencies` in `package.jso
 
 `test/sandbox-fs-agent.test.ts` is the contract over the local transport and the fake ssh.
 `test/live/fs-agent.ts`, part of `test:live`, installs the registry package on a real Sandbox.
+
+The Brain also imports the workspace fs agent's library entry, which imports its optional
+`effect` peer. The Brain runtime is installed with `--prod`, where the agent's `effect`
+devDependency is absent, so the root `pnpm-workspace.yaml` adds `effect` through a
+`packageExtensions` dependency (`tooling/test/runtime-install.test.ts`); `check:versions` requires
+it to equal the pinned Effect. This is workspace install
+configuration only: it does not change the published fs agent 0.1.2 manifest that Sandboxes
+install.
 
 `test/sandbox-files.test.ts` is the interface contract; it runs against the local adapter, the RPC
 adapter in process (`RpcTest`) and the agent over the local transport. A new backend joins that
@@ -330,7 +444,11 @@ Each seam has one contract suite run against every Layer: `transport.test.ts`
 and a fake OpenAI-compatible model (`fake-model.ts`, so real turns and `shell` tool calls run
 offline): control RPC before any Project, the guard under global `-*` and Project `-brain.*`,
 reload failures, a mid-turn `brain.task` reload and a SIGKILL mid-command with the sweep. The
-Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only.
+Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only
+(they skip on macOS, so a Mac run does not prove them). Because the real wrapper kills every
+tagged run, run those tests on a disposable host only, never beside a live Brain: before each
+wrapper launch they fail closed, naming the pids, when another readable process carries a
+`BRAIN_SERVICE_RUN` they did not start. That check is a qualification, not a race-free guard.
 `test/fake-ssh.ts` is an `ssh` (passed as `SandboxTransports.layer(() => ({ command }))`, or on
 `PATH` for the emitted Brain) that records each host and remote line, then runs the line locally.
 Only the ssh transport's own tests, the `SandboxFsAgent` contract and the emitted-Brain integration use it. `test/brain.test.ts` boots the emitted Brain with two git Projects routed to
@@ -347,6 +465,25 @@ transport against a real Sandbox, and installs the pinned fs agent there from th
 ```sh
 BRAIN_LIVE_SANDBOX=sbx-… mise exec -- pnpm --filter @remote-opencode/brain test:live
 ```
+
+From a laptop, give the Sandbox the key-only sshd described under
+[Project Secret live acceptance](#project-secret-live-acceptance) (a fresh Sprite image also
+needs `openssh-server`/`rsync` and its `.bashrc` `bind` lines guarded). The suites call plain
+`ssh <name>`, so put a temporary `ssh` shim on `PATH` that runs `/usr/bin/ssh -F <isolated
+config> "$@"` rather than editing `~/.ssh/config`. Configure that sshd with
+`tooling/dogfood/setup-sshd.sh`, which sets `PerSourcePenalties no`: every `sprite proxy`
+connection comes from one address and opens an extra unauthenticated connection, so the image's
+default OpenSSH 10.2 penalties would refuse all ssh for 16 s after a burst. Behind `sprite proxy`
+that shows up as a hang, not an error ([ticket 53](../.scratch/remote-opencode/issues/53-sandbox-fs-agent-install-and-launch.md#answer)).
+Live suites that need an fs agent on the Sandbox must pass `pinnedFsAgent`; `agentBackend`'s
+default tarball exists only locally. With ControlMaster, keep `ControlPath` short (for example
+`/tmp/x-%C`); macOS rejects socket paths of 104 bytes or more.
+
+`test/live/task-continuity.ts` is a separate opt-in driver for ticket 32's Task continuity
+checks, not part of any test project. It runs on a Brain as its own Sprite Service, restarts and
+crashes the `brain` Service and rewrites its OpenCode config, so use it only against a disposable
+Brain Service, never `brain-dogfood`; see
+[the live 32 run](../.scratch/remote-opencode/research/live-32-20261105.md#harness).
 
 The ticket 31 live run (`.scratch/remote-opencode/issues/31-routed-brain-runtime.md`, Answer)
 records the rest of the real-Sprite checks. OpenSSH exits 255 when the remote command dies by a

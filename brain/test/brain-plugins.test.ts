@@ -69,6 +69,7 @@ const host = Layer.effect(
           Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
         syncAll: Effect.succeed([]),
         discoverBlueprints: Effect.succeed([]),
+        origin: () => Effect.succeed(undefined),
       },
       configRecovery: {
         status: Effect.succeed({
@@ -101,6 +102,17 @@ const host = Layer.effect(
       setConfigSyncError: () => Effect.void,
       customizationStatus: Effect.succeed({ plugins: [] }),
       holds: yield* TaskHolds,
+      lifecycle: {
+        blueprints: Effect.succeed([]),
+        repositories: Effect.succeed([]),
+        create: () => Effect.die("unused"),
+        editSetup: () => Effect.die("unused"),
+        projects: Effect.succeed([]),
+        status: () => Effect.die("unused"),
+        cancel: () => Effect.die("unused"),
+        fnoxStatus: () => Effect.die("unused"),
+        awaitBuild: () => Effect.void,
+      },
     });
   }),
 ).pipe(Layer.provide(TaskHolds.layer()), Layer.provide(SpriteTasks.layerMemory));

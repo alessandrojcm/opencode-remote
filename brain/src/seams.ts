@@ -7,7 +7,8 @@ import { BrainPluginGuard, type BrainPluginGuardInterface } from "./brain-plugin
 import { PluginGuard, type PluginWarnings } from "./plugins/guard.ts";
 import { PluginMirror } from "./plugins/mirror.ts";
 import { routedPluginSourceReplacement } from "./plugins/source.ts";
-import { SandboxFileBackend } from "./files/sandbox-files.ts";
+import { SandboxFileBackend, type SandboxFiles } from "./files/sandbox-files.ts";
+import { SandboxFsAgent, type SandboxFsAgentInterface } from "./files/sandbox-fs-agent.ts";
 import { routedEnvironmentReplacement } from "./routing/environment.ts";
 import { routedProjectReplacement } from "./routing/project.ts";
 import { routedPersistentPtyReplacement, routedPtyReplacement } from "./routing/pty.ts";
@@ -22,7 +23,12 @@ import {
   SandboxSweepError,
   sweepEarlierBoots,
 } from "./routing/spawner.ts";
-import { BrainProcess, SandboxTransports } from "./routing/transport.ts";
+import {
+  BrainProcess,
+  SandboxTransports,
+  type SandboxTransport,
+  type SshOptions,
+} from "./routing/transport.ts";
 import { ProjectSecrets, type ProjectSecretsInterface } from "./config-repos/project-secrets.ts";
 import { ConfigRepoLock } from "./config-repos/config-repos.ts";
 import { FnoxAge } from "./config-repos/fnox-age.ts";
@@ -32,8 +38,10 @@ export interface SeamOptions {
   readonly routes: RoutesFile;
   readonly dataDirectory: string;
   readonly stateDirectory: string;
-  /** The Sandbox file backend; production uses `agentFileBackend`. */
-  readonly files: Layer.Layer<SandboxFileBackend, never, SandboxTransports>;
+  /** The Sandbox file backend and fs agent; production uses `agentFileBackend` on `SandboxFsAgent`. */
+  readonly files: Layer.Layer<SandboxFileBackend | SandboxFsAgent, never, SandboxTransports>;
+  /** ssh settings for a Sandbox the routes file does not list (those Project creation made). */
+  readonly sandboxSsh?: (sandbox: string) => SshOptions | undefined;
   /** Whether config removes may switch off guarded Brain plugins (the debugging escape hatch). */
   readonly brainPluginGuard?: "on" | "off";
 }
@@ -41,6 +49,10 @@ export interface SeamOptions {
 export interface RoutedSeams {
   readonly projectSecrets: ProjectSecretsInterface;
   readonly router: Router;
+  /** The same transports, files and fs agent every seam uses, for Project lifecycle work. */
+  readonly transports: (sandbox: string) => SandboxTransport;
+  readonly files: (sandbox: string) => SandboxFiles;
+  readonly fsAgent: SandboxFsAgentInterface;
   readonly guard: PluginWarnings;
   /** Shared with the Brain plugin loader, which records what it registers. */
   readonly brainPlugins: BrainPluginGuardInterface;
@@ -67,7 +79,9 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
     const platform = Layer.mergeAll(BrainSpawner.layer, BrainProcess.layer, NodeFileSystem.layer);
 
     const base = Layer.mergeAll(
-      SandboxTransports.layer((sandbox) => sandboxes[sandbox]?.ssh),
+      SandboxTransports.layer(
+        (sandbox) => sandboxes[sandbox]?.ssh ?? options.sandboxSsh?.(sandbox),
+      ),
       SandboxRouter.layer({
         routes: options.routes.routes,
         dataDirectory: options.dataDirectory,
@@ -137,6 +151,9 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
 
         return Seams.of({
           projectSecrets: yield* ProjectSecrets,
+          transports: yield* SandboxTransports,
+          files: yield* SandboxFileBackend,
+          fsAgent: yield* SandboxFsAgent,
           sweepSandboxes,
           router: yield* SandboxRouter,
           guard: yield* PluginGuard,

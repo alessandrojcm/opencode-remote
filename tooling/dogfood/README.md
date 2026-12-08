@@ -181,7 +181,11 @@ or automatically initializing a remote workspace.
 After the parent uploads public keys to `<owned-dir>/authorized_keys`, run
 `bash setup-sshd.sh <absolute-owned-dir>`. The script keeps its generated host
 key (and `ssh_host_ed25519_key.pub`) in that directory and updates a key-only
-root `sshd` Sprite Service bound only to `127.0.0.1:2222`.
+root `sshd` Sprite Service bound only to `127.0.0.1:2222`. It sets
+`PerSourcePenalties no`, because all `sprite proxy` connections share one source
+address and each opens an extra unauthenticated connection. Without it, bursts
+trigger a 16 s refusal of all ssh, which appears as a hang behind the proxy.
+Existing Sandboxes pick this up on the next apply.
 
 ## Brain Service contract
 
@@ -199,6 +203,8 @@ The only fixed configuration paths are:
   when a private SSH configuration is required)
 - `~/.config/remote-opencode-dogfood/brain-password`
 - `~/.config/remote-opencode-dogfood/sandbox-token`
+- `~/.config/remote-opencode-dogfood/sprites-org` (non-secret organisation for Project creation;
+  the entrypoint exports it as `BRAIN_SPRITES_ORG`, with `BRAIN_SPRITE_CLI` set to `~/.local/bin/sprite`)
 - `~/.config/remote-opencode-dogfood/ssh-key` and `ssh-config` (owned by the
   parent; the entrypoint neither reads nor copies them)
 

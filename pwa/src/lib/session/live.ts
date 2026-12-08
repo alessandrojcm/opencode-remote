@@ -1,6 +1,8 @@
 import {
   Session,
   type Agent,
+  type Command,
+  type Skill,
   type Form,
   type Model,
   type OpenCodeEvent,
@@ -23,7 +25,7 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { ApiError, OpenCodeTransport } from "./opencode.js";
+import { ApiError, OpenCodeTransport, type PromptContext } from "./opencode.js";
 import { patchText } from "./events.js";
 
 export interface Destination {
@@ -44,6 +46,8 @@ export interface SessionState {
   readonly sessions: readonly Session.Info[];
   readonly models: readonly Model.Info[];
   readonly agents: readonly Agent.Info[];
+  readonly commands: readonly Command.Info[];
+  readonly skills: readonly Skill.Info[];
   readonly permissions: readonly Permission.Request[];
   readonly forms: readonly Form.Info[];
   readonly running: boolean;
@@ -53,6 +57,9 @@ export interface SessionState {
 export const initialState: SessionState = {
   revertEventRevision: 0,
   connection: "loading",
+  session: undefined,
+  error: undefined,
+  version: undefined,
   messages: [],
   pending: false,
   waking: false,
@@ -61,6 +68,8 @@ export const initialState: SessionState = {
   sessions: [],
   models: [],
   agents: [],
+  commands: [],
+  skills: [],
   permissions: [],
   forms: [],
   running: false,
@@ -73,6 +82,17 @@ function belongsTo(event: OpenCodeEvent, state: SessionState, target: Destinatio
 
   if (directory && event.location && event.location.directory !== directory) return false;
 
+  if (
+    [
+      "command.updated",
+      "skill.updated",
+      "agent.updated",
+      "model.updated",
+      "config.updated",
+    ].includes(event.type)
+  )
+    return true;
+
   if (event.type === "form.created") return !sessionID || event.data.form.sessionID === sessionID;
 
   return "sessionID" in event.data && (!sessionID || event.data.sessionID === sessionID);
@@ -82,7 +102,19 @@ export interface LiveSessionInterface {
   readonly state: Effect.Effect<SessionState>;
   readonly changes: Stream.Stream<SessionState>;
   readonly open: (destination: Destination) => Effect.Effect<void>;
-  readonly send: (text: string, paths?: readonly string[]) => Effect.Effect<boolean>;
+  readonly send: (
+    text: string,
+    paths?: readonly string[],
+    context?: PromptContext,
+  ) => Effect.Effect<boolean>;
+  readonly runCommand: (
+    name: string,
+    text: string,
+    paths?: readonly string[],
+    context?: PromptContext,
+  ) => Effect.Effect<boolean>;
+  readonly compact: Effect.Effect<boolean>;
+  readonly shell: (command: string) => Effect.Effect<boolean>;
   readonly interrupt: Effect.Effect<boolean>;
   readonly visible: (visible: boolean) => Effect.Effect<void>;
   readonly refresh: Effect.Effect<void>;
@@ -397,8 +429,24 @@ export class LiveSession extends Context.Service<LiveSession, LiveSessionInterfa
           action((session) => transport.agent(session.location.directory, session.id, agent)),
         model: (model) =>
           action((session) => transport.model(session.location.directory, session.id, model)),
-        send: (text, paths = []) =>
-          action((session) => transport.send(session.location.directory, session.id, text, paths)),
+        send: (text, paths = [], context) =>
+          action((session) =>
+            transport.send(session.location.directory, session.id, text, paths, context),
+          ),
+        runCommand: (name, text, paths = [], context) =>
+          action((session) =>
+            transport.runCommand(
+              session.location.directory,
+              session.id,
+              name,
+              text,
+              paths,
+              context,
+            ),
+          ),
+        compact: action((session) => transport.compact(session.location.directory, session.id)),
+        shell: (text) =>
+          action((session) => transport.shell(session.location.directory, session.id, text)),
         interrupt: action((session) => transport.interrupt(session.location.directory, session.id)),
       });
     }),

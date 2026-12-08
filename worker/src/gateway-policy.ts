@@ -10,11 +10,16 @@ export type GatewayOperation =
   | "projects"
   | "models"
   | "agents"
+  | "commands"
+  | "skills"
   | "session.list"
   | "session.active"
   | "session.create"
   | "session.get"
   | "session.prompt"
+  | "session.command"
+  | "session.compact"
+  | "session.shell"
   | "session.interrupt"
   | "session.agent"
   | "session.model"
@@ -93,6 +98,8 @@ const routes: readonly GatewayRoute[] = [
   route("projects", "GET", "/api/project", "global"),
   route("models", "GET", "/api/model", "project"),
   route("agents", "GET", "/api/agent", "project"),
+  route("commands", "GET", "/api/command", "project"),
+  route("skills", "GET", "/api/skill", "project"),
   route("session.list", "GET", "/api/session", "project", {
     query: ["limit", "order", "search", "parentID", "archived", "cursor"],
   }),
@@ -103,6 +110,15 @@ const routes: readonly GatewayRoute[] = [
   }),
   route("session.prompt", "POST", "/api/session/:sessionID/prompt", "session", {
     body: ["id", "text", "files", "agents", "skills", "metadata", "delivery", "resume"],
+  }),
+  route("session.command", "POST", "/api/session/:sessionID/command", "session", {
+    body: ["name", "text", "files", "agents", "skills", "delivery"],
+  }),
+  route("session.compact", "POST", "/api/session/:sessionID/compact", "session", {
+    body: ["id", "delivery"],
+  }),
+  route("session.shell", "POST", "/api/session/:sessionID/shell", "session", {
+    body: ["id", "command"],
   }),
   route("session.interrupt", "POST", "/api/session/:sessionID/interrupt", "session"),
   route("session.agent", "POST", "/api/session/:sessionID/agent", "session", { body: ["agent"] }),

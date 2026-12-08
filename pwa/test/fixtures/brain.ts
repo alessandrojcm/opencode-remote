@@ -1,11 +1,22 @@
 import { Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { SessionMessage, Form, Permission, Model, Agent } from "@opencode/client/effect";
+import {
+  SessionMessage,
+  Form,
+  Permission,
+  Model,
+  Agent,
+  Command,
+  Skill,
+} from "@opencode/client/effect";
 import type { Schema } from "effect";
 
 export const directory = "/projects/one";
 export const sessionID = "ses_one";
 const tokens = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+
+/** `session.create` body keys the Worker admits (`worker/src/gateway-policy.ts`). */
+const gatewaySessionCreateKeys = ["title", "agent", "model", "metadata", "location", "permissions"];
 
 interface FixtureSelection {
   model?: Schema.Codec.Encoded<typeof Model.Ref>;
@@ -40,6 +51,8 @@ export function fixtureBrain() {
   const forms: Schema.Codec.Encoded<typeof Form.Info>[] = [];
   const models: Schema.Codec.Encoded<typeof Model.Info>[] = [];
   const agents: Schema.Codec.Encoded<typeof Agent.Info>[] = [];
+  const commands: Schema.Codec.Encoded<typeof Command.Info>[] = [];
+  const skills: Schema.Codec.Encoded<typeof Skill.Info>[] = [];
 
   const session = () => ({
     id: selectedID,
@@ -118,7 +131,43 @@ export function fixtureBrain() {
         data: path === "/api/model" ? models : agents,
       });
 
+    if (path === "/api/command" || path === "/api/skill")
+      return Response.json({
+        location: { directory },
+        data: path === "/api/command" ? commands : skills,
+      });
+
+    if (path.endsWith("/command") || path.endsWith("/shell")) {
+      running = true;
+      emit("session.execution.started", { sessionID });
+
+      return new Response(null, { status: 204 });
+    }
+
+    if (path.endsWith("/compact"))
+      return Response.json({
+        location: { directory },
+        data: {
+          id: "msg_compact",
+          sessionID,
+          type: "compaction",
+          payload: {},
+          delivery: "steer",
+          time: { created: 3 },
+        },
+      });
+
     if (path === "/api/session" && request.method === "POST") {
+      // Mirrors the gateway's deny-by-default `session.create` body allowlist: any other key,
+      // even null, and any other Location is rejected before reaching the Brain.
+      const body = await request.clone().json();
+
+      if (
+        Object.keys(body).some((key) => !gatewaySessionCreateKeys.includes(key)) ||
+        body.location?.directory !== directory
+      )
+        return new Response("Forbidden", { status: 403 });
+
       selectedID = "ses_new";
 
       return Response.json({ location: { directory }, data: session() });
@@ -202,6 +251,8 @@ export function fixtureBrain() {
     forms,
     models,
     agents,
+    commands,
+    skills,
     get connections() {
       return streams.size;
     },

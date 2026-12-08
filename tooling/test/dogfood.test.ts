@@ -18,8 +18,10 @@ import {
   provision,
   prepareOperator,
   quote,
+  recoveryInstallDirectory,
   remote,
   run,
+  runtimeDirectory,
   settings,
   stageRuntime,
   verify,
@@ -234,6 +236,10 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
   expect(lines).toContain("--frozen-lockfile");
   expect(lines).toContain("mv -Tf");
   expect(lines).toContain(`${configDirectory}/known_hosts`);
+  // The Control plane's fixed recovery command reaches the active release through this link.
+  expect(lines).toContain(`ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`);
+  expect(lines).toContain(`mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`);
+  expect(recoveryInstallDirectory).toBe("/home/sprite/remote-opencode");
 });
 
 test("missing token stops before running any command", () => {
@@ -289,6 +295,33 @@ test("Brain Service entrypoint fails closed when its runtime or credential files
   expect(result.stderr).toContain("Brain bootstrap prerequisite is missing");
 });
 
+test("Brain Service entrypoint passes the recorded organisation for Project creation", () => {
+  const home = fixture();
+  const config = path.join(home, ".config", "remote-opencode-dogfood");
+  const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+
+  for (const file of ["routes.json", "brain-password", "sandbox-token"])
+    writeFileSync(path.join(config, file), "x");
+  writeFileSync(path.join(config, "sprites-org"), "example-org");
+  // The entrypoint puts ~/.local/bin first; a no-op mkdir keeps it off this machine's /srv.
+  mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  writeFileSync(path.join(home, ".local", "bin", "mkdir"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  writeFileSync(
+    path.join(bin, "brain-service"),
+    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SPRITES_ORG" "$BRAIN_SPRITE_CLI"\n',
+    { mode: 0o700 },
+  );
+
+  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: home },
+  });
+
+  expect(result.stdout).toBe(`example-org|${home}/.local/bin/sprite`);
+});
+
 test("SSH Service startup recreates volatile state and reconciles a stopped definition", () => {
   const root = fixture();
   const bin = path.join(root, "bin");
@@ -313,6 +346,10 @@ fi
   const startup = readFileSync(path.join(config, "start-sshd.sh"), "utf8");
   expect(startup).toContain("install -d -m 755 /run/sshd");
   expect(startup).toContain('exec /usr/sbin/sshd -D -e -f "$1"');
+  // Every `sprite proxy` connection shares one source address, so penalties would block them all.
+  expect(readFileSync(path.join(config, "sshd_config"), "utf8")).toMatch(
+    /^PerSourcePenalties no$/m,
+  );
   const commands = readFileSync(log, "utf8");
   expect(commands).toContain("services delete sshd");
   expect(commands).not.toContain("services stop sshd");

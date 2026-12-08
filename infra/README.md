@@ -42,6 +42,32 @@ on the Sandbox. Operator keys/state are local in ignored `.dogfood/`. Cloudflare
 bindings and Connector grants were not changed, so these Sprites do not restore
 the PWA's backend. See the [bootstrap evidence and limits](../tooling/dogfood/README.md).
 
+On 2026-11-05 ticket 35's deployed acceptance made two User-approved Gateway
+writes (`alchemy deploy --stage production` from reviewed plans): a test deploy
+pointing `BRAIN_ORIGIN` at a temporary live35 Brain, then a restore deploy. The
+current production Worker version is `5588c506-3447-4272-9294-0776c3795a22`:
+the **new build** is retained, and `BRAIN_ORIGIN` again names the deleted
+`https://brain-session34-xmsi.sprites.app` origin, so there is still no
+connected Brain. `BRAIN_PASSWORD` and `BRAIN_SPRITE_TOKEN` were re-sent from the
+known keychain items; they are write-only, so the previous secret values are not
+claimed to be restored. `BRAIN_SPRITE_NAME` now exists as an empty binding, so
+the out-of-band Config recovery endpoint stays disabled. Access, the Organization, IdPs, policies, DNS/custom
+domain and certificates were unchanged; no Wrangler rollback was used. The three
+owned live35 Sprites were destroyed. That run's terminal and viewport evidence
+used desktop-Chromium phone-sized viewports, not a physical phone or iOS
+(ticket 49), and the known `fs.list` directory-symlink finding in ticket 35 is
+unchanged. See the [live 35 evidence](../.scratch/remote-opencode/research/live-35-20261105.md).
+
+On 2026-11-11 a User-approved production deploy (`alchemy deploy --stage production`,
+reviewed plan: the Gateway alone updated) shipped the current build. It pointed `BRAIN_ORIGIN` at
+the persistent `https://brain-dogfood-xmsi.sprites.app` and sent that Brain's own password,
+read from `~/.config/remote-opencode-dogfood/brain-password` on the Sprite. The keychain
+`BRAIN_PASSWORD` is a different, older value, so do not redeploy from it alone.
+`BRAIN_SPRITE_TOKEN`, Access, PIN, the policies and the empty `BRAIN_SPRITE_NAME` were noop.
+`/api/oc/api/info`, Project and Session listing and the live Session view then worked through
+Access from a browser. The ignored root `.env` now names the dogfood origin; still pass `BRAIN_PASSWORD` from the Sprite. Model-provider credentials on the dogfood Brain
+are separate and were failing at the time.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill

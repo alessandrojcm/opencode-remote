@@ -261,6 +261,26 @@ test("a Project Session can be created, prompted and interrupted without moving 
   });
 
   expect(rejected.status).toBe(403);
+
+  // Deny-by-default: a client-chosen ID or parent Session, null or not, never reaches the Brain.
+  for (const body of [
+    { id: null, parentID: null, location: { directory: "/projects/one" } },
+    { parentID: "ses_other_project", location: { directory: "/projects/one" } },
+    { id: "ses_chosen", location: { directory: "/projects/one" } },
+  ]) {
+    const forbidden = await request(
+      "/api/oc/api/session?location[directory]=/projects/one",
+      fetch,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+        body: JSON.stringify(body),
+      },
+    );
+
+    expect(forbidden.status, JSON.stringify(body)).toBe(403);
+  }
+
   expect(received).toHaveLength(3);
 });
 

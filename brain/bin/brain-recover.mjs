@@ -12,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { preflightRepositories, restoreRepositories } from "./recovery-git.mjs";
 
@@ -65,24 +64,60 @@ const whileStopped = (service, action) => {
   return result;
 };
 
-/** Called with fixed paths by the entrypoint; exposed only for local, server-free tests. */
-export function recover(paths, service) {
-  const lock = path.join(paths.state, "recovery.lock");
-  mkdirSync(lock); // Exclusive across overlapping requests; stale locks require operator review.
+/** Whether `child` is `parent` or lies beneath it; both are absolute and normalized. */
+const within = (parent, child) => {
+  const relative = path.relative(parent, child);
+
+  return (
+    relative === "" ||
+    (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
+  );
+};
+
+/** The verified roots must be absolute, normalized paths outside the state directory. */
+const root = (state, directory) => {
+  match(directory, /^\/[^\0]*$/);
+
+  if (path.resolve(directory) !== directory || within(state, directory))
+    throw new Error("Invalid checkpoint roots");
+
+  return directory;
+};
+
+/**
+ * Restores the one published recovery target in `state`: the User-verified revisions and the
+ * Config roots they were verified at, written together by one rename. Exported for local tests.
+ */
+export function recover(state, service) {
+  const lock = path.join(state, "recovery.lock");
+  // Exclusive across overlapping requests, and a Brain that starts meanwhile (supervisor backoff
+  // or an HTTP wake) waits for it before touching Git. Stale locks require operator review.
+  mkdirSync(lock);
 
   try {
     const checkpoint = JSON.parse(
-      readFileSync(path.join(paths.state, "verified-checkpoint-v1.json"), "utf8"),
+      readFileSync(path.join(state, "verified-checkpoint-v2.json"), "utf8"),
     );
 
     if (
-      !exactKeys(checkpoint, ["version", "verified", "bootId", "revisions"]) ||
-      checkpoint.version !== 1 ||
+      !exactKeys(checkpoint, ["version", "verified", "bootId", "revisions", "roots"]) ||
+      checkpoint.version !== 2 ||
       checkpoint.verified !== true ||
-      !exactKeys(checkpoint.revisions, ["skills", "opencode"])
+      !exactKeys(checkpoint.revisions, ["skills", "opencode"]) ||
+      !exactKeys(checkpoint.roots, ["skills", "opencode"])
     )
       throw new Error("Invalid checkpoint");
     match(checkpoint.bootId, boot);
+
+    const paths = {
+      skills: root(state, checkpoint.roots.skills),
+      opencode: root(state, checkpoint.roots.opencode),
+    };
+
+    // Disjoint repos: identical roots, or one root inside the other (either way), would make
+    // restoring one repo rewrite part of the other.
+    if (within(paths.skills, paths.opencode) || within(paths.opencode, paths.skills))
+      throw new Error("Invalid checkpoint roots");
 
     const repositories = ["skills", "opencode"].flatMap((kind) =>
       target(paths[kind], checkpoint.revisions[kind]),
@@ -92,7 +127,7 @@ export function recover(paths, service) {
 
     return whileStopped(service, () => {
       // Pins precede every checkout. Partial failures stay conservatively pinned on next boot.
-      const pins = path.join(paths.state, "recovery-pins");
+      const pins = path.join(state, "recovery-pins");
       mkdirSync(pins, { recursive: true });
 
       for (const kind of ["skills", "opencode"]) {
@@ -112,28 +147,35 @@ export function recover(paths, service) {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// `import.meta.main` also holds when Node reaches this file through a symlinked release.
+if (import.meta.main) {
   try {
     if (process.argv.length !== 2) throw new Error("Unexpected arguments");
-    recover(
-      {
-        skills: "/home/sprite/.agents",
-        opencode: "/home/sprite/.config/opencode",
-        state: "/srv/brain/config-state",
+    // Same default as the Brain's BRAIN_DIRECTORY. Sprites exec supplies no environment.
+    const state = path.join(process.env.BRAIN_DIRECTORY || "/srv/brain", "config-state");
+
+    const service = (...args) =>
+      execFileSync("sprite-env", ["services", ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 60000,
+      });
+
+    recover(state, {
+      stop: () => {
+        try {
+          service("stop", "brain");
+        } catch (error) {
+          // `stop` refuses a Service that is not running, such as a crashed Brain that exhausted
+          // its restarts. Only a confirmed stopped or failed state counts as stopped.
+          // A Brain the runtime starts meanwhile waits for the recovery lock before any Git access.
+          const { state: current } = JSON.parse(service("get", "brain"));
+
+          if (current?.status !== "failed" && current?.status !== "stopped") throw error;
+        }
       },
-      {
-        stop: () =>
-          execFileSync("sprite-env", ["services", "stop", "brain"], {
-            stdio: "ignore",
-            timeout: 60000,
-          }),
-        restart: () =>
-          execFileSync("sprite-env", ["services", "restart", "brain"], {
-            stdio: "ignore",
-            timeout: 60000,
-          }),
-      },
-    );
+      restart: () => service("restart", "brain"),
+    });
   } catch {
     // Git, service output and checkpoint contents can contain secrets: never forward them.
     process.stderr.write(

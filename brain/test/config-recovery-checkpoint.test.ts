@@ -1,9 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Layer, ManagedRuntime } from "effect";
+import { Effect, FileSystem, Layer, ManagedRuntime } from "effect";
+import * as PlatformError from "effect/PlatformError";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import {
   ConfigRepoLock,
@@ -47,12 +56,15 @@ for (const [name, layer] of [
   ["test", ConfigRecovery.layerTest],
 ] as const) {
   describe(`${name} ConfigRecovery contract`, () => {
-    const runtime = (paths: ConfigRepoPaths) =>
+    const runtime = (
+      paths: ConfigRepoPaths,
+      files: Layer.Layer<Layer.Success<typeof NodeServices.layer>> = NodeServices.layer,
+    ) =>
       ManagedRuntime.make(
         layer(paths).pipe(
           Layer.provideMerge(ConfigRepos.layerTest(paths)),
           Layer.provideMerge(ConfigRepoLock.layer),
-          Layer.provide(NodeServices.layer),
+          Layer.provide(files),
         ),
       );
 
@@ -67,7 +79,7 @@ for (const [name, layer] of [
         expect(status.candidate.valid).toBe(true);
         expect(status.candidate.verified).toBe(false);
         expect(status.checkpoint).toBeNull();
-        expect(existsSync(path.join(paths.state, "verified-checkpoint-v1.json"))).toBe(false);
+        expect(existsSync(path.join(paths.state, "verified-checkpoint-v2.json"))).toBe(false);
 
         const confirm = (bootId: string, revisions = status.candidate.revisions) =>
           first.runPromise(
@@ -84,6 +96,17 @@ for (const [name, layer] of [
           }),
         ).rejects.toThrow();
         await confirm(status.candidate.bootId);
+        // One recovery target binds the verified revisions to this Service's own Config roots.
+        expect(
+          JSON.parse(readFileSync(path.join(paths.state, "verified-checkpoint-v2.json"), "utf8")),
+        ).toEqual({
+          version: 2,
+          verified: true,
+          bootId: status.candidate.bootId,
+          revisions: status.candidate.revisions,
+          roots: { skills: paths.skills, opencode: paths.opencode },
+        });
+        expect(existsSync(path.join(paths.state, "verified-checkpoint-v1.json"))).toBe(false);
         expect(
           (await first.runPromise(Effect.flatMap(ConfigRecovery, (s) => s.status))).checkpoint
             ?.verified,
@@ -162,12 +185,88 @@ for (const [name, layer] of [
         await second.dispose();
       }
     });
+    test("a failed confirmation cannot retarget the previous verified checkpoint", async () => {
+      const paths = fixture();
+      mkdirSync(paths.state);
+      const target = path.join(paths.state, "verified-checkpoint-v2.json");
+      const first = runtime(paths);
+
+      try {
+        const status = await first.runPromise(Effect.flatMap(ConfigRecovery, (s) => s.status));
+        await first.runPromise(
+          Effect.flatMap(ConfigRecovery, (s) =>
+            s.confirm({ ...status.candidate, acknowledged: true }),
+          ),
+        );
+      } finally {
+        await first.dispose();
+      }
+
+      const published = readFileSync(target, "utf8");
+      // The same state, now owned by a Service whose OpenCode Config root differs.
+      const moved = { ...paths, opencode: path.join(path.dirname(paths.opencode), "moved") };
+
+      // The disk refuses to publish any checkpoint file (a failed rename at the last step).
+      const refusing = Layer.effect(
+        FileSystem.FileSystem,
+        Effect.map(FileSystem.FileSystem, (fs) =>
+          FileSystem.FileSystem.of({
+            ...fs,
+            rename: (from, to) =>
+              path.basename(to).startsWith("verified-checkpoint-")
+                ? Effect.fail(
+                    PlatformError.badArgument({
+                      module: "FileSystem",
+                      method: "rename",
+                      description: "checkpoint publication refused",
+                    }),
+                  )
+                : fs.rename(from, to),
+          }),
+        ),
+      ).pipe(Layer.provideMerge(NodeServices.layer));
+
+      const second = runtime(moved, refusing);
+
+      try {
+        const status = await second.runPromise(Effect.flatMap(ConfigRecovery, (s) => s.status));
+        await expect(
+          second.runPromise(
+            Effect.flatMap(ConfigRecovery, (s) =>
+              s.confirm({ ...status.candidate, acknowledged: true }),
+            ),
+          ),
+        ).rejects.toThrow();
+      } finally {
+        await second.dispose();
+      }
+
+      expect(readFileSync(target, "utf8")).toBe(published);
+      expect(JSON.parse(published).roots).toEqual({
+        skills: paths.skills,
+        opencode: paths.opencode,
+      });
+      // No other file now pairs the previous revisions with the moved root.
+      expect(readdirSync(paths.state).filter((name) => !name.endsWith(".tmp"))).toEqual([
+        "verified-checkpoint-v2.json",
+      ]);
+    });
     test("invalid persisted checkpoint and explicit invalidation refuse confirmation", async () => {
       const paths = fixture();
       mkdirSync(paths.state);
       writeFileSync(
+        path.join(paths.state, "verified-checkpoint-v2.json"),
+        JSON.stringify({ version: 2, verified: false }),
+      );
+      // A rootless legacy checkpoint is neither reported nor migrated.
+      writeFileSync(
         path.join(paths.state, "verified-checkpoint-v1.json"),
-        JSON.stringify({ version: 1, verified: false }),
+        JSON.stringify({
+          version: 1,
+          verified: true,
+          bootId: "00000000-0000-4000-8000-000000000000",
+          revisions: { skills: null, opencode: null },
+        }),
       );
       const service = runtime(paths);
 

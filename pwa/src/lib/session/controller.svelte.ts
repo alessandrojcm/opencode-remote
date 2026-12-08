@@ -1,7 +1,7 @@
 import { Effect, Exit, Layer, ManagedRuntime, Stream } from "effect";
 import { FetchHttpClient, type HttpClient } from "effect/http";
 import { LiveSession, initialState, type Destination } from "./live.js";
-import { OpenCodeTransport } from "./opencode.js";
+import { OpenCodeTransport, type PromptContext } from "./opencode.js";
 import { Markdown } from "./markdown.js";
 import { sessionHref } from "./navigation.js";
 import type { Form, Permission, Pty, SessionMessage } from "@opencode/client/effect";
@@ -231,9 +231,18 @@ export function createSessionController(
           return choice ? live.model(choice.ref) : Effect.succeed(false);
         }),
       ),
-    send: (text: string, paths: readonly string[] = []) =>
+    runCommand: (
+      name: string,
+      text: string,
+      paths: readonly string[] = [],
+      context?: PromptContext,
+    ) =>
+      command(Effect.flatMap(LiveSession, (live) => live.runCommand(name, text, paths, context))),
+    compact: () => command(Effect.flatMap(LiveSession, (live) => live.compact)),
+    shell: (text: string) => command(Effect.flatMap(LiveSession, (live) => live.shell(text))),
+    send: (text: string, paths: readonly string[] = [], context?: PromptContext) =>
       runtime
-        .runPromiseExit(Effect.flatMap(LiveSession, (live) => live.send(text, paths)))
+        .runPromiseExit(Effect.flatMap(LiveSession, (live) => live.send(text, paths, context)))
         .then((exit) => Exit.isSuccess(exit) && exit.value),
     interrupt: () =>
       runtime
