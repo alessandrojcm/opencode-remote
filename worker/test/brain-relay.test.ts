@@ -11,7 +11,7 @@ const env = {
   LOCAL_JWT_ISSUER: testIssuer,
   LOCAL_JWT_AUDIENCE: testAudience,
   BRAIN_ORIGIN: "https://brain-fixture.sprites.app",
-  BRAIN_SPRITE_TOKEN: "restricted-brain-token",
+  BRAIN_RELAY_TOKEN: "proxy-only-relay-token",
   BRAIN_PASSWORD: "brain-password",
 };
 
@@ -167,7 +167,7 @@ test("the password or a pairing session token is forwarded as auth_token with th
     expect(url.origin).toBe(env.BRAIN_ORIGIN);
     expect(url.pathname).toBe("/api/session");
     expect(url.searchParams.getAll("auth_token")).toEqual([btoa(`opencode:${secret}`)]);
-    expect(call!.headers.get("Authorization")).toBe("Bearer restricted-brain-token");
+    expect(call!.headers.get("Authorization")).toBe("Bearer proxy-only-relay-token");
     expect(call!.headers.get("Accept")).toBe("application/json");
 
     for (const header of [
@@ -333,7 +333,7 @@ test("terminal WebSockets carry text, binary and close frames", async () => {
   expect(response.status).toBe(101);
   expect(response.headers.get("Set-Cookie")).toBeNull();
   expect(new URL(calls[0]!.url).searchParams.get("ticket")).toBe("fixture");
-  expect(calls[0]!.headers.get("Authorization")).toBe("Bearer restricted-brain-token");
+  expect(calls[0]!.headers.get("Authorization")).toBe("Bearer proxy-only-relay-token");
   const socket = response.webSocket!;
   socket.binaryType = "arraybuffer";
   socket.accept();
@@ -374,6 +374,28 @@ test("an unconfigured Brain binding is unavailable, not relayed", async () => {
     Context.make(WorkerEnv, { ...env, BRAIN_ORIGIN: undefined } as Env).pipe(
       Context.add(FetchHttpClient.Fetch, fetch),
     ),
+  );
+
+  expect(response.status).toBe(503);
+  expect(calls).toHaveLength(0);
+});
+
+test("the relay never falls back to the exec-capable recovery token", async () => {
+  const { calls, fetch } = brain();
+
+  const response = await handler(
+    new Request("http://localhost/api/info", {
+      headers: {
+        "Cf-Access-Jwt-Assertion": await signTestJwt(),
+        Authorization: basic("brain-password"),
+      },
+    }),
+    // SAFETY: the fixture deliberately replaces the relay token with only the recovery token.
+    Context.make(WorkerEnv, {
+      ...env,
+      BRAIN_RELAY_TOKEN: undefined,
+      BRAIN_SPRITE_TOKEN: "exec-capable-token",
+    } as Env).pipe(Context.add(FetchHttpClient.Fetch, fetch)),
   );
 
   expect(response.status).toBe(503);

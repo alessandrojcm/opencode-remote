@@ -1,0 +1,273 @@
+import { readFileSync } from "node:fs";
+import { SandboxNetwork } from "@remote-opencode/contracts";
+import {
+  SpritesError,
+  SpritesSdk,
+  type SpriteInfo,
+  type TokenInfo,
+} from "@remote-opencode/sprites";
+import { Effect, Layer, Option, Redacted, Ref, Result } from "effect";
+import { describe, expect, test } from "vite-plus/test";
+import { parse } from "yaml";
+import {
+  AdminError,
+  BRAIN_ACTIONS,
+  brainMint,
+  relayMint,
+  rotate,
+  settings,
+  setup,
+  type Inspect,
+  type Settings,
+  type TokenSlot,
+} from "../sprites-tokens.ts";
+
+const value = (environment: NodeJS.ProcessEnv = {}) =>
+  Effect.runPromise(settings({ SPRITES_BRAIN: "brain-one", ...environment }));
+
+const sprite = (name: string, labels: readonly string[] = []): SpriteInfo => ({
+  id: name,
+  name,
+  labels: [...labels],
+});
+
+/**
+ * The in-memory organisation, plus what `tokens/self` would say per token: a minted token is
+ * accepted with its creation limit until it is revoked.
+ */
+const organisation = (sprites: readonly SpriteInfo[]) => {
+  const limits = new Map<string, number | null>();
+  const revoked = new Set<string>();
+  const base = SpritesSdk.layerTest({ sprites });
+
+  const layer = Layer.effect(
+    SpritesSdk,
+    Effect.map(SpritesSdk, (sdk) =>
+      SpritesSdk.of({
+        ...sdk,
+        mintToken: (mint) =>
+          sdk
+            .mintToken(mint)
+            .pipe(
+              Effect.tap((minted) =>
+                Effect.sync(() =>
+                  limits.set(Redacted.value(minted.token), mint.maxSprites ?? null),
+                ),
+              ),
+            ),
+        revokeToken: (token) =>
+          sdk
+            .revokeToken(token)
+            .pipe(Effect.tap(() => Effect.sync(() => revoked.add(Redacted.value(token))))),
+      }),
+    ),
+  ).pipe(Layer.provide(base));
+
+  const inspect: Inspect = (token) => {
+    const key = Redacted.value(token);
+
+    return limits.has(key) && !revoked.has(key)
+      ? Effect.succeed<TokenInfo>({
+          id: key,
+          format: "macaroon",
+          maxChildTtlSeconds: 0,
+          spritesCreated: 0,
+          maxSprites: limits.get(key) ?? null,
+          expiresAt: "2027-03-08T00:00:00Z",
+        })
+      : Effect.fail(new SpritesError({ reason: "upstream", code: "unauthorized" }));
+  };
+
+  return { layer, inspect, revoked };
+};
+
+/** An in-memory slot, as the Brain's token file behaves: one value, replaced on install. */
+const memorySlot = (failInstall = false) => {
+  const held = Ref.makeUnsafe(Option.none<Redacted.Redacted<string>>());
+
+  const slot: TokenSlot = {
+    name: "brain",
+    current: Ref.get(held),
+    install: (token) =>
+      failInstall
+        ? Effect.fail(new AdminError({ reason: "install failed" }))
+        : Ref.set(held, Option.some(token)),
+  };
+
+  return { slot, held: () => Effect.runSync(Ref.get(held)) };
+};
+
+describe("settings and mints", () => {
+  test("need an explicit Brain and keep the template inside the Brain token's prefix", async () => {
+    await expect(Effect.runPromise(settings({}))).rejects.toThrow(/SPRITES_BRAIN/);
+    await expect(value({ SPRITES_TEMPLATE: "tpl-other" })).rejects.toThrow(/prefix/);
+    expect((await value()).template).toBe(SandboxNetwork.template);
+  });
+
+  test("the Brain child manages only sbx- Sprites with the decided actions and a cap", async () => {
+    const mint = brainMint(await value());
+
+    expect(mint).toMatchObject({ namePrefix: "sbx-", maxSprites: 1000, ttl: "90 days" });
+    expect([...(mint.sprites ?? [])]).toEqual([["*", BRAIN_ACTIONS]]);
+    expect(BRAIN_ACTIONS).toContain("destroy");
+    expect(BRAIN_ACTIONS).not.toContain("proxy");
+  });
+
+  test("the relay child may only proxy to the Brain Sprite", async () => {
+    const mint = relayMint(await value());
+
+    expect([...(mint.sprites ?? [])]).toEqual([["brain-one", ["proxy"]]]);
+    expect(mint.namePrefix).toBeUndefined();
+    expect(mint.maxSprites).toBeUndefined();
+  });
+});
+
+describe("setup", () => {
+  test("makes the grant, the Brain label and the labelled template once", async () => {
+    const { layer } = organisation([sprite("brain-one", ["other"])]);
+    const settled: Settings = await value();
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const first = yield* setup(settled);
+        const second = yield* setup(settled);
+        const sdk = yield* SpritesSdk;
+
+        return {
+          first,
+          second,
+          brain: yield* sdk.get("brain-one"),
+          template: yield* sdk.get(SandboxNetwork.template),
+          grants: yield* sdk.listGrants({ scope: "org" }),
+        };
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect(result.first).toHaveLength(3);
+    expect(result.second).toEqual([]);
+    expect(result.brain.labels).toEqual(["other", SandboxNetwork.brainLabel]);
+    expect(result.template.labels).toEqual([SandboxNetwork.sandboxLabel]);
+    expect(result.grants).toMatchObject([
+      {
+        id: SandboxNetwork.grant,
+        service: SandboxNetwork.service,
+        sourceLabels: [SandboxNetwork.brainLabel],
+        targetLabels: [SandboxNetwork.sandboxLabel],
+      },
+    ]);
+  });
+
+  test("refuses to adopt a same-named grant joining other labels", async () => {
+    const { layer } = organisation([sprite("brain-one")]);
+
+    const error = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* (yield* SpritesSdk).createGrant({
+          scope: "org",
+          id: SandboxNetwork.grant,
+          service: "sshd",
+          sourceLabels: ["someone-else"],
+          targetLabels: [SandboxNetwork.sandboxLabel],
+        });
+
+        return yield* setup(yield* settings({ SPRITES_BRAIN: "brain-one" })).pipe(Effect.flip);
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect(error.reason).toContain("is not replaced");
+  });
+});
+
+describe("rotate", () => {
+  test("installs a checked child, then revokes the previous one and confirms it is refused", async () => {
+    const { layer, inspect, revoked } = organisation([]);
+    const { slot, held } = memorySlot();
+    const mint = brainMint(await value());
+
+    const [first, second] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const first = yield* rotate(mint, slot, inspect, undefined, "0 millis");
+        const firstToken = Option.getOrThrow(held());
+        const second = yield* rotate(mint, slot, inspect, undefined, "0 millis");
+
+        return [{ ...first, token: Redacted.value(firstToken) }, second] as const;
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect(first).toMatchObject({ previous: "none", maxSprites: 1000 });
+    expect(second).toMatchObject({ previous: "revoked", maxSprites: 1000 });
+    expect(revoked).toEqual(new Set([first.token]));
+    expect(Redacted.value(Option.getOrThrow(held()))).not.toBe(first.token);
+    expect(JSON.stringify(second)).not.toContain(Redacted.value(Option.getOrThrow(held())));
+  });
+
+  test("a token that cannot be installed is revoked and the installed one kept", async () => {
+    const { layer, inspect, revoked } = organisation([]);
+    const { slot, held } = memorySlot(true);
+
+    const result = await Effect.runPromise(
+      Effect.result(rotate(brainMint(await value()), slot, inspect, undefined, "0 millis")).pipe(
+        Effect.provide(layer),
+      ),
+    );
+
+    expect(Result.isFailure(result) && result.failure.reason).toBe("install failed");
+    expect(revoked.size).toBe(1);
+    expect(Option.isNone(held())).toBe(true);
+  });
+
+  test("a child without its creation limit is not installed", async () => {
+    const { layer, revoked } = organisation([]);
+    const { slot, held } = memorySlot();
+
+    const unlimited: Inspect = (token) =>
+      Effect.succeed({
+        id: Redacted.value(token),
+        format: "macaroon",
+        maxChildTtlSeconds: 0,
+        spritesCreated: 0,
+        maxSprites: null,
+        expiresAt: null,
+      });
+
+    const result = await Effect.runPromise(
+      Effect.result(rotate(brainMint(await value()), slot, unlimited, undefined, "0 millis")).pipe(
+        Effect.provide(layer),
+      ),
+    );
+
+    expect(Result.isFailure(result) && result.failure.reason).toContain("creation limit");
+    expect(revoked.size).toBe(1);
+    expect(Option.isNone(held())).toBe(true);
+  });
+});
+
+describe("rotation workflow", () => {
+  const workflow = parse(readFileSync(".github/workflows/sprites-token-rotation.yml", "utf8"));
+
+  test("runs only on schedule or dispatch, from main, in the sprites-admin environment", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
+    expect(workflow.jobs.rotate.environment).toBe("sprites-admin");
+    expect(workflow.jobs.rotate.if).toBe(
+      "github.ref == 'refs/heads/main' && vars.SPRITES_BRAIN != ''",
+    );
+    expect(workflow.permissions).toEqual({ contents: "read" });
+  });
+
+  test("the root token reaches only the rotation steps; relay rotation needs an optional secret", () => {
+    const steps: Array<{ name?: string; if?: string; env?: Record<string, string>; run?: string }> =
+      workflow.jobs.rotate.steps;
+
+    const withRoot = steps.filter((step) => step.env?.SPRITES2_ROOT_TOKEN);
+
+    expect(withRoot.map((step) => step.run)).toEqual([
+      "node tooling/sprites-tokens.ts rotate brain",
+      "node tooling/sprites-tokens.ts rotate relay --worker",
+    ]);
+    expect(withRoot[0]?.if).toBeUndefined();
+    expect(withRoot[1]?.if).toBe("env.RELAY_ROTATION_ENABLED == 'true'");
+    expect(workflow.jobs.rotate.env.RELAY_ROTATION_ENABLED).toBe(
+      "${{ secrets.RELAY_ROTATION_CLOUDFLARE_API_TOKEN != '' }}",
+    );
+  });
+});

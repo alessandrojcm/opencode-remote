@@ -1,5 +1,6 @@
 import path from "node:path";
-import { Sprites, type ServiceGrant } from "@remote-opencode/sprites";
+import { SandboxNetwork } from "@remote-opencode/contracts";
+import { Sprites } from "@remote-opencode/sprites";
 import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
@@ -45,17 +46,15 @@ export interface SpriteProvisionerOptions {
 export interface InternalProvisionerOptions {
   /** Brain-owned ssh state: key and pinned host keys (`sandboxSshKey`, `sandboxKnownHosts`). */
   readonly directory: string;
-  /** The label the Brain's Sprite carries and the one every Sandbox gets at creation. */
-  readonly labels: { readonly brain: string; readonly sandbox: string };
-  /** The org grant's ID when provisioning has to create it. */
-  readonly grant?: string | undefined;
+  /**
+   * The label the org grant targets. A Sandbox gets it from the template it is forked from
+   * (ticket 66), never from the Brain: a restricted Brain token cannot choose labels.
+   */
+  readonly sandboxLabel: string;
 }
 
-/** The org grant that lets the Brain reach every Sandbox's sshd, when none exists yet. */
-export const SSHD_GRANT_ID = "remote-opencode-sshd";
-
 /** The Sprite service name of every Sandbox's sshd; the internal host is `sshd--<sandbox>`. */
-export const SSHD_SERVICE = "sshd";
+export const SSHD_SERVICE = SandboxNetwork.service;
 
 /**
  * Where sshd listens. `loopback` is reached only through the authenticated `sprite proxy`
@@ -380,65 +379,36 @@ export class SandboxProvisioner extends Context.Service<
     );
 
   /**
-   * Sprites 2: a Sprite per Sandbox, labelled at creation, whose sshd is a TCP Sprite service
-   * the Brain reaches over the internal network (`spritesInternalTarget`). One org grant joins
-   * the Brain's label to the Sandboxes' for `sshd`; `connect` creates it when missing. Sprites
-   * exec installs sshd; the API registers it. No credential is installed on the Sandbox, and
-   * none is on the transport path.
+   * Sprites 2: a Sprite per Sandbox whose sshd is a TCP Sprite service the Brain reaches over
+   * the internal network (`spritesInternalTarget`). The one-time setup with the root token
+   * (`tooling/sprites-tokens.ts setup`) owns the org grant and the labels; the Brain's restricted
+   * token can do neither, so `create` sets no labels and `connect` refuses a Sandbox without
+   * `sandboxLabel`, which only a fork of the labelled template has (ticket 66). Sprites exec
+   * installs sshd; the API registers it. No credential is installed on the Sandbox, and none is
+   * on the transport path.
    */
   static readonly layerInternal = (options: InternalProvisionerOptions) =>
     Layer.effect(
       SandboxProvisioner,
       Effect.gen(function* () {
         const { sprites, failed, setup, pin, create } = yield* spriteSsh(options.directory);
-        const { brain, sandbox: label } = options.labels;
+        const label = options.sandboxLabel;
 
-        const joins = (grant: ServiceGrant) =>
-          grant.scope === "org" &&
-          grant.service === SSHD_SERVICE &&
-          grant.sourceLabels.length === 1 &&
-          grant.sourceLabels[0] === brain &&
-          grant.targetLabels.length === 1 &&
-          grant.targetLabels[0] === label;
-
-        const granted = sprites
-          .listGrants({ scope: "org" })
-          .pipe(Effect.map((grants) => grants.some(joins)));
-
-        // A concurrent connect may create it first: a failed create is fine if one now exists.
-        const ensureGrant = (name: string) =>
-          Effect.gen(function* () {
-            if (yield* granted) return;
-
-            const created = yield* sprites
-              .createGrant({
-                scope: "org",
-                id: options.grant ?? SSHD_GRANT_ID,
-                service: SSHD_SERVICE,
-                sourceLabels: [brain],
-                targetLabels: [label],
-                description: "remote-opencode: the Brain reaches Sandbox sshd",
-              })
-              .pipe(Effect.option);
-
-            if (Option.isNone(created) && !(yield* granted))
-              return yield* failed(name, "The Brain's sshd grant could not be created");
-          }).pipe(
+        /** Without the label the org grant does not reach it, and the Brain cannot add it. */
+        const requireLabel = (name: string) =>
+          sprites.get(name).pipe(
             Effect.catchTag("SpritesError", () =>
-              Effect.fail(failed(name, "The Brain's sshd grant could not be read")),
+              Effect.fail(failed(name, "The Sandbox could not be read")),
             ),
-          );
-
-        /** A Sandbox made before labelling (or by hand) gets the label; restricted tokens cannot. */
-        const ensureLabel = (name: string) =>
-          Effect.gen(function* () {
-            const info = yield* sprites.get(name);
-
-            if (!info.labels.includes(label))
-              yield* sprites.setLabels(name, [...info.labels, label]);
-          }).pipe(
-            Effect.catchTag("SpritesError", () =>
-              Effect.fail(failed(name, `The Sandbox could not be labelled ${label}`)),
+            Effect.flatMap((info) =>
+              info.labels.includes(label)
+                ? Effect.void
+                : Effect.fail(
+                    failed(
+                      name,
+                      `The Sandbox lacks the ${label} label, so the Brain cannot reach it; create Sandboxes from the labelled template`,
+                    ),
+                  ),
             ),
           );
 
@@ -470,11 +440,11 @@ export class SandboxProvisioner extends Context.Service<
           );
 
         return SandboxProvisioner.of({
-          create: (name, labels) => create(name, [...new Set([...labels, label])]),
+          // A restricted token cannot choose labels, even at creation.
+          create: (name) => create(name, []),
           connect: (name) =>
             Effect.gen(function* () {
-              yield* ensureGrant(name);
-              yield* ensureLabel(name);
+              yield* requireLabel(name);
 
               const report = yield* setup(name, "internal");
 

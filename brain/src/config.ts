@@ -1,4 +1,4 @@
-import { brainDirectory } from "@remote-opencode/contracts";
+import { SandboxNetwork, brainDirectory } from "@remote-opencode/contracts";
 import { Config, Effect, FileSystem, Option, Redacted, Schema } from "effect";
 import { pinnedFsAgent, type FsAgentPackage } from "./files/sandbox-fs-agent.ts";
 import { SPRITE_API_SOCKET, SpriteHoldsMode } from "./holds/sprite-holds.ts";
@@ -110,11 +110,11 @@ export interface LifecycleConfig {
   /** `BRAIN_SPRITE_CLI`: the `sprite` CLI the ssh ProxyCommand runs (`sprite-proxy`). */
   readonly spriteCli: string;
   /**
-   * `sprites-internal` only: `BRAIN_SPRITE_LABEL` (default `remote-opencode-brain`), which the
-   * Brain's own Sprite carries, and `BRAIN_SANDBOX_LABEL` (default `remote-opencode-sandbox`),
-   * which provisioning puts on every Sandbox. The org grant for `sshd` joins the two.
+   * `sprites-internal` only: `BRAIN_SANDBOX_LABEL` (default `SandboxNetwork.sandboxLabel`), the
+   * label the org `sshd` grant targets. Sandboxes inherit it from the template; the one-time
+   * setup (`tooling/sprites-tokens.ts`) labels the template and the Brain and makes the grant.
    */
-  readonly grantLabels: { readonly brain: string; readonly sandbox: string };
+  readonly sandboxLabel: string;
   /** `BRAIN_GITHUB_GATEWAY`: the Brain's GitHub Connector `gateway_base_url`, for the picker. */
   readonly githubGateway: Option.Option<string>;
 }
@@ -260,14 +260,9 @@ export const brainConfig: Effect.Effect<
       provisioner,
       organization,
       spriteCli: yield* Config.String("BRAIN_SPRITE_CLI").pipe(Config.withDefault("sprite")),
-      grantLabels: {
-        brain: yield* Config.schema(SpriteLabel, "BRAIN_SPRITE_LABEL").pipe(
-          Config.withDefault("remote-opencode-brain"),
-        ),
-        sandbox: yield* Config.schema(SpriteLabel, "BRAIN_SANDBOX_LABEL").pipe(
-          Config.withDefault("remote-opencode-sandbox"),
-        ),
-      },
+      sandboxLabel: yield* Config.schema(SpriteLabel, "BRAIN_SANDBOX_LABEL").pipe(
+        Config.withDefault(SandboxNetwork.sandboxLabel),
+      ),
       githubGateway: yield* Config.option(
         Config.schema(Schema.String.check(Schema.isPattern(/^https:\/\//)), "BRAIN_GITHUB_GATEWAY"),
       ),

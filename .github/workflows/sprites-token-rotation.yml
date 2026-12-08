@@ -1,0 +1,46 @@
+# Rotates the Sprites 2 child tokens with the root token (ticket 64; infra/README.md).
+# The root token lives only in the `sprites-admin` environment, whose deployment branches are
+# limited to `main`. This workflow never runs on `pull_request`, so pull requests never see it.
+name: Rotate Sprites tokens
+on:
+  schedule:
+    # Monthly; children live 90 days and the Brain warns 30 days before expiry.
+    - cron: "17 6 1 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sprites-token-rotation
+  cancel-in-progress: false
+jobs:
+  rotate:
+    # Skips until the Sprites 2 Brain exists and its variables are set (ticket 67).
+    if: github.ref == 'refs/heads/main' && vars.SPRITES_BRAIN != ''
+    runs-on: ubuntu-latest
+    environment: sprites-admin
+    env:
+      SPRITES_BRAIN: ${{ vars.SPRITES_BRAIN }}
+      SPRITES_BRAIN_TOKEN_FILE: ${{ vars.SPRITES_BRAIN_TOKEN_FILE }}
+      # Optional: relay rotation runs only when this Cloudflare credential is configured.
+      RELAY_ROTATION_ENABLED: ${{ secrets.RELAY_ROTATION_CLOUDFLARE_API_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @remote-opencode/contracts --filter @remote-opencode/sprites build
+      - name: Rotate the Brain token
+        env:
+          SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
+        run: node tooling/sprites-tokens.ts rotate brain
+      - name: Rotate the relay token
+        if: env.RELAY_ROTATION_ENABLED == 'true'
+        env:
+          SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
+          RELAY_ROTATION_CLOUDFLARE_API_TOKEN: ${{ secrets.RELAY_ROTATION_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          RELAY_WORKER_NAME: ${{ vars.RELAY_WORKER_NAME }}
+        run: node tooling/sprites-tokens.ts rotate relay --worker

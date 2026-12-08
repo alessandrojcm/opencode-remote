@@ -62,7 +62,16 @@ export interface InfrastructureConfig {
   readonly brainOrigin: string;
   /** Exact Sprite API name; omission keeps out-of-band recovery disabled. */
   readonly brainSpriteName?: string;
-  readonly brainSpriteToken: Redacted.Redacted<string>;
+  /**
+   * The relay's bearer: on Sprites 2 a child token with only `proxy` on the Brain Sprite
+   * (`tooling/sprites-tokens.ts mint relay`). It cannot exec, so recovery needs its own token.
+   */
+  readonly brainRelayToken: Redacted.Redacted<string>;
+  /**
+   * Exec-capable Brain token for out-of-band recovery alone; required with `brainSpriteName`.
+   * Omitted, the Worker holds no token beyond the proxy-only relay token.
+   */
+  readonly brainSpriteToken?: Redacted.Redacted<string>;
   readonly brainPassword: Redacted.Redacted<string>;
 }
 
@@ -73,6 +82,17 @@ export const infrastructure = (config: InfrastructureConfig) =>
 
     if (brainSpriteName !== "" && !/^brain-[a-z0-9-]+$/.test(brainSpriteName))
       throw new Error("BRAIN_SPRITE_NAME must be an exact brain- Sprite name, or omitted");
+
+    if (brainSpriteName !== "" && !config.brainSpriteToken)
+      throw new Error("BRAIN_SPRITE_NAME enables recovery, which needs BRAIN_SPRITE_TOKEN");
+
+    // The recovery token is bound only when recovery is configured; otherwise no Worker binding
+    // holds more than the proxy-only relay token.
+    const recovery = Object.fromEntries(
+      brainSpriteName !== "" && config.brainSpriteToken
+        ? [["BRAIN_SPRITE_TOKEN", config.brainSpriteToken]]
+        : [],
+    );
 
     // Organization is a singleton. Supplying the currently-observed name preserves it. The
     // Cloudflare One settings let an enrolled client's session satisfy Access without a browser
@@ -152,8 +172,9 @@ export const infrastructure = (config: InfrastructureConfig) =>
         ACCESS_AUDIENCE: application.aud,
         BRAIN_ORIGIN: brainOrigin,
         BRAIN_SPRITE_NAME: brainSpriteName,
-        BRAIN_SPRITE_TOKEN: config.brainSpriteToken,
+        BRAIN_RELAY_TOKEN: config.brainRelayToken,
         BRAIN_PASSWORD: config.brainPassword,
+        ...recovery,
       },
     });
 

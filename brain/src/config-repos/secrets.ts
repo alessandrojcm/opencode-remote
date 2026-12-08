@@ -54,6 +54,8 @@ export interface SecretsInterface {
       readonly configured: boolean;
       readonly expiresAt?: string;
       readonly handoff?: "not-applied" | "restart-required";
+      /** The Brain's live Sprites token expires within 30 days, or could not be checked. */
+      readonly warning?: string;
     },
     SecretError
   >;

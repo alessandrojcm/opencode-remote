@@ -24,7 +24,8 @@
     "lint:effect": "node tooling/lint-effect.ts",
     "format": "vp fmt --write",
     "format:check": "vp fmt --check",
-    "verify": "pnpm run check:versions && pnpm run build && pnpm run typecheck && pnpm run test && pnpm run check"
+    "verify": "pnpm run check:versions && pnpm run build && pnpm run typecheck && pnpm run test && pnpm run check",
+    "sprites:tokens": "node tooling/sprites-tokens.ts"
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",
@@ -36,6 +37,7 @@
     "@effect/platform-node": "4.1.0",
     "@oxlint/plugins": "1.91.0",
     "@remote-opencode/contracts": "workspace:*",
+    "@remote-opencode/sprites": "workspace:*",
     "@types/node": "26.6.6",
     "alchemy": "2.0.0-beta.87",
     "jose": "6.2.15",

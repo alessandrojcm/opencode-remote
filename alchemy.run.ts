@@ -2,6 +2,7 @@ import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Stage } from "alchemy/Stage";
 import { githubAccessConfig, infrastructure } from "./infra/stack.ts";
@@ -34,7 +35,12 @@ export default Alchemy.Stack(
     const zoneId = yield* Config.String("CLOUDFLARE_ZONE_ID");
     const brainOrigin = yield* Config.String("BRAIN_ORIGIN");
     const brainSpriteName = yield* Config.String("BRAIN_SPRITE_NAME").pipe(Config.withDefault(""));
-    const brainSpriteToken = yield* Config.Redacted("BRAIN_SPRITE_TOKEN");
+    const brainRelayToken = yield* Config.Redacted("BRAIN_RELAY_TOKEN");
+
+    const brainSpriteToken = yield* Config.option(Config.Redacted("BRAIN_SPRITE_TOKEN")).pipe(
+      Config.map(Option.getOrUndefined),
+    );
+
     const brainPassword = yield* Config.Redacted("BRAIN_PASSWORD");
 
     return yield* infrastructure({
@@ -46,6 +52,7 @@ export default Alchemy.Stack(
       zoneId,
       brainOrigin,
       brainSpriteName,
+      brainRelayToken,
       brainSpriteToken,
       brainPassword,
     });

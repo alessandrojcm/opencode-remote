@@ -198,6 +198,9 @@ importers:
       '@remote-opencode/contracts':
         specifier: workspace:*
         version: link:contracts
+      '@remote-opencode/sprites':
+        specifier: workspace:*
+        version: link:sprites
       '@types/node':
         specifier: 26.6.6
         version: 26.6.6

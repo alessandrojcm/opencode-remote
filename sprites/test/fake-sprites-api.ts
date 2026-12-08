@@ -55,7 +55,8 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
   const services = new Map<string, Service>();
   const checkpoints = new Set<string>();
   const grants: Grant[] = [];
-  const tokens = new Set<string>();
+  /** Live minted children and their creation limits. */
+  const tokens = new Map<string, number | undefined>();
   const requests: Request[] = [];
   let created = 0;
 
@@ -68,14 +69,24 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
     const [root, name, action, service] = parts;
 
     if (root === "tokens") {
-      if (name === "self")
+      if (name === "self") {
+        const bearer = request.headers.get("Authorization")?.replace(/^Bearer /, "") ?? "";
+        const limit = tokens.get(bearer);
+
         return Response.json({
-          id: "fixture-root",
+          id: tokens.has(bearer) ? "fixture-child-id" : "fixture-root",
           format: "macaroon",
-          max_child_ttl: 31_536_000,
+          max_child_ttl: tokens.has(bearer) ? 0 : 31_536_000,
           sprites_created: created,
           expires_at: null,
+          caveats: [
+            { type: "SpritesOrganization", body: { id: 1 } },
+            ...(limit === undefined
+              ? []
+              : [{ type: "CreateLimits", body: { limits: { max_sprites: limit } } }]),
+          ],
         });
+      }
 
       if (name === "revoke") {
         const { token } = await body<{ token: string }>(request);
@@ -85,12 +96,12 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
         return new Response(null, { status: 204 });
       }
 
-      const mint = await body<{ ttl?: number }>(request);
+      const mint = await body<{ ttl?: number; max_sprites?: number }>(request);
 
       if (!mint.ttl) return jsonError(400, "ttl_required");
 
       const token = `fixture-child-${tokens.size + 1}`;
-      tokens.add(token);
+      tokens.set(token, mint.max_sprites);
 
       return Response.json(
         { id: `token-id-${tokens.size}`, token, description: null, expires_at: null },

@@ -103,14 +103,26 @@ browser terminal API or a public gateway route.
 
 ## Token accounting
 
-Local usage accounting is deferred. External token use and ambiguous create
-outcomes would make a local ledger drift; listing live Sprites cannot reconstruct
-lifetime creations. Do not derive or display a guessed remaining creation
-allowance. On Sprites 2, `tokenSelf().spritesCreated` is the authoritative
-per-token count (failed creates and forks included); using it for accounting is
-a separate decision. Fly enforces token limits; failed operations remain errors
-through the service. `mintToken`/`revokeToken` exist for scoped child tokens;
-nothing rotates the root credential at runtime.
+On Sprites 2 the platform counts for us: `tokenSelf()` returns `spritesCreated`
+(every create and fork the presenting token made, failed ones included) and
+`maxSprites`, the lowest `max_sprites` among its `CreateLimits` caveats (null
+when nothing limits it; the root token has none). The remaining allowance is
+`maxSprites - spritesCreated`; Fly enforces it, and a create beyond it fails
+through the service as usual. Nothing keeps a local ledger: external token use and
+ambiguous create outcomes would make it drift, and listing live Sprites cannot
+reconstruct lifetime creations. Sprites 1 tokens report neither, so show no
+allowance there.
+
+The Brain's child token is minted with `max_sprites` (ticket 64), so it cannot mint
+children itself; the root token mints and rotates it with `mintToken`/`revokeToken`
+(`tooling/sprites-tokens.ts`). `tokens/self` also carries `expiresAt`, which the
+Brain checks for its 30-day expiry warning.
+
+`SpritesSdk.layerReloading(token)` reads the token before each call (the Brain
+reads its token file), rebuilding the platform clients only when it changes, so a
+rotated token applies without a restart. Exec takes an optional `input`: the
+command's stdin, sent as the HTTP exec body, so a credential written to a Sprite
+never appears in argv.
 
 ## Verification
 

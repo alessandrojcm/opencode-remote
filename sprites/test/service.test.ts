@@ -1,8 +1,9 @@
-import { Effect, Layer, Redacted, Result } from "effect";
+import { Effect, Layer, Redacted, Ref, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   Sprites,
+  SpritesError,
   SpritesSdk,
   type ExecResult,
   type SpriteInfo,
@@ -570,6 +571,81 @@ describe("SpritesSdk.layer against an offline REST API", () => {
       value: { reason: "upstream", code: "sprite_action_not_allowed" },
     });
     expect(JSON.stringify(result)).not.toContain("secret-fixture");
+  });
+
+  it("reads a child's creation limit from its CreateLimits caveat", async () => {
+    fakeApi();
+
+    const minted = value(
+      await run(production("sbx-", "fixture-root"), (service) =>
+        Effect.all({
+          child: service.mintToken({
+            ttl: "1 hour",
+            namePrefix: "sbx-",
+            maxSprites: 40,
+            sprites: new Map([["*", ["read", "create"]]]),
+          }),
+          root: service.tokenSelf(),
+        }),
+      ),
+    );
+
+    const self = value(
+      await run(production("sbx-", Redacted.value(minted.child.token)), (service) =>
+        service.tokenSelf(),
+      ),
+    );
+
+    expect(minted.root.maxSprites).toBeNull();
+    expect(self).toMatchObject({ maxSprites: 40, spritesCreated: 0, maxChildTtlSeconds: 0 });
+  });
+
+  it("layerReloading sends the token current at each call", async () => {
+    const requests = fakeApi();
+    const token = Ref.makeUnsafe("fixture-first");
+    const reads = Ref.makeUnsafe(0);
+
+    const current = Ref.update(reads, (count) => count + 1).pipe(
+      Effect.andThen(Ref.get(token)),
+      Effect.map(Redacted.make),
+    );
+
+    const layer = Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
+      Layer.provide(SpritesSdk.layerReloading(current)),
+    );
+
+    value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          yield* service.tokenSelf();
+          yield* service.tokenSelf();
+          yield* Ref.set(token, "fixture-second");
+          yield* service.tokenSelf();
+        }),
+      ),
+    );
+
+    expect(Effect.runSync(Ref.get(reads))).toBe(3);
+    expect(requests.map((request) => request.headers.get("Authorization"))).toEqual([
+      "Bearer fixture-first",
+      "Bearer fixture-first",
+      "Bearer fixture-second",
+    ]);
+  });
+
+  it("layerReloading fails a call, credential-free, when the token cannot be read", async () => {
+    const requests = fakeApi();
+
+    const layer = Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
+      Layer.provide(
+        SpritesSdk.layerReloading(Effect.fail(new SpritesError({ reason: "invalid" }))),
+      ),
+    );
+
+    const result = await run(layer, (service) => service.tokenSelf());
+
+    expect(Result.getFailure(result)).toMatchObject({ value: { reason: "invalid" } });
+    expect(requests).toHaveLength(0);
   });
 
   it("never includes upstream messages or credentials in errors", async () => {

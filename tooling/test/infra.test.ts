@@ -79,6 +79,7 @@ const fixture: InfrastructureConfig = {
   zoneId: "existing-zone-id",
   brainOrigin: "https://brain-123.sprites.app",
   brainSpriteName: "brain-test",
+  brainRelayToken: Redacted.make("test-relay-token"),
   brainSpriteToken: Redacted.make("test-sprite-token"),
   brainPassword: Redacted.make("test-brain-password"),
 };
@@ -121,10 +122,12 @@ test("plans the production relay declarations without applying them", async () =
     "ACCESS_TEAM_DOMAIN",
     "BRAIN_ORIGIN",
     "BRAIN_PASSWORD",
+    "BRAIN_RELAY_TOKEN",
     "BRAIN_SPRITE_NAME",
     "BRAIN_SPRITE_TOKEN",
     "GATEWAY_MODE",
   ]);
+  expect(Redacted.isRedacted(gatewayEnv.BRAIN_RELAY_TOKEN)).toBe(true);
   expect(Redacted.isRedacted(gatewayEnv.BRAIN_SPRITE_TOKEN)).toBe(true);
   expect(Redacted.isRedacted(gatewayEnv.BRAIN_PASSWORD)).toBe(true);
   expect(Output.isOutput(gatewayEnv.ACCESS_AUDIENCE)).toBe(true);
@@ -332,7 +335,19 @@ test("recovery binds only an exact Brain Sprite name and can remain disabled", a
   );
 
   const resources = Object.values(plan.resources).filter(isPlannedResource);
-  expect(resourceOfType(resources, "Cloudflare.Worker").props.env.BRAIN_SPRITE_NAME).toBe("");
+  const env = resourceOfType(resources, "Cloudflare.Worker").props.env;
+  expect(env.BRAIN_SPRITE_NAME).toBe("");
+  // Without recovery the Worker holds only the proxy-only relay token.
+  expect(Object.keys(env)).not.toContain("BRAIN_SPRITE_TOKEN");
+  expect(Redacted.isRedacted(env.BRAIN_RELAY_TOKEN)).toBe(true);
+});
+
+test("recovery needs its own exec-capable token beside the relay token", async () => {
+  const { brainSpriteToken: _omitted, ...withoutRecoveryToken } = fixture;
+
+  await expect(
+    Effect.runPromise(toEffect(scratch.plan(infrastructure(withoutRecoveryToken)), options)),
+  ).rejects.toThrow(/BRAIN_SPRITE_TOKEN/);
 });
 
 type PlannedResource = Plan.Create | Plan.Update | Plan.Replace;
