@@ -2,7 +2,7 @@
 
 Source: [initial spec](spec.md), especially [delivery slices](spec.md#10-proposed-delivery-slices-and-acceptance).
 
-Tickets 01–25 are the existing wayfinding/research record. Tickets 26–54 below are delivery work, not claims that the spikes shipped; tickets 26, 30, 31, 32, 33, 34, 35, 36, 50, 51 and 52 are resolved and the rest remain open. Tickets 32, 35 and 36 were closed at the User's request with their remaining live checks explicitly unverified. Ticket 36's Project Secret storage passed two-Sandbox live acceptance; its temporary fixtures were destroyed, while live Connector/recovery/token-adoption checks remain unverified. Tickets 33–34 completed production gateway/auth/transport and Session PWA acceptance; their temporary Brain and Sandbox fixtures were destroyed with User authorization, leaving the Cloudflare gateway without a live Brain backend. Target-phone integration remains with 49. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
+Tickets 01–25 are the existing wayfinding/research record. Tickets 26–55 below are delivery work, not claims that the spikes shipped; tickets 26, 30, 31, 32, 33, 34, 35, 36, 50, 51 and 52 are resolved and the rest remain open. Tickets 32, 35 and 36 were closed at the User's request with their remaining live checks explicitly unverified. Ticket 36's Project Secret storage passed two-Sandbox live acceptance; its temporary fixtures were destroyed, while live Connector/recovery/token-adoption checks remain unverified. Tickets 33–34 completed production gateway/auth/transport and Session PWA acceptance; their temporary Brain and Sandbox fixtures were destroyed with User authorization, leaving the Cloudflare gateway without a live Brain backend. Target-phone integration remains with 49. Numbers continue the existing tracker; `Blocked by` lists hard prerequisites. A resolved dependency unblocks work, but does not authorize destructive production actions or settle an open User decision.
 
 ## A. Foundation and routed Brain
 
@@ -57,8 +57,9 @@ Use provisioned Project fixtures to prove this slice before the Project creation
 | [45 — Push and notification navigation](issues/45-web-push-and-notification-navigation.md) | 39, 44 |
 | [46 — Optional backup, Brain move/rebuild](issues/46-brain-backup-move-and-rebuild.md) | 29, 40, 43, 45 |
 | [47 — Releases and emergency rollback](issues/47-release-pipeline-and-emergency-rollback.md) | 28, 39 |
+| [55 — Product update detection and safe PWA activation](issues/55-product-update-detection-and-safe-pwa-activation.md) | 28, 47 |
 | [48 — Egress and operating costs](issues/48-egress-and-operating-costs.md) | 40, 43, 45 |
-| [49 — Integrated daily-driver acceptance](issues/49-daily-driver-acceptance.md) | 46, 47, 48 |
+| [49 — Integrated daily-driver acceptance](issues/49-daily-driver-acceptance.md) | 46, 47, 48, 55 |
 
 ## Start and parallelism
 
@@ -66,6 +67,9 @@ Use provisioned Project fixtures to prove this slice before the Project creation
 - After 33, Session UI and Config repo work can proceed independently. After 37, lifecycle and Preview transport can proceed independently.
 - Feature tickets own tests and deployed proof for their boundaries. Ticket 49 is integration acceptance, not a place to defer all testing.
 - The index groups work by spec slice, not a requirement to serialize every ticket in a group. Ticket files own acceptance criteria and dependency state.
+- The [product update proposal](../../docs/product-updates.md) feeds ticket 28's
+  contract and ticket 47's pipeline; ticket 55 adds browser update detection and
+  safe activation without duplicating deployment ownership.
 
 ## Deliberately not activated
 

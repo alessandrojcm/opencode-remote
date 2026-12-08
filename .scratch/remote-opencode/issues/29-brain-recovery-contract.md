@@ -1,7 +1,7 @@
 # Settle optional backup and Brain move/rebuild contracts
 
 Type: grilling
-Status: open
+Status: claimed
 Blocked by: none
 Slice: E prerequisite
 Spec: [§5, §9](../spec.md#5-customizations-secrets-and-recovery)

@@ -28,3 +28,21 @@ An agreed way to deliver, retain and recover Brain releases without depending on
 ## References
 
 [Plugin placement/release deferral](16-brain-plugin-placement.md), [registration/crash findings](24-probe-brain-plugin-registration.md), [stack](25-control-plane-stack.md).
+
+## Comments
+
+### 2026-10-29 — Coordinated update proposal
+
+[Coordinated product updates](../../../docs/product-updates.md)
+records the recommended starting point: CI-delivered verified artifacts through
+authenticated Sprites exec, immutable staging, separate activation, and recovery
+independent of the embedded Brain. This is not independent upstream auto-upgrading
+or an always-awake polling daemon.
+
+This ticket remains open for artifact authentication, release retention,
+admission/drain semantics, compatibility metadata and migration/rollback policy.
+Ticket [47](47-release-pipeline-and-emergency-rollback.md) owns pipeline/runtime
+implementation; ticket [55](55-product-update-detection-and-safe-pwa-activation.md)
+owns product update detection and safe browser activation after that contract.
+
+Source: [OpenCode updater findings](../research/opencode-auto-update.md).

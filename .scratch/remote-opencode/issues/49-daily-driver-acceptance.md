@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 46, 47, 48
+Blocked by: 46, 47, 48, 55
 Slice: E
 Spec: [§10](../spec.md#10-proposed-delivery-slices-and-acceptance)
 
@@ -14,6 +14,9 @@ Evidence that the deployed product meets the initial spec, with remaining limita
 
 - Run the full phone workflow: Sign-in/onboarding, Project creation, Session work/approvals/files/diffs/revert/terminal, leave/return and reconnect.
 - Exercise two Projects/worktrees, work-preserving Reset/removal, broken config rollback, provider/MCP login and version mismatch/upgrade recovery.
+- Exercise ticket 55's product update detection and safe PWA refresh across a
+  Brain-first release, including an unsent draft, multiple tabs and an old client
+  beyond the compatibility window.
 - Verify private Preview human Sign-in, browser HMR/CORS, lifecycle holds, stopped/failed/cold startup, background approval and Reset cutover.
 - Exercise notification click through sleep/expired Sign-in and Brain move/rebuild with the selected optional copy source and egress policy.
 - Collect operational/cost evidence and ensure failure instructions match the deployed product.

@@ -149,8 +149,8 @@ Sources: [13](issues/13-config-repo.md), [04](issues/04-credentials-and-rebuild.
 - Open the global SSE stream only while the PWA is visible. Close it when hidden, reconnect on return/end, back off transient 5xx responses up to ten seconds, and re-fetch after `server.connected`. Events supplement authoritative fetches; there is no durable cursor in this version.
 - Store presence and push subscriptions on the Brain, keyed by the PWA's random Sign-in id, kept in `localStorage` and sent as `x-sign-in-id`.
 - The Brain sends Web Push for turn completion and waiting permissions/questions; suppress it when the relevant Session is visible. Use the VAPID key from fnox. No Worker push sender or KV subscription store.
-- Persist subscriptions, validate subscription ownership/endpoints, and coordinate bounded send/retry work with the Task hold. A fixed two-second linger is spike evidence, not the production delivery protocol.
-- The service worker caches only the public shell and handles push/click. Tapping opens the intended Session, wakes the Brain as needed and, if Sign-in expired, offers Sign-in before returning there. Durable service-worker auth and actual tap/wake behaviour still need verification.
+- Persist subscriptions, validate subscription ownership/endpoints, and coordinate bounded send/retry work with the Task hold, following the [push delivery contract](../../docs/push-delivery.md) (ticket 44). In summary: one subscription per Sign-in id, never transferred, on an allowlisted push-service endpoint. A visible Session's 45 s presence lease suppresses its notifications on every device. A per-Session `push` hold is taken when a turn starts and released when its last delivery settles. Each delivery gets up to five attempts within three minutes, and push-service acceptance is the last stage recorded. Delivery is best-effort, at-least-once attempts, not exactly-once; the contract lists the residual loss and duplication cases. The fixed two-second linger was spike evidence only.
+- The service worker caches only the public shell and handles push/click. It holds no credentials and makes no API calls, so a restart loses nothing. It builds the same-origin `/?directory=…&session=…` target from the decoded payload, which names only the kind, the Project and the Session. Tapping opens the intended Session, wakes the Brain through its first API request and, if Sign-in expired, offers Sign-in before returning there. Actual tap/wake behaviour still needs verification (ticket 45).
 - Browser receipt and a resolved `showNotification()` are not proof of a visible OS notification. Do not claim visible desktop delivery or iOS support from the existing probe.
 
 Sources: [05](issues/05-worker-to-sprite-proxy.md), [07](issues/07-web-push-from-the-sprite.md), [25](issues/25-control-plane-stack.md).
@@ -189,7 +189,7 @@ Source: [12](issues/12-previews-and-background-jobs.md). Warm wake and browser H
 - Pin the OpenCode client to the Brain's exact OpenCode version and pin Effect with it. CI checks alignment; the PWA shows a startup version-mismatch bar.
 - Wrap `@fly/sprites` in an Effect service. In workerd, replace its package-metadata read through a bundler alias and use our own exec WebSocket upgrade path. Use documented Sprites interfaces only.
 - Alchemy v2, exactly pinned, owns Cloudflare deployment resources. Runtime Preview/Tunnel changes use the Control plane runtime service, not an Alchemy reconciliation loop. No Alchemy-managed Sprites.
-- GitHub Actions releases PWA/Worker together after the Brain; keep RPC changes additive for one release. Brain plugin releases hot-reload; server changes restart. Brain delivery and broken-release recovery mechanics remain undecided.
+- GitHub Actions releases PWA/Worker together after the Brain; keep RPC changes additive for one release. Brain plugin releases hot-reload; server changes restart. The [recorded product update proposal](../../docs/product-updates.md) recommends CI-delivered verified Brain artifacts, separate staging/activation and out-of-band recovery; ticket 28 still settles the exact delivery/recovery contract. Ticket 47 owns the pipeline and ticket 55 owns product update detection and safe PWA refresh, distinct from the upstream OpenCode-version warning.
 - Production plus local development only. Local auth uses JWTs signed by a test key; never disable verification. Vitest, Cloudflare's Vitest plugin and Playwright against a local seams server are the planned test tools.
 
 Sources: [04](issues/04-credentials-and-rebuild.md), [05](issues/05-worker-to-sprite-proxy.md), [06](issues/06-pwa-sign-in-and-api-contract.md), [25](issues/25-control-plane-stack.md).
@@ -201,10 +201,10 @@ These are not permission to choose a new architecture silently. Resolve each bef
 | Item | What is missing | Affects |
 |---|---|---|
 | Blueprint contract | Format, version identity, Project setup structure, validation/testing and Secret injection | Project creation, Reset, out-of-date detection |
-| Brain releases | Delivery transport, retained versions, rollback and recovery when deploy itself breaks | Safe production updates |
+| Brain releases | [Update direction recorded](../../docs/product-updates.md); artifact authentication, retention, safe activation, compatibility metadata and migration/rollback policy remain with ticket 28 | Safe production updates and browser activation (47/55) |
 | Non-Project Sessions | Config repo editing and loose-chat design | “Edit in a Session” and in-app config conflict resolution |
 | Backup/recovery contract | Adapter/copy selection, coverage, consistency/cutover, recovery-point expectations; unexplained Litestream gap | Move/rebuild guarantees |
-| Push production protocol | Durable subscriptions/auth, send/hold coordination, bounded retries, permissions/questions, real tap/wake and expired Sign-in | Reliable away-from-phone workflow; iOS remains parked |
+| Push production protocol | Contract specified ([ticket 44](issues/44-push-delivery-contract.md), [push delivery contract](../../docs/push-delivery.md)). Still unverified: the implementation, a real tap/wake through a sleeping Brain and an expired Sign-in, provider-specific responses, and visible OS delivery | Reliable away-from-phone workflow; iOS remains parked |
 | Preview production lifecycle | Connection holds/grace/lost clients, cold service startup, Stop/failure states and Reset routing | Reliable Preview lifecycle |
 | Browser authorization | Human Access flow on the target phone and Previews, cross-Preview API/CORS | Actual phone/private-app use |
 | Toolchain compatibility | SvelteKit/Vite 8/Rolldown, Vitest 5 Worker integration, Cloudflare Vite plugin, SDK on Node/workerd, real Alchemy Access resources | First build/deployment |
@@ -214,7 +214,7 @@ Cold wake latency has not been characterised. Existing timings are probe evidenc
 
 ## 10. Proposed delivery slices and acceptance
 
-Implementation tickets: [delivery backlog](delivery.md) (26–49). Open decisions have separate prerequisite tickets; parked work remains deferred.
+Implementation tickets: [delivery backlog](delivery.md) (26–55). Open decisions have separate prerequisite tickets; parked work remains deferred.
 
 Each slice must pass build, typecheck and relevant tests. Run deployed integration checks where a local fake cannot prove the boundary. Reuse spike findings, not their proof status.
 
@@ -249,4 +249,7 @@ Each slice must pass build, typecheck and relevant tests. Run deployed integrati
 
 - Resolve push coordination and prove durable subscription ownership, visible-Session suppression, completion/permission/question delivery, bounded failure handling and actual notification tap through sleep/expired Sign-in. Report visible desktop delivery separately; do not gate on parked iOS proof.
 - Resolve Brain release/recovery mechanics and selected backup/copy contract. Exercise upgrade, failed-release recovery, Brain move/rebuild, credential restoration and orphan reporting without automatic deletion.
+- Exercise product update detection and coherent browser refresh across the
+  Brain-first release window, including unsent input, multiple tabs and clients
+  beyond the supported compatibility window (ticket 55).
 - Re-check routed internals at the chosen OpenCode pin, verify client compatibility, apply the concrete egress policy and measure real usage/cost before calling the product a daily driver.

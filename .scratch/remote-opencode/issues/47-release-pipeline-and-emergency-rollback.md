@@ -16,10 +16,21 @@ GitHub Actions delivers compatible product releases with a recovery route indepe
 - Release the Brain first, then PWA/Worker together; retain one-release additive RPC compatibility and CI/client version checks.
 - Support plugin-only reload versus server restart with active-turn continuity; version-check plugins and retain healthy code on failed load.
 - Document the pinned OpenCode internal-seam audit and migration/rollback limits.
+- Stage authenticated immutable artifacts under one deployment lock; gate new
+  work and apply ticket 28's safe activation rules rather than racing active turns.
+- Expose product release identity/compatibility and intended active server/plugin
+  generations, distinct from the OpenCode pin and code staged on disk.
+- Follow the [recorded update proposal](../../../docs/product-updates.md).
+  User-facing browser detection and safe refresh belong to ticket
+  [55](55-product-update-detection-and-safe-pwa-activation.md), not a second pipeline.
 
 ## Acceptance
 
 - [ ] CI builds/typechecks/tests before deployment and rejects incompatible version pins.
+- [ ] Deployment requires the exact published fs-agent artifact after build;
+      interrupted/concurrent staging and invalid artifacts retain the current release.
+- [ ] Activation tests exercise admission/drain races and report the intended
+      active release/generations, not merely healthy fallback code.
 - [ ] Exercise a normal release, plugin failure, broken server/deploy and recovery via restricted out-of-band exec.
 - [ ] Mid-tool release tests show no orphaned-command overlap or premature Task release.
 - [ ] A previous PWA can operate during the Brain-first compatibility window; version mismatches are visible.
@@ -28,3 +39,7 @@ GitHub Actions delivers compatible product releases with a recovery route indepe
 ## References
 
 [Plugin release decision](16-brain-plugin-placement.md), [crash/reload findings](24-probe-brain-plugin-registration.md), [stack/release order](25-control-plane-stack.md).
+
+[Product update proposal](../../../docs/product-updates.md),
+[OpenCode updater research](../research/opencode-auto-update.md),
+[browser update follow-up](55-product-update-detection-and-safe-pwa-activation.md).
