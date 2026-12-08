@@ -193,7 +193,7 @@ commands remain usable when fnox resolution fails. Existing profiles, env filter
 prompt-boundary reload and caching semantics remain fnox's behavior, not stronger
 product guarantees.
 
-Secret values are absent from lifecycle RPC, Blueprint details and PWA lists.
+Secret values are absent from lifecycle RPC, Blueprint details and client-visible lists.
 Keep values out of argv and diagnostic/persistent product state. Treat Project
 setup scripts as Secret-capable: they can call fnox and print or transform values.
 Use stage/timing/exit status for product progress rather than retaining/displaying
@@ -208,6 +208,8 @@ Settings must distinguish supported operations from Project-owned fnox workflows
 
 ## 5. Lifecycle and UI data contract
 
+> **2026-12-07:** there is no product UI any more ([ADR 0005](adr/0005-stock-opencode-clients-through-cloudflare-one.md)); these operations are to be exposed as agent tools ([ticket 57](../.scratch/remote-opencode/issues/57-brain-operations-as-agent-tools.md)). The data each operation returns still applies.
+
 Ticket 37 defines additive typed RPCs at the Brain control Location with these
 inputs/outputs, rather than inventing a format in the component:
 
@@ -220,7 +222,7 @@ inputs/outputs, rather than inventing a format in the component:
 | Reset/removal | Existing explicit User authority, busy Session/hold warnings, interruption/discard and separate history-deletion choices; output WIP/restore/switch progress and resource accounting |
 | fnox status | Explicit Project scope, configured profile and requirement names/status only; no values or provider management tokens |
 
-A PWA-ready status with warnings is different from a successfully completed
+A ready status with warnings is different from a successfully completed
 Blueprint/setup. Read-only Blueprint details show versions, requirements, usage
 and out-of-date indicators. Non-Project Sessions and “Edit in a Session” remain
 deferred.

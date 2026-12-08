@@ -30,7 +30,6 @@ export function checkVersions(root: string): string[] {
 
   const manifests = [
     "package.json",
-    "pwa/package.json",
     "worker/package.json",
     "brain/package.json",
     "contracts/package.json",
@@ -50,7 +49,7 @@ export function checkVersions(root: string): string[] {
     Schema.Struct({ name: Schema.String, version: Schema.String }),
   )(JSON.parse(readFileSync(resolve(root, "fs-agent/package.json"), "utf8")));
 
-  const fsAgentPin = dependency(manifests[3]!, FS_AGENT_NAME);
+  const fsAgentPin = dependency(manifests[2]!, FS_AGENT_NAME);
 
   if (fsAgent.name !== FS_AGENT_NAME || !/^\d+\.\d+\.\d+(-[\w.-]+)?$/.test(fsAgent.version))
     errors.push("The fs agent must use its canonical npm name and an exact package version");
@@ -58,21 +57,19 @@ export function checkVersions(root: string): string[] {
   if (fsAgentPin !== `workspace:${fsAgent.version}`)
     errors.push("Brain fs agent pin must exactly match the workspace package version");
 
-  if (Object.keys(manifests[7]!.dependencies ?? {}).length > 0)
+  if (Object.keys(manifests[6]!.dependencies ?? {}).length > 0)
     errors.push("The fs agent package must have zero runtime dependencies");
 
   const workspace = Schema.decodeUnknownSync(Workspace)(
     parse(readFileSync(resolve(root, "pnpm-workspace.yaml"), "utf8")),
   );
 
-  const client = dependency(manifests[1]!, "@opencode/client");
-  const server = dependency(manifests[3]!, "@opencode/server");
+  const server = dependency(manifests[2]!, "@opencode/server");
 
-  if (dependency(manifests[5]!, "@fly/sprites") !== spritesSdkVersion)
+  if (dependency(manifests[4]!, "@fly/sprites") !== spritesSdkVersion)
     errors.push("Sprites metadata alias must match the pinned SDK version");
 
-  if (!client || client !== server)
-    errors.push(`OpenCode/client mismatch: server=${server}, client=${client}`);
+  if (!server) errors.push("The Brain must pin @opencode/server");
 
   for (const manifest of manifests) {
     for (const name of ["@opencode/client", "@opencode/schema"]) {
@@ -114,15 +111,10 @@ export function checkVersions(root: string): string[] {
   if (installedVersion !== server)
     errors.push(`Installed @opencode/server ${installedVersion} does not match the pin ${server}`);
 
-  const installedClient = read("pwa/node_modules/@opencode/client/package.json");
-
   const effect = dependency(rootManifest, "effect");
 
-  if (
-    dependency(installedServer, "effect") !== effect ||
-    installedClient.peerDependencies?.effect !== effect
-  )
-    errors.push("Effect does not match the OpenCode server/client release");
+  if (dependency(installedServer, "effect") !== effect)
+    errors.push("Effect does not match the OpenCode server release");
 
   if (workspace.overrides.effect !== effect)
     errors.push("Effect override must match the pinned version");
@@ -161,5 +153,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (errors.length) {
     console.error(errors.join("\n"));
     process.exitCode = 1;
-  } else console.log("Exact dependency pins and OpenCode/client/Effect alignment verified.");
+  } else console.log("Exact dependency pins and OpenCode/Effect alignment verified.");
 }

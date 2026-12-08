@@ -15,5 +15,4 @@ jobs:
           install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @remote-opencode/pwa exec playwright install --with-deps chromium
       - run: pnpm run verify

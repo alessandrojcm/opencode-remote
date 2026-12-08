@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 39, 41, 42
+Blocked by: 41, 42, 57
 Slice: D
 Spec: [§7, §10 D](../spec.md#7-previews-and-background-jobs)
 
@@ -28,3 +28,7 @@ Previews remain awake for active use, recover safely from lost clients and retai
 ## References
 
 [Production verification boundary](12-previews-and-background-jobs.md), [probe](../research/cloudflared-previews.md). Bounded probe exec holds are not the implementation.
+
+## Comments
+
+- 2026-12-07: Was blocked by 39 (superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)); Preview controls become agent tools ([57](57-brain-operations-as-agent-tools.md)).

@@ -43,7 +43,6 @@ jobs:
           install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @remote-opencode/pwa exec playwright install --with-deps chromium
       - uses: changesets/action/version@v2
         with:
           script: pnpm run release:version
@@ -65,7 +64,6 @@ jobs:
           install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @remote-opencode/pwa exec playwright install --with-deps chromium
       - run: pnpm run verify
       - name: Reject unversioned artifact drift even when Changesets finds nothing to publish
         if: needs.select-mode.outputs.mode == 'none'

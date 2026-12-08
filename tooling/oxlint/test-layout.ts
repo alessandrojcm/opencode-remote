@@ -8,7 +8,6 @@ const testRunners = new Set([
   "vite-plus/test/browser",
   "vitest",
   "@vitest/browser",
-  "vitest-browser-svelte",
   "@playwright/test",
   "@jest/globals",
   "node:test",

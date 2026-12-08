@@ -1,6 +1,9 @@
 # Push delivery contract
 
 Status: contract for [ticket 45](../.scratch/remote-opencode/issues/45-web-push-and-notification-navigation.md), from [ticket 44](../.scratch/remote-opencode/issues/44-push-delivery-contract.md) (2026-10-29).
+
+> **2026-12-07:** [ADR 0005](adr/0005-stock-opencode-clients-through-cloudflare-one.md) dropped the PWA; OpenCode's own push is expected to replace this delivery. [Ticket 59](../.scratch/remote-opencode/issues/59-opencode-push-replaces-web-push.md) confirms that and then removes this contract and `brain.push`. Until then the code below still exists.
+
 Replaces the [ticket 07](../.scratch/remote-opencode/issues/07-web-push-from-the-sprite.md) spike's two-second linger.
 
 The Brain sends Web Push itself, with the VAPID key from fnox. Subscriptions are stored on the Brain;

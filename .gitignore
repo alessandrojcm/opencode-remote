@@ -5,7 +5,6 @@ node_modules/
 dist/
 fs-agent/*.tgz
 build/
-.svelte-kit/
 .vite/
 .vite-plus/
 .vitest/

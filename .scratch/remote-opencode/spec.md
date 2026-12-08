@@ -1,12 +1,14 @@
 # OpenCode remote agent — initial specification
 
-Status: draft for review
+Status: draft for review; re-steered 2026-12-07 by [ADR 0005](../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)
 Date: 2026-10-17
-Sources: [wayfinder map](map.md), [domain glossary](../../CONTEXT.md), [ADR 0004](../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md)
+Sources: [wayfinder map](map.md), [domain glossary](../../CONTEXT.md), [ADR 0004](../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), [ADR 0005](../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)
+
+> **2026-12-07:** the PWA is dropped. The User works through the stock OpenCode apps, reaching the Brain through Cloudflare One, Access and a relay Worker. Sections 2, 3, 6 and 8 are updated; elsewhere, read "Control plane screen/RPC" as "agent tool" pending [57](issues/57-brain-operations-as-agent-tools.md) and [58](issues/58-secrets-without-the-model.md).
 
 ## 1. Purpose and scope
 
-A daily-driver cloud agent for one User, reached through a phone-first PWA. The User can work on GitHub Projects, leave while the agent runs, return to its results or approval requests, and open private application Previews. Sessions and global Customizations belong to a long-lived Brain; each Project's code and toolchain belong to its disposable Sandbox.
+A daily-driver cloud agent for one User, reached through the stock OpenCode apps (phone first). The User can work on GitHub Projects, leave while the agent runs, return to its results or approval requests, and open private application Previews. Sessions and global Customizations belong to a long-lived Brain; each Project's code and toolchain belong to its disposable Sandbox.
 
 This document consolidates the map's accepted decisions into product requirements. It does not claim that the spikes are production implementations. Later ticket answers and ADR 0004 supersede older references to stock `opencode serve`, SSHFS mounts, Worker-originated push and mandatory backups. The glossary defines the domain terms used here.
 
@@ -18,7 +20,7 @@ This document consolidates the map's accepted decisions into product requirement
 - GitHub Project creation, agent work, files, diffs, per-step revert and a Sandbox terminal.
 - Explicit, work-preserving Reset and Project removal.
 - User-owned Config repos, Secrets, Blueprints and Project setups.
-- Private Previews, approved background keep-awake holds, and Brain-originated Web Push.
+- Private Previews, approved background keep-awake holds, and notifications through OpenCode's own push.
 - Brain move/rebuild controls, conditional on an available state-copy or backup mechanism.
 
 ### Not in this initial scope
@@ -34,7 +36,7 @@ This document consolidates the map's accepted decisions into product requirement
 ## 2. Architecture and ownership
 
 ```text
-PWA ── Access ── Cloudflare Worker ── private Sprite URL ── Brain
+OpenCode app ── Cloudflare One ── Access ── relay Worker ── private Sprite URL ── Brain
                      │                                    │
                      │                             routed host seams
                      │                                    │
@@ -46,7 +48,7 @@ Preview URL ── Access / wake / readiness ── Tunnel ── Project Sandbo
 | Brain | OpenCode Sessions and credentials, Project records and setups, Sandbox mappings, Preview definitions, presence and push subscriptions | A checkout of Project code or an executor of Project commands |
 | Sandbox | One Project's Working copies, toolchain, processes and per-step snapshot stores | A Session database or holder of model-provider, GitHub or Sprites tokens |
 | Config repos | Global Customizations, Blueprints and separately managed Brain credential configuration | Project Secret storage or product Brain plugin delivery |
-| Control plane | Static PWA, Sign-in enforcement, allowlisted proxy, Preview routing, MCP callback relay, Brain move/rebuild orchestration | A second source of truth for product records |
+| Control plane | Cloudflare One device enrollment and Access (Sign-in), the relay Worker, Preview routing, MCP callback relay, out-of-band Brain recovery | A second source of truth for product records, or a UI |
 | Optional Brain backup | An off-Brain copy through a selected adapter | An assumed always-on recovery guarantee |
 
 Cloudflare may hold deployment configuration, Worker secrets and disposable routing caches, but no product data of record. Preview Tunnel/DNS/Access resources are managed by the Control plane; their product definitions remain on the Brain.
@@ -66,25 +68,13 @@ Sources: [22](issues/22-path-routed-host-seams.md), [23](issues/23-explicit-sand
 
 ## 3. User experience
 
-### Screens
+There is no product UI ([ADR 0005](../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)). The stock OpenCode apps provide Sessions, the transcript, composer, permissions/questions, model/agent pickers, files, diffs, revert and the terminal over the routed Brain.
 
-| Screen | Required capabilities |
-|---|---|
-| Sign in | Enter Access Sign-in; show signed-out/expired state without losing the intended Session destination |
-| Onboarding | Checklist for model provider, optional Config repos, Brain's Sprites token and notifications |
-| Projects | List Projects and Sandbox status, including ready, resetting and out of date |
-| New Project | GitHub repository picker through Brain RPC; choose Blueprint and enter Project setup |
-| Project | Sessions with running/waiting/idle state; create Session; Reset; remove Project; edit Project setup; Preview controls |
-| Session | Transcript, composer, interrupt, permissions/questions, model/agent pickers, Changes, Files, Revert to here, `@file`, terminal |
-| Settings | Config repos and load errors; Secrets by name scoped to an explicitly selected Project; read-only Blueprints; provider/MCP logins; token status; Brain recovery and orphans; notifications |
+- A device is a Sign-in once it is enrolled in the User's Cloudflare One organization and paired with the Brain (a single-use pairing link from a local command).
+- Everything the PWA screens were to offer (onboarding, Projects, New Project, Project controls, Settings, Previews, logins, Brain recovery) becomes something the User asks the agent to do, through Brain plugin tools with the authority rules in §4 preserved. The per-operation design is [57](issues/57-brain-operations-as-agent-tools.md); Secret values never pass through the model ([58](issues/58-secrets-without-the-model.md)).
+- Closing the app never interrupts an agent turn.
 
-- Rebuild Session views in Svelte on `@opencode/client`; do not embed the stock Solid app.
-- Use OpenCode's routed Pty, `fs.*`, `vcs.*` and `session.diff`. Do not expose a Brain terminal or substitute Sprites TTY/filesystem APIs for these views.
-- Show “Waking Brain…” after a request takes about one second, not as a blocking screen. Show delayed startup feedback for Sandbox shell/Pty operations and useful failures instead of indefinite spinners.
-- Blueprint details show its name, version, required Secrets and Projects using it. “Edit in a Session” for Blueprints/Customizations remains blocked by the deferred non-Project Session design; do not invent a target.
-- Distinguish Sign-in expiry from Session completion. Signing out or closing the PWA never interrupts an agent turn.
-
-Source: [06](issues/06-pwa-sign-in-and-api-contract.md).
+Superseded source: [06](issues/06-pwa-sign-in-and-api-contract.md).
 
 ## 4. Projects and Sandbox lifecycle
 
@@ -130,9 +120,9 @@ Sources: [11](issues/11-sandbox-scope-and-lifecycle.md), [ADR 0004](../../docs/a
 
 - No Sprite holds a GitHub token. The User confirmed the native Sprites GitHub OAuth Connector direction on 2026-11-05, rather than the historical PAT/Custom API workaround. The live ticket 36 probe verified native REST access but its documented gateway returned GitHub REST 404 for smart-HTTP Git; Config repo clone/push/sync through that path remains blocked. Resolve native Git transport before promising Git-backed configuration or lifecycle acceptance; no PAT or new Custom API Connector is authorized as an implicit fallback. See [the probe](research/live-36-20261105.md).
 - Keep model-provider credentials in OpenCode's auth store on the Brain. Offer API keys and device flow, not localhost browser callbacks.
-- Projects own their fnox configuration and provider choices; a Secret belongs to a Project, not a shared Blueprint or global OpenCode Config repo. Development-only values may be plaintext; encryption and key provisioning are optional Project choices, not a new product-owned key lifecycle (User correction, ticket 27, 2026-11-05). Live-service credentials live in Doppler, loaded through a fnox Lua provider calling a Sprites Connector. Keep the provider token in the Connector and grant only explicit Project Sandbox admission. Existing ticket 36 age-specific Secret APIs/files remain unchanged and are not a generic plaintext/Doppler manager; do not automatically delete, re-encrypt or migrate them or legacy global ciphertext. PWA Secret lists/status remain names-only and explicitly Project-scoped.
+- Projects own their fnox configuration and provider choices; a Secret belongs to a Project, not a shared Blueprint or global OpenCode Config repo. Development-only values may be plaintext; encryption and key provisioning are optional Project choices, not a new product-owned key lifecycle (User correction, ticket 27, 2026-11-05). Live-service credentials live in Doppler, loaded through a fnox Lua provider calling a Sprites Connector. Keep the provider token in the Connector and grant only explicit Project Sandbox admission. Existing ticket 36 age-specific Secret APIs/files remain unchanged and are not a generic plaintext/Doppler manager; do not automatically delete, re-encrypt or migrate them or legacy global ciphertext. Secret lists/status remain names-only and explicitly Project-scoped.
 - Keep the Brain's Sprites token as a separate system credential; it is not a Project Secret and must never be copied into a Project repository. Its encrypted system configuration and private runtime credential file remain separate from the Project Secret API. Connector-managed credentials and OpenCode provider logins keep their existing boundaries.
-- Base setup installs fnox, the Lua Connector provider and interactive shell activation. Development is the default profile; live-service credentials require an explicit profile selection. Activation loads the selected Project/profile's environment-enabled entries at prompt boundaries; profiles are not authorization. Noninteractive scripts can invoke fnox explicitly when needed, without an automatic Brain-side value handoff or generic ambient agent/Preview injection. Keep Secret-free repair commands usable on provider failure, and values out of argv, lifecycle/PWA outputs and retained product diagnostics. Code receiving a value can read or disclose it; neither fnox nor a Connector hides application Secrets from that code. Lua/Connector operation and actual shell startup still need acceptance; see [the research](research/fnox-sprites-connectors.md).
+- Base setup installs fnox, the Lua Connector provider and interactive shell activation. Development is the default profile; live-service credentials require an explicit profile selection. Activation loads the selected Project/profile's environment-enabled entries at prompt boundaries; profiles are not authorization. Noninteractive scripts can invoke fnox explicitly when needed, without an automatic Brain-side value handoff or generic ambient agent/Preview injection. Keep Secret-free repair commands usable on provider failure, and values out of argv, lifecycle/tool outputs and retained product diagnostics. Code receiving a value can read or disclose it; neither fnox nor a Connector hides application Secrets from that code. Lua/Connector operation and actual shell startup still need acceptance; see [the research](research/fnox-sprites-connectors.md).
 - Relay remote MCP OAuth through the Control plane's public callback, validate pending `state`, then pass it through Brain RPC to OpenCode's loopback listener. Hold the Brain awake while login is pending. Flag missing redirect/callback-port configuration; use manual client registration if the provider rejects dynamic registration with the HTTPS callback.
 
 ### Brain move, rebuild and backup
@@ -148,12 +138,8 @@ Sources: [13](issues/13-config-repo.md), [04](issues/04-credentials-and-rebuild.
 ## 6. Sleep, live updates and notifications
 
 - A running turn holds a Sprite Task on the Brain. Lifecycle work and pending MCP logins also hold it awake. The phone is not responsible for keeping work running.
-- Open the global SSE stream only while the PWA is visible. Close it when hidden, reconnect on return/end, back off transient 5xx responses up to ten seconds, and re-fetch after `server.connected`. Events supplement authoritative fetches; there is no durable cursor in this version.
-- Store presence and push subscriptions on the Brain, keyed by the PWA's random Sign-in id, kept in `localStorage` and sent as `x-sign-in-id`.
-- The Brain sends Web Push for turn completion and waiting permissions/questions; suppress it when the relevant Session is visible. Use the VAPID key from fnox. No Worker push sender or KV subscription store.
-- Persist subscriptions, validate subscription ownership/endpoints, and coordinate bounded send/retry work with the Task hold, following the [push delivery contract](../../docs/push-delivery.md) (ticket 44). In summary: one subscription per Sign-in id, never transferred, on an allowlisted push-service endpoint. A visible Session's 45 s presence lease suppresses its notifications on every device. A per-Session `push` hold is taken when a turn starts and released when its last delivery settles. Each delivery gets up to five attempts within three minutes, and push-service acceptance is the last stage recorded. Delivery is best-effort, at-least-once attempts, not exactly-once; the contract lists the residual loss and duplication cases. The fixed two-second linger was spike evidence only.
-- The service worker caches only the public shell and handles push/click. It holds no credentials and makes no API calls, so a restart loses nothing. It builds the same-origin `/?directory=…&session=…` target from the decoded payload, which names only the kind, the Project and the Session. Tapping opens the intended Session, wakes the Brain through its first API request and, if Sign-in expired, offers Sign-in before returning there. Actual tap/wake behaviour still needs verification (ticket 45).
-- Browser receipt and a resolved `showNotification()` are not proof of a visible OS notification. Do not claim visible desktop delivery or iOS support from the existing probe.
+- The stock OpenCode app owns its event stream and reconnection. An open stream through the relay keeps the Brain awake while the app is open; closing the app lets it sleep.
+- Notifications for turn completion and waiting permissions/questions come from OpenCode's own push, which the app registers with the Brain on connect. Ticket [59](issues/59-opencode-push-replaces-web-push.md) confirms delivery and then removes the product's Web Push (`brain.push`, the [push delivery contract](../../docs/push-delivery.md)). If OpenCode's push needs the Brain awake to deliver, a Task hold covers it; never a release linger.
 
 Sources: [05](issues/05-worker-to-sprite-proxy.md), [07](issues/07-web-push-from-the-sprite.md), [25](issues/25-control-plane-stack.md).
 
@@ -173,10 +159,9 @@ Source: [12](issues/12-previews-and-background-jobs.md). Warm wake and browser H
 
 ### Trust boundaries
 
-- Access protects `/api/*` and `/auth/login` with GitHub Sign-in restricted to the User, email PIN backup and one-month app/global sessions. Keep the static shell, manifest, icons and MCP callback public, with no private data in shell caches.
-- Verify Access JWT signature, team keys and audience in the Worker for every protected request; disable `workers.dev`. The PWA adds `X-Requested-With`, handles expiry as 401 rather than a redirect and reads SSE through `fetch`.
-- Proxy `/api/oc/*` through a hand-written deny-by-default route table. Permit only named plugin/method pairs at `/srv/brain`; do not derive authorization from the shared contracts. Permit Project shell and Pty, not arbitrary Brain exec. Rollback/recovery exec uses dedicated Control plane operations.
-- Keep the restricted Sprites bearer and OpenCode password out of the browser. Sprite URL auth consumes `Authorization`; pass OpenCode's separate password through the supported `auth_token` mechanism without exposing it in client URLs or logs.
+- Sign-in is Cloudflare's: the device runs the Cloudflare One client enrolled through GitHub, and the Access application on the relay hostname requires the User's identity plus the Gateway posture check, accepting the client's session without a browser login. Unenrolled requests never reach the Worker ([ADR 0005](../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)).
+- The relay re-verifies the Access JWT (signature, team keys, audience), requires the OpenCode credential (Brain password or pairing session token) except for pairing redemption, PTY tickets and preflights, and forwards the full OpenCode API. There is no route allowlist: a paired device can open Sessions on the Brain itself. This is an accepted risk for a single User.
+- Keep the Sprites bearer out of the client. Sprite URL auth consumes `Authorization`; the relay moves the OpenCode credential to the `auth_token` query parameter and never logs URLs.
 - Brain credentials are restricted to `sbx-`; Worker Brain-management credentials to `brain-`. Preview wake needs a separate restricted Sandbox credential in the Worker. Sandboxes hold no Sprites token; no runtime component uses an org token.
 - Token creation caps count lifetime creations, including Resets, not simultaneous Sprites. Local usage accounting and remaining-build estimates are deferred until an authoritative usage source is available: external usage and ambiguous creates would cause drift (User decision, 2026-10-18). Replacement remains manual; only the dashboard can mint replacements.
 - Brain-side plugins and Config repo commands are trusted. Same-uid code can read Brain credentials, Secrets and VAPID keys; age and file permissions do not provide runtime isolation. No additional Brain privilege separation was agreed.
@@ -184,15 +169,14 @@ Source: [12](issues/12-previews-and-background-jobs.md). Warm wake and browser H
 
 ### Agreed implementation stack
 
-- pnpm workspaces: `pwa/`, `worker/`, `brain/`, `contracts/`, plus shared Sprites integration as needed. Node runs the Brain and development tooling; mise pins Node and pnpm. Vite+ supplies build/task/test/lint/format tooling. This supersedes ticket 25's original Bun choice (User decision, 2026-10-18).
-- Static SvelteKit (`adapter-static`, client-only) on Worker Static Assets, with SPA fallback and Worker-first API/auth/OAuth paths. Svelte 5, Tailwind v4, shadcn-svelte, sanitised markdown, lazy Shiki and lazy ghostty-web.
-- Effect services in Brain, Worker and PWA. One PWA `ManagedRuntime`; thin rune stores expose state and components do not use Effect directly. Seed by fetch, patch by events and reset on reconnect.
+- pnpm workspaces: `worker/`, `brain/`, `contracts/`, `fs-agent/`, `sprites/`, `sandbox/`. Node runs the Brain and development tooling; mise pins Node and pnpm. Vite+ supplies build/task/test/lint/format tooling. This supersedes ticket 25's original Bun choice (User decision, 2026-10-18).
+- Effect services in the Brain and Worker.
 - Use Effect HTTP routing for the Worker except plain `fetch` WebSocket upgrades. Share RPC definitions through Effect Schema contracts.
-- Pin the OpenCode client to the Brain's exact OpenCode version and pin Effect with it. CI checks alignment; the PWA shows a startup version-mismatch bar.
+- Pin the OpenCode client to the Brain's exact OpenCode version and pin Effect with it. CI checks alignment.
 - Wrap `@fly/sprites` in an Effect service. In workerd, replace its package-metadata read through a bundler alias and use our own exec WebSocket upgrade path. Use documented Sprites interfaces only.
 - Alchemy v2, exactly pinned, owns Cloudflare deployment resources. Runtime Preview/Tunnel changes use the Control plane runtime service, not an Alchemy reconciliation loop. No Alchemy-managed Sprites.
-- GitHub Actions releases PWA/Worker together after the Brain; keep RPC changes additive for one release. Brain plugin releases hot-reload; server changes restart. The [recorded product update proposal](../../docs/product-updates.md) recommends CI-delivered verified Brain artifacts, separate staging/activation and out-of-band recovery; ticket 28 still settles the exact delivery/recovery contract. Ticket 47 owns the pipeline and ticket 55 owns product update detection and safe PWA refresh, distinct from the upstream OpenCode-version warning.
-- Production plus local development only. Local auth uses JWTs signed by a test key; never disable verification. Vitest, Cloudflare's Vitest plugin and Playwright against a local seams server are the planned test tools.
+- GitHub Actions releases the Worker after the Brain; keep RPC changes additive for one release. Brain plugin releases hot-reload; server changes restart. The [recorded product update proposal](../../docs/product-updates.md) recommends CI-delivered verified Brain artifacts, separate staging/activation and out-of-band recovery; ticket 28 still settles the exact delivery/recovery contract. Ticket 47 owns the pipeline.
+- Production plus local development only. Local auth uses JWTs signed by a test key; never disable verification. Vitest and Cloudflare's Vitest plugin are the test tools.
 
 Sources: [04](issues/04-credentials-and-rebuild.md), [05](issues/05-worker-to-sprite-proxy.md), [06](issues/06-pwa-sign-in-and-api-contract.md), [25](issues/25-control-plane-stack.md).
 
@@ -204,20 +188,20 @@ These are not permission to choose a new architecture silently. Resolve each bef
 |---|---|---|
 | Blueprint/fnox implementation evidence | Contract settled in [ticket 27](issues/27-blueprint-contract.md) and [docs/blueprints.md](../../docs/blueprints.md); KDL/schema/version implementation, Lua Connector acceptance, login-shell activation and warning-ready lifecycle behavior remain unverified | Project creation, Reset, out-of-date detection (37–39) |
 | Native GitHub Connector Git transport | User requires the native Connector. Ticket 36's current live probe passed REST but failed smart-HTTP Git through its documented gateway; no alternate authentication/transport has been approved | Git-backed Config repo acceptance, Project checkout and WIP pushes |
-| Brain releases | [Update direction recorded](../../docs/product-updates.md); artifact authentication, retention, safe activation, compatibility metadata and migration/rollback policy remain with ticket 28 | Safe production updates and browser activation (47/55) |
+| Brain releases | [Update direction recorded](../../docs/product-updates.md); artifact authentication, retention, safe activation, compatibility metadata and migration/rollback policy remain with ticket 28 | Safe production updates (47) |
 | Non-Project Sessions | Config repo editing and loose-chat design | “Edit in a Session” and in-app config conflict resolution |
 | Backup/recovery contract | Adapter/copy selection, coverage, consistency/cutover, recovery-point expectations; unexplained Litestream gap | Move/rebuild guarantees |
 | Push production protocol | Contract specified ([ticket 44](issues/44-push-delivery-contract.md), [push delivery contract](../../docs/push-delivery.md)). Still unverified: the implementation, a real tap/wake through a sleeping Brain and an expired Sign-in, provider-specific responses, and visible OS delivery | Reliable away-from-phone workflow; iOS remains parked |
 | Preview production lifecycle | Connection holds/grace/lost clients, cold service startup, Stop/failure states and Reset routing | Reliable Preview lifecycle |
-| Browser authorization | Human Access flow on the target phone and Previews, cross-Preview API/CORS | Actual phone/private-app use |
-| Toolchain compatibility | SvelteKit/Vite 8/Rolldown, Vitest 5 Worker integration, Cloudflare Vite plugin, SDK on Node/workerd, real Alchemy Access resources | First build/deployment |
+| Phone authorization | Production relay and Cloudflare One enrollment ([56](issues/56-production-relay-and-pairing.md)); Preview access through Cloudflare One, cross-Preview API/CORS | Actual phone/private-app use |
+| Toolchain compatibility | Vitest 5 Worker integration, Cloudflare Vite plugin, SDK on Node/workerd, real Alchemy Access resources | First build/deployment |
 | Egress and cost | Concrete policies, measured awake-idle/turn use, storage/model budgets and bill | Operating envelope; no latency/spend SLA yet |
 
 Cold wake latency has not been characterised. Existing timings are probe evidence, not performance acceptance thresholds. Sandbox checkpoints, per-worktree Sandboxes, offline data and multi-User distribution remain deferred, not blockers for the agreed core.
 
 ## 10. Proposed delivery slices and acceptance
 
-Implementation tickets: [delivery backlog](delivery.md) (26–55). Open decisions have separate prerequisite tickets; parked work remains deferred.
+Implementation tickets: [delivery backlog](delivery.md) (26–60). Open decisions have separate prerequisite tickets; parked work remains deferred.
 
 Each slice must pass build, typecheck and relevant tests. Run deployed integration checks where a local fake cannot prove the boundary. Reuse spike findings, not their proof status.
 
@@ -230,9 +214,9 @@ Each slice must pass build, typecheck and relevant tests. Run deployed integrati
 
 ### B. Signed-in Session vertical slice
 
-- Deploy Access and the Worker/PWA on the chosen domain. Prove invalid/expired JWT rejection, deny-by-default routes and no private data in static/service-worker caches.
-- From the target phone, sign in, open a Project Session, send/interrupt a prompt, answer a permission/question, inspect files/diffs, revert and use its Sandbox terminal.
-- Hide/close the PWA during a turn: it continues. Return: reconnect and authoritative re-fetch recover state. Hidden SSE closes; a signed-out browser is not silently redirected inside a stream.
+- Deploy the relay, the posture-checked Access application and device enrollment on the chosen domain. Prove unenrolled requests never reach the Worker and invalid/expired credentials are rejected ([56](issues/56-production-relay-and-pairing.md)).
+- From the target phone, pair the OpenCode app, open a Project Session, send/interrupt a prompt, answer a permission/question, inspect files/diffs, revert and use its Sandbox terminal.
+- Close the app during a turn: it continues, and the Brain sleeps once idle. Reopen: the app reconnects and wakes the Brain.
 
 ### C. Work-preserving lifecycle and configuration
 
@@ -250,9 +234,6 @@ Each slice must pass build, typecheck and relevant tests. Run deployed integrati
 
 ### E. Away-from-phone and operational readiness
 
-- Resolve push coordination and prove durable subscription ownership, visible-Session suppression, completion/permission/question delivery, bounded failure handling and actual notification tap through sleep/expired Sign-in. Report visible desktop delivery separately; do not gate on parked iOS proof.
+- Confirm OpenCode's own push delivers completion and permission/question notifications from a sleeping Brain and that tapping opens the Session; then remove the product Web Push ([59](issues/59-opencode-push-replaces-web-push.md)).
 - Resolve Brain release/recovery mechanics and selected backup/copy contract. Exercise upgrade, failed-release recovery, Brain move/rebuild, credential restoration and orphan reporting without automatic deletion.
-- Exercise product update detection and coherent browser refresh across the
-  Brain-first release window, including unsent input, multiple tabs and clients
-  beyond the supported compatibility window (ticket 55).
 - Re-check routed internals at the chosen OpenCode pin, verify client compatibility, apply the concrete egress policy and measure real usage/cost before calling the product a daily driver.

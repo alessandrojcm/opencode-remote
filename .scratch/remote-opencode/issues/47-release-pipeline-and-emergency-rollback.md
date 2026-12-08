@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 28, 39
+Blocked by: 28
 Slice: E
 Spec: [§8, §10 E](../spec.md#8-security-stack-and-releases)
 
@@ -43,3 +43,7 @@ GitHub Actions delivers compatible product releases with a recovery route indepe
 [Product update proposal](../../../docs/product-updates.md),
 [OpenCode updater research](../research/opencode-auto-update.md),
 [browser update follow-up](55-product-update-detection-and-safe-pwa-activation.md).
+
+## Comments
+
+- 2026-12-07: Was blocked by 39 (superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)). Releases no longer ship a PWA; the Worker becomes the relay ([56](56-production-relay-and-pairing.md)).

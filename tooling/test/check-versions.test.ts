@@ -83,7 +83,6 @@ function withVersionFixture(run: (root: string) => void) {
     for (const path of [
       "package.json",
       "pnpm-workspace.yaml",
-      "pwa/package.json",
       "worker/package.json",
       "brain/package.json",
       "contracts/package.json",
@@ -91,7 +90,6 @@ function withVersionFixture(run: (root: string) => void) {
       "sandbox/package.json",
       "fs-agent/package.json",
       "brain/node_modules/@opencode/server/package.json",
-      "pwa/node_modules/@opencode/client/package.json",
       "node_modules/vite-plus/package.json",
     ]) {
       mkdirSync(resolve(root, path, ".."), { recursive: true });
@@ -104,11 +102,11 @@ function withVersionFixture(run: (root: string) => void) {
   }
 }
 
-test("the CI command exits nonzero for a deliberate OpenCode/client mismatch", () => {
+test("the CI command exits nonzero for a deliberate OpenCode package mismatch", () => {
   withVersionFixture((root) => {
-    const path = resolve(root, "pwa/package.json");
+    const path = resolve(root, "contracts/package.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
-    manifest.dependencies["@opencode/client"] = "2.0.0";
+    manifest.dependencies["@opencode/schema"] = "2.0.0";
     writeFileSync(path, JSON.stringify(manifest));
 
     const result = spawnSync(process.execPath, ["tooling/check-versions.ts", root], {
@@ -116,7 +114,7 @@ test("the CI command exits nonzero for a deliberate OpenCode/client mismatch", (
     });
 
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain("OpenCode/client mismatch");
+    expect(result.stderr).toContain("@opencode/schema must match the OpenCode server");
   });
 });
 
@@ -131,7 +129,7 @@ test("rejects malformed workspace overrides at the file boundary", () => {
 test("rejects non-string dependency versions at the file boundary", () => {
   withVersionFixture((root) => {
     writeFileSync(
-      resolve(root, "pwa/package.json"),
+      resolve(root, "worker/package.json"),
       JSON.stringify({ dependencies: { effect: 4 } }),
     );
 

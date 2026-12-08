@@ -1,11 +1,15 @@
 # Production Cloudflare infrastructure
 
-Alchemy and `@alchemy.run/cloudflare` are pinned at the workspace root (`2.0.0-beta.84`) and Node/pnpm are
+Alchemy and `@alchemy.run/cloudflare` are pinned at the workspace root (`2.0.0-beta.87`) and Node/pnpm are
 pinned by mise. This directory owns the production-only Alchemy stack in
-[`../alchemy.run.ts`](../alchemy.run.ts): the gateway Worker and PWA static
-assets, its custom domain, Access identity providers/policies/application, and
-Worker bindings. Sprites are runtime infrastructure and are not managed by
+[`../alchemy.run.ts`](../alchemy.run.ts): the relay Worker ([ADR 0005](../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)), its custom domain, the
+Access organization's Cloudflare One settings, the device-enrollment and relay Access applications
+and their policies, and Worker bindings. Sprites are runtime infrastructure and are not managed by
 Alchemy.
+
+Alchemy beta.86 and later declare an `effect` peer of `^4.1.4`, while the workspace pins Effect
+4.1.0 to OpenCode's release; pnpm reports the peer mismatch. The stack's plan test, typecheck and
+product verification pass with 4.1.0. Revisit when the OpenCode pin moves Effect.
 
 For an operator-managed persistent Brain and one self-development Sandbox, use
 the [dogfood bootstrap](../tooling/dogfood/README.md). It has separate plan/apply/
@@ -68,48 +72,68 @@ read from `~/.config/remote-opencode-dogfood/brain-password` on the Sprite. The 
 Access from a browser. The ignored root `.env` now names the dogfood origin; still pass `BRAIN_PASSWORD` from the Sprite. Model-provider credentials on the dogfood Brain
 are separate and were failing at the time.
 
+On 2026-12-07 a User-approved production deploy (ticket 56) replaced the PWA gateway with
+the relay. The `Gateway` Worker runs the relay build against `https://brain-dogfood-xmsi.sprites.app`
+with that Brain's own password; `BRAIN_SPRITE_NAME` stays empty, so recovery is still disabled.
+`GatewayAccess` now covers the whole hostname with the owner email + Gateway posture policy;
+the stack adopted the account's `warp` enrollment app (`e3e7b48a…`) and gave it the GitHub
+enrollment policy; `PinOwner` was deleted and the PIN IdP dropped from state, not deleted. The
+first apply failed on `GatewayAccess` because Alchemy kept the stored `domain` (`…/api/*`), which
+Cloudflare rejects when it is not a destination; the stack now declares `domain` with the
+destination. The Organization update left `cache_device_posture` and strict service-token auth on.
+Without the Cloudflare One client every path answers with Access's 403.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill
 these values. Use `fnox` or another secret provider instead of `.env` if that
 is your established local workflow. Never commit the populated file.
 
-| Input                                                    | Source / handling                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cloudflare credentials                                   | Prefer `mise exec -- pnpm exec alchemy profile edit --add Cloudflare`. The Cloudflare profile stores deployment credentials locally. CI uses `CLOUDFLARE_ACCOUNT_ID` plus `CLOUDFLARE_API_TOKEN`.                                                                                                                                                                  |
-| `CLOUDFLARE_ZONE_ID`                                     | The ID of the already-existing `alessandrojcm.dev` zone in the same Cloudflare account/profile. Alchemy attaches the Worker custom domain to this exact zone; the stack does not create or adopt a Zone resource.                                                                                                                                                  |
-| `ACCESS_TEAM_DOMAIN`                                     | Read the current Zero Trust team auth domain in Cloudflare, e.g. `team-name.cloudflareaccess.com`. Do not assume the historical `spring-surf-cc23` value is still active.                                                                                                                                                                                          |
-| `ACCESS_ORGANIZATION_NAME`                               | Read the current Zero Trust Organization display name before deploying. The singleton Organization provider otherwise defaults its desired name to the team domain. Supply the current value to preserve it while setting the global session lifetime.                                                                                                             |
-| `ACCESS_OWNER_EMAIL`                                     | The one exact email allowed by both login policies. No wildcard/domain-wide access is granted.                                                                                                                                                                                                                                                                     |
-| `ACCESS_GITHUB_IDP_ID`                                   | Existing mode. The ID (UUID) of a GitHub IdP already configured in this account's Zero Trust organization; read it from the IdP list and confirm its type is `github`. The GitHub owner policy requires this exact login-method ID. The stack declares no GitHub IdP, never reads its OAuth secret and cannot update or delete it. An empty value counts as unset. |
-| `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | Managed (bootstrap) mode, read only when `ACCESS_GITHUB_IDP_ID` is unset. OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value.                      |
-| `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                                                                                                                  |
-| `BRAIN_SPRITE_NAME`                                      | Optional exact Sprite API name beginning `brain-`, not a name inferred from the URL hostname. Enables dedicated out-of-band Config repo recovery using the existing Brain credential. Install the fixed recovery scripts first; see [Brain recovery](../brain/README.md). Omission disables that operation without affecting the gateway.                          |
-| `BRAIN_SPRITE_TOKEN`, `BRAIN_PASSWORD`                   | Brain Sprite bearer token and OpenCode password. They are redacted Worker secret bindings and are never stack outputs. Prefer a prefix-restricted token; the current deployment's approved reuse is described below.                                                                                                                                               |
+| Input                                                    | Source / handling                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare credentials                                   | Prefer `mise exec -- pnpm exec alchemy profile edit --add Cloudflare`. The Cloudflare profile stores deployment credentials locally. CI uses `CLOUDFLARE_ACCOUNT_ID` plus `CLOUDFLARE_API_TOKEN`.                                                                                                                                                                       |
+| `CLOUDFLARE_ZONE_ID`                                     | The ID of the already-existing `alessandrojcm.dev` zone in the same Cloudflare account/profile. Alchemy attaches the Worker custom domain to this exact zone; the stack does not create or adopt a Zone resource.                                                                                                                                                       |
+| `ACCESS_TEAM_DOMAIN`                                     | Read the current Zero Trust team auth domain in Cloudflare, e.g. `team-name.cloudflareaccess.com`. Do not assume the historical `spring-surf-cc23` value is still active.                                                                                                                                                                                               |
+| `ACCESS_ORGANIZATION_NAME`                               | Read the current Zero Trust Organization display name before deploying. The singleton Organization provider otherwise defaults its desired name to the team domain. Supply the current value to preserve it while setting the global session lifetime.                                                                                                                  |
+| `ACCESS_OWNER_EMAIL`                                     | The one exact email allowed by both policies (device enrollment and relay). No wildcard/domain-wide access is granted.                                                                                                                                                                                                                                                  |
+| `ACCESS_GITHUB_IDP_ID`                                   | Existing mode. The ID (UUID) of a GitHub IdP already configured in this account's Zero Trust organization; read it from the IdP list and confirm its type is `github`. The device-enrollment policy requires this exact login-method ID. The stack declares no GitHub IdP, never reads its OAuth secret and cannot update or delete it. An empty value counts as unset. |
+| `ACCESS_GATEWAY_POSTURE_ID`                              | The ID (UUID) of the existing Gateway device posture rule (Zero Trust → Reusable components → Posture checks), which passes when traffic arrives through the Cloudflare One client. The relay's Access policy requires it; the stack never declares, changes or deletes it.                                                                                             |
+| `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | Managed (bootstrap) mode, read only when `ACCESS_GITHUB_IDP_ID` is unset. OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value.                           |
+| `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                                                                                                                       |
+| `BRAIN_SPRITE_NAME`                                      | Optional exact Sprite API name beginning `brain-`, not a name inferred from the URL hostname. Enables dedicated out-of-band Config repo recovery using the existing Brain credential. Install the fixed recovery scripts first; see [Brain recovery](../brain/README.md). Omission disables that operation without affecting the gateway.                               |
+| `BRAIN_SPRITE_TOKEN`, `BRAIN_PASSWORD`                   | Brain Sprite bearer token and OpenCode password. They are redacted Worker secret bindings and are never stack outputs. Prefer a prefix-restricted token; the current deployment's approved reuse is described below.                                                                                                                                                    |
 
 Before the first apply, confirm the Alchemy profile's active account ID and
 that it owns both the supplied zone and the Access Organization. Do not rely on
 historical account identifiers. The Access Organization is an account
 singleton that Alchemy adopts on first reconciliation, so this is a
 read-before-write step: read the current Organization name/team domain and
-inspect the generated plan before allowing the stack to update the global
-one-month session setting. Alchemy's Organization resource updates only
-declared values; omitted settings are not managed. The explicit current name
-prevents an unintended display-name change.
+inspect the generated plan before applying. Since beta.86 Alchemy's Organization
+update sends the **whole** settings body: undeclared toggles (UI read-only,
+auto-redirect, deny-unmatched requests, end-user app creation, MFA for all apps,
+strict service-token auth, service-token inactivity) are sent as their defaults,
+so the plan must show them already at those defaults. The explicit current name
+prevents an unintended display-name change. The stack turns on Cloudflare One
+authentication (`allowAuthenticateViaWarp`, 720-hour sessions, 401 for
+non-browser requests); per the Access API this applies to **every** Access app in
+the account that does not opt out, not only the relay. Alchemy's Application
+resource has no per-app opt-out.
+
+The device-enrollment (`warp`) application is an account singleton: Alchemy adopts
+an existing one on first reconciliation and replaces its policies with the stack's
+GitHub enrollment policy. The relay application protects the whole hostname with
+the owner email plus the Gateway posture rule; there is no login method on it, and
+GitHub is only the enrollment login.
+
 In existing mode the GitHub IdP stays outside Alchemy state: the stack only
-places its ID in the GitHub owner policy, so a destroy deletes that policy but
+places its ID in the enrollment policy, so a destroy deletes that policy but
 never the IdP. Alchemy does not look the ID up; confirm it before planning and
 check the planned policy's `loginMethod` ID. In managed mode the stack creates
 a GitHub IdP named `OpenCode GitHub` to avoid taking over an unrelated
-account-wide `GitHub` integration, and destroying the stack deletes it. PIN (`onetimepin`) is an account singleton
-that other Access applications may already use. The stack declares it without a
-name, so Alchemy adopts an existing PIN provider with its observed display name
-(it creates one only if none exists), and with `RemovalPolicy.retain()`, so
-removing the declaration or destroying the stack drops it from Alchemy state
-without calling the provider's delete. Adoption still needs approval: inspect
-the plan for it before applying. The resource-plan test checks both the
-declaration and that a destroy never deletes it. Whether the account's PIN
-provider is shared is not verified here.
+account-wide `GitHub` integration, and destroying the stack deletes it. The
+account's one-time PIN provider is no longer declared; it was declared with
+`RemovalPolicy.retain()`, so the next deploy drops it from Alchemy state without
+deleting it.
 
 Changing an already-deployed stack from managed to existing mode removes the
 managed `GitHub` declaration. Alchemy then plans to delete the formerly owned
@@ -151,8 +175,8 @@ fnox references to separately restricted tokens remains the narrower option.
 
 ## Commands
 
-Build the PWA/Worker output first; Alchemy uploads the already-built files from
-`worker/dist/client` and `worker/dist/remote_opencode/index.js`:
+Build the Worker output first; Alchemy uploads the already-built
+`worker/dist/remote_opencode/index.js`:
 
 ```sh
 mise exec -- pnpm run build
@@ -206,29 +230,16 @@ mise exec -- pnpm --filter @remote-opencode/worker dev
 The Worker bundle's Access audience/team-domain bindings come from the actual
 Access Application and Organization resource outputs; the Organization's
 team auth domain is rendered as the `https://` issuer expected by the Worker.
-One Access Application
-protects only `/api/*` and `/auth/login`; the static shell and `/oauth/*`
-callback path remain outside Access. `/oauth/callback` remains reserved for
-ticket 40 and is not implemented by this infrastructure slice. The Worker
-still must enforce JWT verification and return fetch-friendly `401` responses
-on expired sessions; infrastructure does not replace that runtime check.
+The relay Access application protects every path on the hostname, `/` included.
+The Worker still verifies the assertion and the OpenCode credential on every
+request; infrastructure does not replace those runtime checks
+([Worker](../worker/README.md)).
 
-The static asset configuration keeps SPA deep-link fallback, matching the
-existing Wrangler config, while `/api/*`, `/auth/*` and `/oauth/*` run through
-the Worker first so fallback HTML cannot answer gateway or callback requests.
 Automatic fetch tracing is disabled intentionally: Cloudflare's documented
 `url.full`/`url.query` span attributes would retain OpenCode's `auth_token`.
-Logs remain enabled, but automatic invocation logs are off too. The gateway
-does not log request URLs, headers, bodies, or upstream error messages. Do not
-enable URL-bearing observability until that credential path can be redacted.
-Alchemy `2.0.0-beta.83` cannot plan Access `allowedIdps` when their values are
-outputs of IdP resources (it coerces the output array to `.name`). The app
-therefore leaves the chooser's account-level IdP list unmanaged; its two
-reusable allow policies require the exact owner email **and** the matching
-GitHub/PIN login-method ID. Other IdPs may appear in the login chooser but do
-not satisfy either allow policy and cannot authorize a request. The resource
-plan test guards these conditions. Revisit `allowedIdps` after the pinned
-Alchemy version can plan that output array.
+Logs remain enabled, but automatic invocation logs are off too. The relay
+logs no query, header, body or upstream error message. Do not enable URL-bearing
+observability until that credential path can be redacted.
 
 The resource-plan test builds a scratch Alchemy plan from these same resource
 declarations and never applies it:

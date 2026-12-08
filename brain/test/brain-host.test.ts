@@ -36,8 +36,8 @@ function pluginDirectory() {
 
   copyFileSync(path.join(dist, "brain-plugins", "task.mjs"), path.join(directory, "task.mjs"));
   copyFileSync(
-    path.join(dist, "brain-plugins", "gateway.mjs"),
-    path.join(directory, "gateway.mjs"),
+    path.join(dist, "brain-plugins", "secrets.mjs"),
+    path.join(directory, "secrets.mjs"),
   );
 
   return directory;
@@ -172,19 +172,20 @@ describe("Brain plugins under config removes", () => {
     expect(holds.status).toBe(200);
     expect(holds.body).toEqual({ output: [] });
 
-    const authority = await rpc(h, "brain.gateway", "authorize", h.brainDirectory, {
+    const secrets = await rpc(h, "brain.secrets", "list", h.brainDirectory, {
       directory: h.projects.a,
     });
 
-    expect(authority.status).toBe(200);
-    expect(authority.body).toEqual({ output: { allowed: true } });
+    expect(secrets.status).toBe(200);
+    expect(secrets.body).toMatchObject({ output: { names: expect.any(Array) } });
+    expect(JSON.stringify(secrets.body)).not.toContain("Project is not authorized");
   });
 
   test("a global -* keeps guarded Brain plugins and still removes everything else", async () => {
     const state = await plugins(h, h.brainDirectory);
 
     expect(state.get("brain.task")?.status).toBe("active");
-    expect(state.get("brain.gateway")?.status).toBe("active");
+    expect(state.get("brain.secrets")?.status).toBe("active");
     expect(state.has("brain.reset-tool")).toBe(false);
     expect(state.has("user.global")).toBe(false);
     expect(state.has("opencode.agent")).toBe(false);

@@ -39,12 +39,6 @@ export {
   SignInId,
 } from "./brain-push.ts";
 
-export {
-  BrainGatewayAuthorizeInput,
-  BrainGatewayAuthorization,
-  BrainGatewayRpc,
-} from "./brain-gateway.ts";
-
 /** Scaffold-only response, not a product RPC contract. */
 export const Health = Schema.Struct({
   service: Schema.Literals(["brain", "worker"]),

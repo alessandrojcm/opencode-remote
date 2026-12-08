@@ -2,7 +2,6 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   fmt: {
-    svelte: { indentScriptAndStyle: false, sortOrder: "none" },
     ignorePatterns: [
       ".scratch/**",
       ".agents/**",
@@ -80,15 +79,10 @@ export default defineConfig({
       "anti-slop-effect/prefer-effect-match": "error",
     },
     options: { typeAware: true, typeCheck: true },
-    overrides: [
-      { files: ["pwa/**/*.svelte", "pwa/**/*.svelte.ts"], env: { browser: true, svelte: true } },
-    ],
   },
   run: { cache: true },
   test: {
     projects: [
-      "pwa/vite.config.ts",
-      "pwa/vite.shell.config.ts",
       "worker/vitest.config.ts",
       "brain/vite.config.ts",
       "fs-agent/vite.config.ts",

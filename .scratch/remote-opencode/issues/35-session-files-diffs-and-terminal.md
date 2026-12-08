@@ -43,3 +43,7 @@ Resolved on 2026-10-28 at the User's explicit request. Implemented routed Files/
 _Historical (2026-10-28), superseded by the 2026-11-05 live evidence above: the first and third acceptance items have since passed live, and the second passed through the deployed gateway at desktop-Chromium phone-sized viewports. The original text follows unchanged._
 
 Closure does not assert the unchecked live acceptance above: deployed shell/file/revert coherence, phone keyboard/resize through the WebSocket gateway, and the full browser capability boundary remain unverified. Target-phone integration remains with ticket 49. The pre-existing `fs.list` symlink-containment finding above is unchanged and is not isolation proof. No production deployment was performed for this ticket.
+
+## Comments
+
+- 2026-12-07: The PWA views built here were removed under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md); the stock OpenCode app provides files, diffs, revert and the terminal over the same routed Brain.

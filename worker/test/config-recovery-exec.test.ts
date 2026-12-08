@@ -1,8 +1,9 @@
-import { Context, Effect, Layer, Redacted, Result } from "effect";
+import { Context, Effect, Layer, Redacted, Result, Schema } from "effect";
 import { Sprites, SpritesSdk } from "@remote-opencode/sprites";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, describe, expect, test, vi } from "vite-plus/test";
 import { signTestJwt, testAudience, testIssuer, testJwks } from "../../tooling/test/jwt.ts";
+import { OpenCodeUnauthorized } from "../src/brain-relay.ts";
 import { ConfigRecovery, RECOVERY_COMMAND, RecoveryFailure } from "../src/config-recovery.ts";
 import { WorkerEnv, handler } from "../src/index.ts";
 import { SpriteExec } from "../src/sprites-exec.ts";
@@ -17,7 +18,10 @@ const env = {
   BRAIN_SPRITE_NAME: "brain-test",
   BRAIN_SPRITE_TOKEN: "private-token",
   BRAIN_ORIGIN: "https://brain-test-abc.sprites.app",
+  BRAIN_PASSWORD: "brain-password",
 };
+
+const openCodeAuthorization = `Basic ${btoa("opencode:brain-password")}`;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -95,12 +99,17 @@ test("authenticated endpoint sends only the fixed command and handles empty stre
     return new Response(null, { status: 101, webSocket: pair[0] });
   };
 
-  const request = async (suffix: string, body: BodyInit | null, auth = true) => {
-    const headers = new Headers({ "X-Requested-With": "XMLHttpRequest" });
+  const request = async (
+    suffix: string,
+    body: BodyInit | null,
+    auth = true,
+    authorization = openCodeAuthorization,
+  ) => {
+    const headers = new Headers({ Authorization: authorization });
 
     if (auth) headers.set("Cf-Access-Jwt-Assertion", await signTestJwt());
 
-    // SAFETY: the test does not access static assets.
+    // SAFETY: the fixture supplies every binding these requests read.
     const context = Context.make(WorkerEnv, env as Env).pipe(
       Context.add(FetchHttpClient.Fetch, fetch),
     );
@@ -131,6 +140,17 @@ test("authenticated endpoint sends only the fixed command and handles empty stre
   expect((await request("", "{}")).status).toBe(400);
   expect((await request("?name=other", null)).status).toBe(404);
   expect((await request("", null, false)).status).toBe(401);
+
+  // Access alone is not enough: the OpenCode credential is required too.
+  for (const authorization of ["", `Basic ${btoa("opencode:wrong")}`]) {
+    const rejected = await request("", null, true, authorization);
+
+    expect(rejected.status).toBe(401);
+    expect(Schema.decodeUnknownSync(OpenCodeUnauthorized)(await rejected.json())).toEqual(
+      OpenCodeUnauthorized.make({ message: "Authentication required" }),
+    );
+  }
+
   expect(calls).toHaveLength(2);
 
   for (const url of calls) {
@@ -152,7 +172,7 @@ test("bad Brain names and failed execs never expose upstream output", async () =
   };
 
   const request = async (name: string) => {
-    // SAFETY: the test does not access static assets.
+    // SAFETY: the fixture supplies every binding these requests read.
     const context = Context.make(WorkerEnv, { ...env, BRAIN_SPRITE_NAME: name } as Env).pipe(
       Context.add(FetchHttpClient.Fetch, fetch),
     );
@@ -161,7 +181,7 @@ test("bad Brain names and failed execs never expose upstream output", async () =
       new Request("http://localhost/api/recovery/config", {
         method: "POST",
         headers: {
-          "X-Requested-With": "XMLHttpRequest",
+          Authorization: openCodeAuthorization,
           "Cf-Access-Jwt-Assertion": await signTestJwt(),
         },
       }),
@@ -193,7 +213,7 @@ test("authoritative metadata must match configured origin before any exec", asyn
     return new Response(null, { status: 500 });
   };
 
-  // SAFETY: this test does not access static assets.
+  // SAFETY: the fixture supplies every binding these requests read.
   const context = Context.make(WorkerEnv, env as Env).pipe(
     Context.add(FetchHttpClient.Fetch, fetch),
   );
@@ -203,7 +223,7 @@ test("authoritative metadata must match configured origin before any exec", asyn
       new Request("http://localhost/api/recovery/config", {
         method: "POST",
         headers: {
-          "X-Requested-With": "XMLHttpRequest",
+          Authorization: openCodeAuthorization,
           "Cf-Access-Jwt-Assertion": await signTestJwt(),
         },
       }),
@@ -219,7 +239,7 @@ test("authoritative metadata must match configured origin before any exec", asyn
   expect(metadataRequests[0]!.url).toBe("https://api.sprites.dev/v1/sprites/brain-test");
   expect(metadataRequests[0]!.headers.get("Authorization")).toBe("Bearer private-token");
 
-  // SAFETY: this test does not access static assets and deliberately omits the origin binding.
+  // SAFETY: the fixture deliberately omits the origin binding; everything else read is supplied.
   const missing = Context.make(WorkerEnv, { ...env, BRAIN_ORIGIN: undefined } as Env).pipe(
     Context.add(FetchHttpClient.Fetch, fetch),
   );
@@ -228,7 +248,7 @@ test("authoritative metadata must match configured origin before any exec", asyn
     new Request("http://localhost/api/recovery/config", {
       method: "POST",
       headers: {
-        "X-Requested-With": "XMLHttpRequest",
+        Authorization: openCodeAuthorization,
         "Cf-Access-Jwt-Assertion": await signTestJwt(),
       },
     }),

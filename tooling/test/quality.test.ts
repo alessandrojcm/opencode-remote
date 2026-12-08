@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { expect, test } from "vite-plus/test";
@@ -57,21 +57,6 @@ test("test layout rule rejects misplaced tests and runner imports but allows wor
   }
 }, 30000);
 
-test("generic anti-slop rules run inside Svelte script blocks", () => {
-  withQualityFixture((root) => {
-    const file = resolve(root, "Probe.svelte");
-    writeFileSync(
-      file,
-      '<script lang="ts">const label = Reflect.get({ name: "fixture" }, "name");</script>\n<p>{label}</p>\n',
-    );
-
-    const result = runTool("lint", file);
-
-    expect(result.status).toBe(1);
-    expect(result.stdout + result.stderr).toContain("anti-slop(no-reflect-get)");
-  });
-}, 20000);
-
 test("the Effect anti-slop plugin rejects manual catch-handler tag checks", () => {
   withQualityFixture((root) => {
     const file = resolve(root, "effect-probe.ts");
@@ -113,28 +98,5 @@ export function read(values: Values) {
 
     expect(result.status).toBe(1);
     expect(result.stdout + result.stderr).toContain("anti-slop(no-unsafe-dictionary-type)");
-  });
-}, 20000);
-
-test("Svelte formatting is enabled and reaches a stable result", () => {
-  withQualityFixture((root) => {
-    const file = resolve(root, "Probe.svelte");
-    const source = '<script lang="ts">const label="fixture";</script><main><p>{label}</p></main>\n';
-    writeFileSync(file, source);
-
-    const first = runTool("fmt", file, "--write");
-    const formatted = readFileSync(file, "utf8");
-
-    expect(first.status, first.stdout + first.stderr).toBe(0);
-    expect(formatted).not.toBe(source);
-
-    const second = runTool("fmt", file, "--write");
-
-    expect(second.status, second.stdout + second.stderr).toBe(0);
-    expect(readFileSync(file, "utf8")).toBe(formatted);
-
-    const lint = runTool("lint", file);
-
-    expect(lint.status, lint.stdout + lint.stderr).toBe(0);
   });
 }, 20000);

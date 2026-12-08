@@ -75,6 +75,7 @@ const fixture: InfrastructureConfig = {
     clientId: "github-oauth-client-id",
     clientSecret: Redacted.make("github-oauth-client-secret"),
   },
+  gatewayPostureRuleId: "7bee61ba-3415-42a9-9f64-c2c56243da78",
   zoneId: "existing-zone-id",
   brainOrigin: "https://brain-123.sprites.app",
   brainSpriteName: "brain-test",
@@ -82,17 +83,20 @@ const fixture: InfrastructureConfig = {
   brainPassword: Redacted.make("test-brain-password"),
 };
 
-test("plans the production gateway declarations without applying them", async () => {
+test("plans the production relay declarations without applying them", async () => {
   const plan = await Effect.runPromise(toEffect(scratch.plan(infrastructure(fixture)), options));
   const resources = Object.values(plan.resources).filter(isPlannedResource);
   const gateway = resourceOfType(resources, "Cloudflare.Worker");
-  const application = resourceOfType(resources, "Cloudflare.Access.Application");
+  const application = resourceNamed(resources, "Cloudflare.Access.Application", "GatewayAccess");
+  const enrollment = resourceNamed(resources, "Cloudflare.Access.Application", "DeviceEnrollment");
   const organization = resourceOfType(resources, "Cloudflare.Access.Organization");
   const github = resourceNamed(resources, "Cloudflare.Access.IdentityProvider", "GitHub");
-  const pin = resourceNamed(resources, "Cloudflare.Access.IdentityProvider", "EmailPin");
+  const githubOwner = resourceNamed(resources, "Cloudflare.Access.Policy", "GitHubOwner");
 
-  const policies = resources.filter(
-    (resource) => resource.resource.Type === "Cloudflare.Access.Policy",
+  const ownerDevice = resourceNamed(
+    resources,
+    "Cloudflare.Access.Policy",
+    "OwnerThroughCloudflareOne",
   );
 
   expect(gateway.props).toMatchObject({
@@ -104,11 +108,6 @@ test("plans the production gateway declarations without applying them", async ()
       enabled: true,
       logs: { enabled: true, invocationLogs: false },
       traces: { enabled: false },
-    },
-    assets: {
-      directory: "./worker/dist/client",
-      notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*", "/auth/*", "/oauth/*"],
     },
     env: {
       GATEWAY_MODE: "production",
@@ -128,12 +127,6 @@ test("plans the production gateway declarations without applying them", async ()
   ]);
   expect(Redacted.isRedacted(gatewayEnv.BRAIN_SPRITE_TOKEN)).toBe(true);
   expect(Redacted.isRedacted(gatewayEnv.BRAIN_PASSWORD)).toBe(true);
-  const boundNames = Object.keys(gatewayEnv);
-
-  for (const localJwtName of ["LOCAL_JWT_JWKS", "LOCAL_JWT_ISSUER", "LOCAL_JWT_AUDIENCE"]) {
-    expect(boundNames).not.toContain(localJwtName);
-  }
-
   expect(Output.isOutput(gatewayEnv.ACCESS_AUDIENCE)).toBe(true);
   expect(Output.isOutput(gatewayEnv.ACCESS_TEAM_DOMAIN)).toBe(true);
   expect(Object.keys(Output.upstreamAny(gatewayEnv.ACCESS_AUDIENCE))).toContain(
@@ -143,48 +136,58 @@ test("plans the production gateway declarations without applying them", async ()
     organization.resource.FQN,
   );
 
+  // Every path on the hostname, `/` included, is behind the device-checked policy alone.
   expect(application.props).toMatchObject({
     type: "self_hosted",
-    destinations: [
-      { type: "public", uri: "https://opencode.alessandrojcm.dev/api/*" },
-      { type: "public", uri: "https://opencode.alessandrojcm.dev/auth/login" },
-    ],
+    domain: "opencode.alessandrojcm.dev",
+    destinations: [{ type: "public", uri: "opencode.alessandrojcm.dev" }],
     sessionDuration: "730h",
-    autoRedirectToIdentity: false,
   });
-  expect(application.props.allowedIdps).toBeUndefined();
-  expect(application.props.policies).toHaveLength(2);
-  expect(policies).toHaveLength(2);
+  expect(Object.keys(Output.upstreamAny(application.props.policies))).toEqual([
+    ownerDevice.resource.FQN,
+  ]);
+  expect(ownerDevice.props).toEqual({
+    name: "OpenCode owner through Cloudflare One",
+    decision: "allow",
+    include: [{ email: fixture.ownerEmail }],
+    require: [{ devicePosture: { integrationUid: fixture.gatewayPostureRuleId } }],
+  });
 
+  // GitHub is only the device-enrollment login.
+  expect(enrollment.props).toMatchObject({ type: "warp" });
+  expect(Object.keys(Output.upstreamAny(enrollment.props.policies))).toEqual([
+    githubOwner.resource.FQN,
+  ]);
+  expect(githubOwner.props).toMatchObject({
+    decision: "allow",
+    include: [{ email: fixture.ownerEmail }],
+  });
+  expect(loginMethodSource(githubOwner)).toEqual([github.resource.FQN]);
   expect(github.props).toMatchObject({
     name: "OpenCode GitHub",
     type: "github",
     config: { clientId: "github-oauth-client-id" },
   });
-  // The account's one PIN provider keeps its observed name and outlives this stack.
-  expect(pin.props).toEqual({ type: "onetimepin" });
-  expect(pin.resource.RemovalPolicy).toBe("retain");
 
-  for (const resource of resources.filter((candidate) => candidate !== pin))
-    expect(resource.resource.RemovalPolicy, resource.resource.LogicalId).toBe("destroy");
   expect(organization.props).toMatchObject({
     authDomain: fixture.accessTeamDomain,
     name: fixture.accessOrganizationName,
     sessionDuration: "730h",
+    allowAuthenticateViaWarp: true,
+    warpAuthSessionDuration: "720h",
+    warpAuthNonBrowser401: true,
+    strictServiceTokenAuth: true,
   });
 
-  expect(policies.map(({ props }) => props.decision)).toEqual(["allow", "allow"]);
-  expect(policies.map(({ props }) => props.include)).toEqual([
-    [{ email: fixture.ownerEmail }],
-    [{ email: fixture.ownerEmail }],
-  ]);
-  expect(policies.map(loginMethodSource)).toEqual([[github.resource.FQN], [pin.resource.FQN]]);
-  expect(Object.keys(Output.upstreamAny(application.props.policies))).toEqual(
-    expect.arrayContaining(policies.map(({ resource }) => resource.FQN)),
-  );
+  expect(
+    resources.filter((resource) => resource.resource.Type === "Cloudflare.Access.Policy"),
+  ).toHaveLength(2);
+
+  for (const resource of resources)
+    expect(resource.resource.RemovalPolicy, resource.resource.LogicalId).toBe("destroy");
 });
 
-test("destroying the stack deletes its own resources but never the account's PIN provider", async () => {
+test("destroying the stack deletes its own resources", async () => {
   const deleted: string[] = [];
 
   const lifecycle = testOptions("test_infrastructure_lifecycle", (type) => ({
@@ -207,7 +210,6 @@ test("destroying the stack deletes its own resources but never the account's PIN
 
   expect(deleted).toContain("Cloudflare.Access.IdentityProvider:GitHub");
   expect(deleted).toContain("Cloudflare.Worker:Gateway");
-  expect(deleted).not.toContain("Cloudflare.Access.IdentityProvider:EmailPin");
 });
 
 const EXISTING_GITHUB_IDP_ID = "96f09662-153b-41c1-acb8-1aaf88e00648";
@@ -223,28 +225,24 @@ test("an existing GitHub IdP is referenced by its exact ID, never declared", asy
   );
 
   const resources = Object.values(plan.resources).filter(isPlannedResource);
-  const pin = resourceNamed(resources, "Cloudflare.Access.IdentityProvider", "EmailPin");
 
   const identityProviders = resources.filter(
     (resource) => resource.resource.Type === "Cloudflare.Access.IdentityProvider",
   );
 
   const githubOwner = resourceNamed(resources, "Cloudflare.Access.Policy", "GitHubOwner");
-  const pinOwner = resourceNamed(resources, "Cloudflare.Access.Policy", "PinOwner");
 
-  expect(identityProviders).toEqual([pin]);
-  expect(pin.resource.RemovalPolicy).toBe("retain");
+  expect(identityProviders).toEqual([]);
   expect(githubOwner.props).toEqual({
-    name: "OpenCode owner via GitHub",
+    name: "OpenCode owner device enrollment via GitHub",
     decision: "allow",
     include: [{ email: fixture.ownerEmail }],
     require: [{ loginMethod: { id: EXISTING_GITHUB_IDP_ID } }],
   });
-  expect(loginMethodSource(pinOwner)).toEqual([pin.resource.FQN]);
   expect(JSON.stringify(plan.resources)).not.toContain("github-oauth-client");
 });
 
-test("destroying an existing-IdP stack cannot delete the external GitHub IdP or PIN", async () => {
+test("destroying an existing-IdP stack cannot delete the external GitHub IdP", async () => {
   const deleted: string[] = [];
 
   const lifecycle = testOptions("test_infrastructure_existing_idp", (type) => ({

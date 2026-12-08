@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 40, 43, 45
+Blocked by: 40, 43, 59
 Slice: E
 Spec: [§8, §9](../spec.md#8-security-stack-and-releases)
 
@@ -27,3 +27,7 @@ Concrete externally managed Sprite egress policy and measured usage/cost, not pr
 ## References
 
 [Map operating gaps](../map.md#not-yet-specified), [credentials](04-credentials-and-rebuild.md), [stack](25-control-plane-stack.md). If backup is not yet implemented, verify its policy in ticket 49 rather than assuming it works.
+
+## Comments
+
+- 2026-12-07: Was blocked by 45 (superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)); notification cost now depends on [59](59-opencode-push-replaces-web-push.md).

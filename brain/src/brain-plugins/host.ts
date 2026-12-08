@@ -1,5 +1,4 @@
 import type { Plugin } from "@opencode/plugin/effect/plugin";
-import type { BrainGatewayAuthorizeInput } from "@remote-opencode/contracts";
 import { Context, type Effect, type Scope } from "effect";
 import brainPackage from "../../package.json" with { type: "json" };
 import type { TaskHoldsInterface } from "../holds/task-holds.ts";
@@ -21,7 +20,7 @@ export const OPENCODE_VERSION = brainPackage.dependencies["@opencode/server"];
  * release. The loader refuses a file whose `serverVersion` differs, so a plugin built for
  * another server never runs. Bump the leading number when `BrainHostInterface` changes.
  */
-export const BRAIN_HOST_VERSION = `7+opencode-${OPENCODE_VERSION}`;
+export const BRAIN_HOST_VERSION = `8+opencode-${OPENCODE_VERSION}`;
 
 /**
  * Brain plugins whose loss breaks the app, Control plane features included. Config `remove`s
@@ -31,7 +30,6 @@ export const BRAIN_HOST_VERSION = `7+opencode-${OPENCODE_VERSION}`;
  */
 export const GUARDED_BRAIN_PLUGINS: ReadonlySet<string> = new Set([
   "brain.task",
-  "brain.gateway",
   "brain.config",
   "brain.lifecycle",
   "brain.oauth",
@@ -52,8 +50,6 @@ export interface BrainHostInterface {
   readonly brainDirectory: string;
   /** Every Session this process is executing, across Locations (the plugin API has no list). */
   readonly activeSessions: Effect.Effect<ReadonlySet<string>>;
-  /** Whether an exact directory may be used as a Sandbox project relay target. */
-  readonly authorizeProject: (input: BrainGatewayAuthorizeInput) => Effect.Effect<boolean>;
   readonly configRepos: ConfigReposInterface;
   readonly configRecovery: ConfigRecoveryInterface;
   readonly secrets: SecretsInterface;
