@@ -1,6 +1,14 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
@@ -14,6 +22,7 @@ import { expect, test } from "vite-plus/test";
 import { parse } from "yaml";
 import { PublishFsAgent } from "../../infra/fs-agent-release.run.ts";
 import {
+  approvalLinkScanner,
   checkPublished,
   FS_AGENT_NAME,
   packFsAgent,
@@ -377,7 +386,7 @@ try {
     version: "1.2.3",
     integrity: process.argv[2],
     tarball: process.argv[3],
-  }, process.argv[4]);
+  }, process.argv[4], { approvalLinkFile: process.argv[5], openApprovalLink: undefined });
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
@@ -388,7 +397,9 @@ try {
     let result: Awaited<ReturnType<typeof runInPty>> | undefined;
 
     await registryFixture(404, {}, async (url) => {
-      result = await runInPty(process.execPath, [helper, integrity, tarball, url], {
+      const linkFile = resolve(root, "npm-approval-link");
+
+      result = await runInPty(process.execPath, [helper, integrity, tarball, url, linkFile], {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
       });
@@ -403,8 +414,22 @@ try {
   }
 });
 
+test("approval links are found whole across chunk boundaries and terminal styling, once each", () => {
+  const scan = approvalLinkScanner();
+
+  expect(
+    scan("Authenticate your account at:\n\u001B[36mhttps://www.npmjs.com/auth/cli/ab"),
+  ).toEqual([]);
+  expect(scan("c-123\u001B[39m\nPress ENTER")).toEqual(["https://www.npmjs.com/auth/cli/abc-123"]);
+  expect(scan(" again https://www.npmjs.com/auth/cli/abc-123\n")).toEqual([]);
+  expect(scan("next https://www.npmjs.com/auth/cli/def-456 \n")).toEqual([
+    "https://www.npmjs.com/auth/cli/def-456",
+  ]);
+});
+
 test("npm web authorization links flow through the Alchemy-rendered parent streams", async () => {
   const root = mkdtempSync(resolve(tmpdir(), "fs-agent-publish-renderer-"));
+  const linkFile = resolve(root, "state", "npm-approval-link");
 
   try {
     const bin = resolve(root, "bin");
@@ -419,11 +444,15 @@ process.stdout.write(JSON.stringify({ stdin: process.stdin.isTTY, stdout: proces
 `,
     );
     chmodSync(resolve(bin, "npm"), 0o755);
+    // An expired link from an earlier run must never be what the owner reads.
+    mkdirSync(resolve(root, "state"));
+    writeFileSync(linkFile, "https://npmjs.com/auth/cli/stale\n");
 
     const helper = resolve(root, "publish-helper.mts");
     writeFileSync(
       helper,
-      `import { publishFsAgent } from ${JSON.stringify(pathToFileURL(resolve("tooling/fs-agent-release.ts")).href)};
+      `import { appendFileSync } from "node:fs";
+import { publishFsAgent } from ${JSON.stringify(pathToFileURL(resolve("tooling/fs-agent-release.ts")).href)};
 const write = process.stdout.write.bind(process.stdout);
 let rendered = "";
 process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -436,7 +465,10 @@ try {
     version: "1.2.3",
     integrity: process.argv[2],
     tarball: process.argv[3],
-  }, process.argv[4]);
+  }, process.argv[4], {
+    approvalLinkFile: process.argv[5],
+    openApprovalLink: (link: string) => appendFileSync(process.argv[5] + ".opened", link + "\\n"),
+  });
   write(JSON.stringify({ rendered }) + "\\n");
 } catch (error) {
   write(JSON.stringify({ rendered, error: error instanceof Error ? error.message : String(error) }) + "\\n");
@@ -460,7 +492,7 @@ try {
         },
       ],
       async (url) => {
-        result = await runInPty(process.execPath, [helper, integrity, tarball, url], {
+        result = await runInPty(process.execPath, [helper, integrity, tarball, url, linkFile], {
           ...process.env,
           PATH: `${bin}:${process.env.PATH}`,
         });
@@ -472,6 +504,12 @@ try {
     const report = JSON.parse(result?.output ?? "") as { readonly rendered: string };
     expect(report.rendered).toContain("https://npmjs.com/auth/cli/visible");
     expect(report.rendered).toContain('"stdin":true,"stdout":true,"stderr":true');
+    // The renderer wraps long lines, so the whole link is also kept in a file.
+    expect(readFileSync(linkFile, "utf8")).toBe("https://npmjs.com/auth/cli/visible\n");
+    expect(statSync(linkFile).mode & 0o777).toBe(0o600);
+    // The renderer also redraws over the link, so the owner's browser gets it directly.
+    expect(readFileSync(`${linkFile}.opened`, "utf8")).toBe("https://npmjs.com/auth/cli/visible\n");
+    expect(report.rendered).toContain("npm approval opened in your browser; link also in: cat ");
   } finally {
     rmSync(root, { recursive: true });
   }
@@ -479,6 +517,7 @@ try {
 
 test("the real npm CLI completes a web OTP retry from a PTY while its link is renderer-visible", async () => {
   const root = mkdtempSync(resolve(tmpdir(), "fs-agent-publish-web-otp-"));
+  const linkFile = resolve(root, "npm-approval-link");
 
   try {
     const packageRoot = resolve(root, "package");
@@ -520,7 +559,10 @@ process.stdout.write = ((chunk: string | Uint8Array) => {
   return true;
 }) as typeof process.stdout.write;
 try {
-  await publishFsAgent(JSON.parse(process.argv[2]), process.argv[3]);
+  await publishFsAgent(JSON.parse(process.argv[2]), process.argv[3], {
+    approvalLinkFile: process.argv[4],
+    openApprovalLink: undefined,
+  });
   write(JSON.stringify({ rendered }) + "\\n");
 } catch (error) {
   write(JSON.stringify({ rendered, error: error instanceof Error ? error.message : String(error) }) + "\\n");
@@ -533,17 +575,18 @@ try {
     const registry = await webOtpRegistryFixture(webOtpArtifact, async (url) => {
       const registryKey = new URL(url).host;
       writeFileSync(resolve(root, "npmrc"), `//${registryKey}/:_authToken=fixture-token\n`);
-      result = await runInPty(process.execPath, [helper, JSON.stringify(webOtpArtifact), url], {
-        ...process.env,
-        HOME: root,
-        NPM_CONFIG_USERCONFIG: resolve(root, "npmrc"),
-      });
+      result = await runInPty(
+        process.execPath,
+        [helper, JSON.stringify(webOtpArtifact), url, linkFile],
+        { ...process.env, HOME: root, NPM_CONFIG_USERCONFIG: resolve(root, "npmrc") },
+      );
     });
 
     expect(result?.code, result?.output).toBe(0);
     // SAFETY: the helper writes this fixed object shape after a successful publication.
     const report = JSON.parse(result?.output ?? "") as { readonly rendered: string };
     expect(report.rendered).toContain("/auth/cli/approve");
+    expect(readFileSync(linkFile, "utf8")).toMatch(/^http:\/\/\S+\/auth\/cli\/approve\n$/);
     expect(registry).toEqual({ publishes: 2, retriedWithOtp: true });
   } finally {
     rmSync(root, { recursive: true });
