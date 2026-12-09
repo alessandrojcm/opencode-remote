@@ -1,4 +1,4 @@
-import { Layer } from "effect";
+import { Layer, Result } from "effect";
 import * as Socket from "effect/socket/Socket";
 import { describe, expect, it } from "vite-plus/test";
 import { memorySprite } from "../src/exec.ts";
@@ -31,7 +31,39 @@ execContract("layerTest", ExecSocket.layerTest);
 
 execContract("layerWebSocket", overWebSocket);
 
+/** As `memorySprite`, but its exit frame loses the status byte. */
+const truncatedExit = ExecSocket.layerWebSocket.pipe(
+  Layer.provide(
+    Layer.succeed(Socket.WebSocketConstructor)(() => {
+      const socket = memorySprite({ name: "sbx-one", command: ["true"] }, contractSprite);
+
+      return {
+        get readyState() {
+          return socket.readyState;
+        },
+        addEventListener: (type, listener) =>
+          socket.addEventListener(type, (event) =>
+            listener(
+              type === "message" && event.data instanceof Uint8Array && event.data[0] === 3
+                ? { ...event, data: event.data.subarray(0, 1) }
+                : event,
+            ),
+          ),
+        removeEventListener: (type, listener) => socket.removeEventListener(type, listener),
+        send: (data) => socket.send(data),
+        close: (code, reason) => socket.close(code, reason),
+      } satisfies Socket.WebSocketLike;
+    }),
+  ),
+);
+
 describe("ExecSocket.layerWebSocket", () => {
+  it("fails an exit frame without its status byte instead of reading it as exit 0", async () => {
+    const result = await execThrough(truncatedExit, ["true"]);
+
+    expect(Result.isFailure(result)).toBe(true);
+  });
+
   it("dials the exec URL with the Bearer token as a handshake header", async () => {
     dialled.length = 0;
 

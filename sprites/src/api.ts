@@ -275,7 +275,10 @@ const ErrorCode = Schema.Union([
 
 const decodeErrorText = Schema.decodeUnknownOption(Schema.fromJsonString(ErrorCode));
 
-/** As `errorCode`, for a body still in its JSON text. */
+/**
+ * The API's machine-readable error code from a failed response's JSON text (`{error: {code}}` or
+ * `{code}`), or undefined when the text is not one of those shapes.
+ */
 export function errorCodeOfText(text: string): string | undefined {
   return Option.match(decodeErrorText(text), {
     onNone: () => undefined,

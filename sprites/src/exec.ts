@@ -18,7 +18,7 @@ export interface ExecCall {
 
 export class ExecSocketError extends Schema.TaggedError<ExecSocketError>()("ExecSocketError", {
   /** Why the session ended without an exit status; never upstream text or credentials. */
-  reason: Schema.Literals(["connect", "closed", "output-limit", "timeout"]),
+  reason: Schema.Literals(["connect", "closed", "malformed", "output-limit", "timeout"]),
 }) {}
 
 /**
@@ -289,13 +289,17 @@ export const runExec = Effect.fn("ExecSocket.run")(function* (
         for (const data of batch) {
           if (!(data instanceof Uint8Array) || data.length === 0) continue;
 
+          // An exit frame without its status byte is not a success.
+          if (data[0] === 3 && data.length < 2)
+            return yield* new ExecSocketError({ reason: "malformed" });
+
           if (data[0] === 3) {
             const decoder = new TextDecoder();
 
             return {
               stdout: decoder.decode(concat(stdout)),
               stderr: decoder.decode(concat(stderr)),
-              exitCode: data[1] ?? 0,
+              exitCode: data[1]!,
             } satisfies ExecResult;
           }
 
