@@ -10,6 +10,7 @@ import {
 import { type Duration, Effect, Layer, Redacted, Result } from "effect";
 import { SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
 import { shq } from "../../src/routing/transport.ts";
+import { BRAIN_ACTIONS } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in, resource-creating live driver for ticket 66, run from a developer machine with a
@@ -38,21 +39,6 @@ const template = `${sandboxPrefix}template`;
 const labels = { brain: `${prefix}-b`, sandbox: `${prefix}-s` };
 const grant = `${prefix}-sshd`;
 const repo = path.resolve(import.meta.dirname, "../../..");
-
-/** Ticket 64's Brain token actions (`tooling/sprites-tokens.ts` `BRAIN_ACTIONS`). */
-const BRAIN_ACTIONS = [
-  "read",
-  "create",
-  "fork",
-  "checkpoint",
-  "exec",
-  "fs",
-  "services",
-  "start",
-  "stop",
-  "update",
-  "destroy",
-];
 
 /** Exec over Node's global WebSocket, with the token as a handshake header. */
 const nodeExec = ExecSocket.layerWebSocket.pipe(
