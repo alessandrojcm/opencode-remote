@@ -3,6 +3,8 @@
 //
 //   mise exec -- fnox --no-daemon exec -- pnpm run pair
 //
+// Set DOGFOOD_TRANSPORT=sprites-internal and DOGFOOD_ORG for the Sprites 2 Brain, whose state is in
+// `.dogfood/sprites-2/` and whose URL opens with the root `SPRITES2_TOKEN` instead.
 // Reads SPRITE_TOKEN from the environment and the Brain password from the Brain Sprite (the
 // dogfood Brain's private file), asks the Brain for a single-use pairing code (5 minutes) and
 // prints the link to paste into the OpenCode app's server field, plus a QR code for the app's
@@ -12,7 +14,14 @@ import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { renderUnicodeCompact } from "uqr";
 import { RELAY_ORIGIN } from "../infra/relay-origin.ts";
-import { configDirectory, loadState, remote, run, settings } from "./dogfood/bootstrap.ts";
+import {
+  configDirectory,
+  loadState,
+  localDirectory,
+  remote,
+  run,
+  settings,
+} from "./dogfood/bootstrap.ts";
 
 const PairingCode = Schema.Struct({ code: Schema.String, expires_in: Schema.Number });
 
@@ -23,10 +32,14 @@ export const pairingLink = (relayOrigin: string, code: string) =>
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const selected = settings(process.env);
-  const state = loadState(path.join(root, ".dogfood", "state.json"), selected, false);
+  const state = loadState(path.join(localDirectory(root, selected), "state.json"), selected, false);
+
+  // The `sprite` CLI children read SPRITE_TOKEN; fnox's is the Sprites 1 one.
+  if (selected.transport === "sprites-internal")
+    process.env.SPRITE_TOKEN = process.env.SPRITES2_TOKEN;
   const token = process.env.SPRITE_TOKEN?.trim();
 
-  if (!token) throw new Error("SPRITE_TOKEN is empty; run through `fnox exec`.");
+  if (!token) throw new Error("The Sprites token is empty; run through `fnox exec`.");
 
   const origin = /https:\/\/[^\s"'<>]+\.sprites\.app/.exec(
     run("sprite", ["-o", state.organization, "-s", state.brain, "url"]),
