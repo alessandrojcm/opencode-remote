@@ -94,7 +94,8 @@ See [Brain recovery](../brain/README.md#config-repos-and-recovery).
 single-use pairing code through its Sprite URL and prints
 `https://opencode.alessandrojcm.dev/auth/connect/<code>` (5 minutes) to paste into the OpenCode
 app's server field. It reads the Brain from `.dogfood/state.json` and the password from the Brain
-Sprite. The app redeems the link through the relay and keeps the 30-day session token; revoking
+Sprite. For the Sprites 2 Brain the relay now serves, set `DOGFOOD_ORG=alessandro-cuppari-sprites-2
+DOGFOOD_TRANSPORT=sprites-internal`; it then reads `.dogfood/sprites-2/state.json` and uses `SPRITES2_TOKEN`. The app redeems the link through the relay and keeps the 30-day session token; revoking
 it means rotating the Brain password.
 
 ## Local commands

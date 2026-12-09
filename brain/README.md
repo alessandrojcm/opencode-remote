@@ -204,7 +204,8 @@ with their own per-Sandbox `SshTarget` (command, host, options, PATH). The trans
 Sandbox's tool PATH: it prefixes every `run` line and terminal with it, so callers never name
 host-image directories.
 
-- **`sprite-proxy`** (Sprites 1, the default until the dogfood moves, ticket 67): `ssh <host>`
+- **`sprite-proxy`** (Sprites 1 and still the config default; the dogfood Brain uses
+  `sprites-internal` since ticket 67): `ssh <host>`
   through the Brain's ssh configuration. The ControlMaster and the `sprite proxy` ProxyCommand belong
   to that configuration (base setup for the dogfood alias; `remote-opencode/sandbox-ssh/config` for
   `sbx-*` Sandboxes Project creation made). PATH adds `$HOME/.local/bin:/.sprite/bin`.
@@ -402,7 +403,8 @@ once the deadline passes. A one-minute heartbeat refreshes each hold with a 5-mi
 (`taskExpiry`) capped at the hold's deadline, so a dead Brain frees the Sprite within 5 minutes.
 `SpriteHolds` is the runtime seam, chosen by `BRAIN_SPRITE_HOLDS`:
 
-- `layerTasks` (Sprites 1, the default until the dogfood Brain moves): one Sprite Task per name.
+- `layerTasks` (Sprites 1, still the config default; the dogfood Brain uses `keep-awake` since
+  ticket 67): one Sprite Task per name.
 - `layerKeepAwake` (Sprites 2, which has no Tasks API): the names and their ends stay in the
   Layer, and every hold or release sets the Sprite's single keep-awake lease
   (`POST /v1/self/keep-awake {duration_ms}`) to the furthest live end, at most an hour; the last
