@@ -205,7 +205,9 @@ version at once; `--keychain` keeps the value `infra:deploy` sends in step, so a
 pass both locally. A rotation whose new token fails its checks revokes it and leaves
 the installed one alone. Relay installs go keychain first, then Worker: if the
 Worker install fails, the keychain already holds the new token, so it is not
-revoked; rerun the rotation.
+revoked; rerun the rotation. The Worker then still holds the previous token,
+which the rerun cannot revoke: the error names its id, so revoke it with
+`DELETE /v1/tokens/{id}` once the rerun succeeds.
 
 **CI.** `.github/workflows/sprites-token-rotation.yml` runs monthly and on
 `workflow_dispatch`, never on `pull_request`, only from `main`, in the GitHub

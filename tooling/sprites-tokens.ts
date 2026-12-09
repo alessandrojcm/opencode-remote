@@ -256,6 +256,28 @@ export const rotate = Effect.fn("SpritesTokens.rotate")(function* (
     Effect.tapError((error) =>
       error.installed ? Effect.void : sdk.revokeToken(minted.token).pipe(Effect.ignore),
     ),
+    // A partial install leaves the previous token where the later slot failed, and a rerun
+    // revokes only the new one (now `previous`): name the old one so it can be revoked by id.
+    Effect.catchIf(
+      (error) => error.installed === true,
+      (error) =>
+        Option.match(previous, {
+          onNone: () => Effect.fail(error),
+          onSome: (old) =>
+            inspect(old).pipe(
+              Effect.map((info) => info.id),
+              Effect.orElseSucceed(() => "unknown"),
+              Effect.flatMap((id) =>
+                Effect.fail(
+                  new AdminError({
+                    reason: `${error.reason}. After the rerun succeeds, revoke the previous ${slot.name} token by id (${id}) with DELETE /v1/tokens/{id}`,
+                    installed: true,
+                  }),
+                ),
+              ),
+            ),
+        }),
+    ),
   );
 
   if (Option.isNone(previous))

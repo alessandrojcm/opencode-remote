@@ -239,6 +239,29 @@ describe("rotate", () => {
     expect(Option.isSome(keychain.held())).toBe(true);
   });
 
+  test("a partial relay install names the previous token's id for revocation by hand", async () => {
+    const { layer, inspect, revoked } = organisation([]);
+    const previous = Redacted.make("previous-relay-token");
+
+    const result = await Effect.runPromise(
+      Effect.result(
+        rotate(
+          relayMint(await value()),
+          relaySlot([memorySlot().slot, memorySlot(true).slot], Option.some(previous)),
+          inspect,
+          undefined,
+          "0 millis",
+        ),
+      ).pipe(Effect.provide(layer)),
+    );
+
+    // The test platform's previous token is unknown to tokens/self, so its id reads "unknown".
+    expect(Result.isFailure(result) && result.failure.reason).toContain(
+      "revoke the previous relay token by id (unknown)",
+    );
+    expect(revoked.size).toBe(0);
+  });
+
   test("a child without its creation limit is not installed", async () => {
     const { layer, revoked } = organisation([]);
     const { slot, held } = memorySlot();
