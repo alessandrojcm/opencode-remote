@@ -21,6 +21,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v3
         with:
+          version: 2026.10.13 # as check.yml
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile
       - uses: changesets/action/select-mode@v2
@@ -40,6 +41,7 @@ jobs:
           fetch-depth: 0
       - uses: jdx/mise-action@v3
         with:
+          version: 2026.10.13 # as check.yml
           install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
@@ -61,6 +63,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v3
         with:
+          version: 2026.10.13 # as check.yml
           install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
@@ -92,6 +95,7 @@ jobs:
           persist-credentials: false
       - uses: jdx/mise-action@v3
         with:
+          version: 2026.10.13 # as check.yml
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
