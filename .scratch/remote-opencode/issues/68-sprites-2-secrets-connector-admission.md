@@ -13,8 +13,9 @@ A Sprites 2 Sandbox whose Project selects live-service Secrets can reach the Dop
 
 On Sprites 1, the Brain labelled each selected Sandbox `remote-opencode-secrets` (plus a per-Project label), and the Doppler Custom API Connector's access policy admits only Sprites with that label ([37](37-project-creation-and-blueprints.md), [docs/blueprints.md](../../../docs/blueprints.md)). On Sprites 2:
 
-- The Brain's child token (`sbx-` prefix) **can't choose labels**, even at creation (403 "this token cannot choose sprite labels"). Changing labels needs org-admin rights ([64](64-sprites-2-scoped-tokens.md), probed 2026-12-08).
-- Sandboxes are created only by forking the labelled template, and a fork carries exactly the template's labels ([66](66-sandbox-templates-by-fork.md)). So today no Sprites 2 Sandbox gets `remote-opencode-secrets` or a per-Project label, and none can use the Secrets Connector.
+- The Brain's child token (`sbx-` prefix) **can't choose labels**, even at creation (403 "this token cannot choose sprite labels"). Changing labels needs org-admin rights. Evidence: [64](64-sprites-2-scoped-tokens.md)'s 2026-12-08 probe list and its live run `s2-t64-gojpr` (403 for "create with a label" and "relabelling the template").
+- Sandboxes are created only by forking the labelled template, and a fork carries exactly the template's labels. Evidence: 64's fork probe (a restricted child forked a root-labelled template and the fork came out labelled `sandbox`) and [66](66-sandbox-templates-by-fork.md)'s live run. So today no Sprites 2 Sandbox gets `remote-opencode-secrets` or a per-Project label, and none can use the Secrets Connector.
+- These findings, and the scopes of 64 and 66 that follow from them (no labels at creation; labels come from the template), are recorded on their branches (PRs #31 and #32). The copies of 64 and 66 on `main` predate the probe and still say "set labels at creation" until those PRs land.
 - Connector access policies are managed through the connectors API (`PATCH/PUT /v1/oauth/connections/{id}`; see the Sprites 2 spec vendored by [65](65-sprites-2-api-client.md)). Which selectors a policy accepts besides labels (Sprite names, name prefixes, refs) is **unverified**.
 
 ## Options to evaluate
@@ -27,7 +28,7 @@ On Sprites 1, the Brain labelled each selected Sandbox `remote-opencode-secrets`
 ## Scope
 
 - Probe option 2's unknowns and the connector policy API in the Sprites 2 org (disposable resources only; clean up; never print tokens). Then pick an option with the User.
-- Implement the chosen option in `brain/src/lifecycle/` and the setup tooling (`tooling/sprites-tokens.ts`), and update `docs/blueprints.md` and `brain/README.md`.
+- Implement the chosen option in `brain/src/lifecycle/` and the root setup tooling `tooling/sprites-tokens.ts` (added by [64](64-sprites-2-scoped-tokens.md)), and update `docs/blueprints.md` and `brain/README.md`.
 
 ## Acceptance
 
