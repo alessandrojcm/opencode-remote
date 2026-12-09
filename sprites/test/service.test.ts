@@ -509,6 +509,20 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
     expect(result.after).toEqual([]);
   });
 
+  it("returns no output when asked to discard it", async () => {
+    const result = value(
+      await run(
+        sprites(
+          "sbx-",
+          platform.sdk({ sprites: [{ name: "sbx-one", labels: [] }], exec: () => exitSeven }),
+        ),
+        (service) => service.exec("sbx-one", ["true"], { discardOutput: true }),
+      ),
+    );
+
+    expect(result).toEqual({ stdout: "", stderr: "", exitCode: 7 });
+  });
+
   it("lists every grant in a scope, across pages", async () => {
     const listed = value(
       await run(sprites("sbx-", platform.sdk({})), (service) =>

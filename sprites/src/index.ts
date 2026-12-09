@@ -657,10 +657,13 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 Object.values(org.sprites).filter((info) => info.name.startsWith(prefix)),
               ),
             ),
-          exec: (name, argv) =>
+          exec: (name, argv, execOptions) =>
             existing(name).pipe(
               Effect.flatMap(() =>
                 options.exec ? Effect.succeed(options.exec(name, argv)) : Effect.fail(upstream()),
+              ),
+              Effect.map((result) =>
+                execOptions?.discardOutput ? { ...result, stdout: "", stderr: "" } : result,
               ),
             ),
           setLabels: (name, labels) =>
