@@ -326,7 +326,7 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 
 /**
  * The Brain's token file, through root exec on the Brain Sprite. The token goes in as stdin
- * (HTTP exec body), never argv; the file is replaced atomically with mode 0600.
+ * (stdin frames on the exec WebSocket), never argv; the file is replaced atomically with mode 0600.
  */
 export const brainTokenSlot = (value: Settings) =>
   Effect.gen(function* () {

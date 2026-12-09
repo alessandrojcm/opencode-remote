@@ -74,8 +74,8 @@ export interface ExecOptions {
   /** How long the command may run before it is abandoned (30 seconds). */
   readonly timeout?: Duration.Input | undefined;
   /**
-   * The command's whole stdin, sent as the request body over HTTP exec rather than in argv, so
-   * a credential never appears in a process list.
+   * The command's whole stdin, sent as stdin frames on the exec WebSocket session (then
+   * end-of-stdin) rather than in argv, so a credential never appears in a process list.
    */
   readonly input?: Redacted.Redacted<string> | undefined;
   /** Read only the exit status: `stdout` and `stderr` come back empty and nothing is kept. */
