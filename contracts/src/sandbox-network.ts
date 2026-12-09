@@ -7,7 +7,7 @@
  *   Sprites labelled `sandboxLabel`;
  * - the Brain's Sprite carries `brainLabel`;
  * - the Sandbox template carries `sandboxLabel`, and every fork of it inherits the label
- *   (ticket 66 forks it per Project).
+ *   (the Brain checkpoints it and forks it per Project).
  */
 export const SandboxNetwork = {
   grant: "remote-opencode-sshd",

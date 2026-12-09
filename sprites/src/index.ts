@@ -37,6 +37,13 @@ import * as api from "./generated/sdk.gen.ts";
 
 export type SpriteInfo = Pick<Sprite, "id" | "name" | "status" | "labels" | "url">;
 
+/** A Sprite checkpoint: its id (`v1`, … unless chosen), creation time and comment. */
+export interface CheckpointInfo {
+  readonly id: string;
+  readonly createTime: string | null;
+  readonly comment: string | null;
+}
+
 export type { ExecResult } from "@fly/sprites";
 
 export type {
@@ -143,6 +150,10 @@ export interface SpritesSdkInterface {
     id: string,
     comment?: string,
   ) => Effect.Effect<void, SpritesError>;
+  readonly listCheckpoints: (
+    name: string,
+  ) => Effect.Effect<readonly CheckpointInfo[], SpritesError>;
+  readonly deleteCheckpoint: (name: string, id: string) => Effect.Effect<void, SpritesError>;
   /** A new Sprite from one of `name`'s checkpoints. */
   readonly fork: (
     name: string,
@@ -253,6 +264,9 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
             Effect.flatMap(current, (sdk) => sdk.getService(name, service)),
           checkpoint: (name, id, comment) =>
             Effect.flatMap(current, (sdk) => sdk.checkpoint(name, id, comment)),
+          listCheckpoints: (name) => Effect.flatMap(current, (sdk) => sdk.listCheckpoints(name)),
+          deleteCheckpoint: (name, id) =>
+            Effect.flatMap(current, (sdk) => sdk.deleteCheckpoint(name, id)),
           fork: (name, checkpoint, newName) =>
             Effect.flatMap(current, (sdk) => sdk.fork(name, checkpoint, newName)),
           mintToken: (mint) => Effect.flatMap(current, (sdk) => sdk.mintToken(mint)),
@@ -447,6 +461,27 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
               parseAs: "text",
               path: path(name),
               body: comment === undefined ? { id } : { id, comment },
+            }),
+          ).pipe(Effect.asVoid),
+        listCheckpoints: (name) =>
+          call((signal) =>
+            api.listCheckpoints({ client: http, throwOnError: true, signal, path: path(name) }),
+          ).pipe(
+            Effect.map((checkpoints) =>
+              checkpoints.map((checkpoint): CheckpointInfo => ({
+                id: checkpoint.id,
+                createTime: checkpoint.create_time,
+                comment: checkpoint.comment ?? null,
+              })),
+            ),
+          ),
+        deleteCheckpoint: (name, id) =>
+          call((signal) =>
+            api.deleteCheckpoint({
+              client: http,
+              throwOnError: true,
+              signal,
+              path: { name, checkpoint_id: id },
             }),
           ).pipe(Effect.asVoid),
         fork: (name, checkpoint, newName) =>
@@ -797,6 +832,28 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 checkpoints: [...org.checkpoints, `${name}/${id}`],
               });
             }),
+          listCheckpoints: (name) =>
+            existing(name).pipe(
+              Effect.andThen(SynchronizedRef.get(state)),
+              Effect.map((org) =>
+                org.checkpoints
+                  .filter((key) => key.startsWith(`${name}/`))
+                  .map((key, index): CheckpointInfo => ({
+                    id: key.slice(name.length + 1),
+                    createTime: new Date(index * 1000).toISOString(),
+                    comment: null,
+                  })),
+              ),
+            ),
+          deleteCheckpoint: (name, id) =>
+            modify((org) => {
+              if (!org.checkpoints.includes(`${name}/${id}`)) return rejected("not_found");
+
+              return accepted(undefined, {
+                ...org,
+                checkpoints: org.checkpoints.filter((key) => key !== `${name}/${id}`),
+              });
+            }),
           fork: (name, checkpoint, newName) =>
             modify((org) => {
               const source = org.sprites[name];
@@ -901,7 +958,7 @@ interface Organisation {
   readonly leases: Readonly<Record<string, number>>;
   /** By `<sprite>/<service>`. */
   readonly services: Readonly<Record<string, ServiceInfo>>;
-  /** `<sprite>/<checkpoint id>`. */
+  /** `<sprite>/<checkpoint id>`, oldest first. */
   readonly checkpoints: readonly string[];
   readonly grants: readonly ServiceGrant[];
   /** Live minted token values. */
@@ -1041,6 +1098,8 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
             named(name, sdk.putService(name, service, definition)),
           getService: (name, service) => named(name, sdk.getService(name, service)),
           checkpoint: (name, id, comment) => named(name, sdk.checkpoint(name, id, comment)),
+          listCheckpoints: (name) => named(name, sdk.listCheckpoints(name)),
+          deleteCheckpoint: (name, id) => named(name, sdk.deleteCheckpoint(name, id)),
           fork: (name, checkpoint, newName) =>
             guard(name).pipe(Effect.andThen(record(newName, sdk.fork(name, checkpoint, newName)))),
           mintToken: (mint) => guardMint(mint).pipe(Effect.andThen(sdk.mintToken(mint))),

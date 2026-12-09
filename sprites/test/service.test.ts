@@ -83,6 +83,8 @@ function counted(base: Layer.Layer<SpritesSdk>) {
         putService: (name, service, definition) => count(sdk.putService(name, service, definition)),
         getService: (name, service) => count(sdk.getService(name, service)),
         checkpoint: (name, id, comment) => count(sdk.checkpoint(name, id, comment)),
+        listCheckpoints: (name) => count(sdk.listCheckpoints(name)),
+        deleteCheckpoint: (name, id) => count(sdk.deleteCheckpoint(name, id)),
         fork: (name, checkpoint, newName) => count(sdk.fork(name, checkpoint, newName)),
         mintToken: (mint) => count(sdk.mintToken(mint)),
         revokeToken: (token) => count(sdk.revokeToken(token)),
@@ -351,8 +353,21 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
           const again = yield* Effect.result(service.checkpoint("sbx-template", "golden"));
           const fork = yield* service.fork("sbx-template", "golden", "sbx-fork");
           const unknown = yield* Effect.result(service.fork("sbx-template", "nope", "sbx-x"));
+          yield* service.checkpoint("sbx-template", "second");
+          const listed = yield* service.listCheckpoints("sbx-template");
+          yield* service.deleteCheckpoint("sbx-template", "golden");
+          const remaining = yield* service.listCheckpoints("sbx-template");
+          const missing = yield* Effect.result(service.deleteCheckpoint("sbx-template", "golden"));
 
-          return { again, fork, unknown, self: yield* service.tokenSelf() };
+          return {
+            again,
+            fork,
+            unknown,
+            listed,
+            remaining,
+            missing,
+            self: yield* service.tokenSelf(),
+          };
         }),
       ),
     );
@@ -363,6 +378,9 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
     expect(result.fork).toMatchObject({ name: "sbx-fork", labels: ["template"] });
     expect(Result.getFailure(result.unknown)).toMatchObject({ value: { reason: "upstream" } });
     expect(result.self.spritesCreated).toBe(2);
+    expect(result.listed.map((each) => each.id)).toEqual(["golden", "second"]);
+    expect(result.remaining.map((each) => each.id)).toEqual(["second"]);
+    expect(Result.getFailure(result.missing)).toMatchObject({ value: { reason: "upstream" } });
   });
 
   it("mints and revokes a child token narrowed to the prefix", async () => {

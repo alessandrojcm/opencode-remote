@@ -197,6 +197,8 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
       : SandboxProvisioner.layerInternal({
           directory: sshDirectory,
           sandboxLabel: lifecycle.sandboxLabel,
+          template: lifecycle.sandboxTemplate,
+          fsAgent: config.fsAgent,
         });
 
   return {

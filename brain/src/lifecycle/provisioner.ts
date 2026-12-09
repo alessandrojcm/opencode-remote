@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { SandboxNetwork } from "@remote-opencode/contracts";
-import { Sprites } from "@remote-opencode/sprites";
-import { Context, Effect, FileSystem, Layer, Option, Ref, Schema } from "effect";
+import { Sprites, type CheckpointInfo } from "@remote-opencode/sprites";
+import { Context, Effect, FileSystem, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import {
@@ -11,8 +12,12 @@ import {
   sandboxSshKey,
 } from "../routing/sprites-transport.ts";
 import { shq } from "../routing/transport.ts";
-
-export { sandboxSshConfig } from "../routing/sprites-transport.ts";
+import {
+  type FsAgentPackage,
+  fsAgentInstallLines,
+  fsAgentVersionLines,
+} from "../files/sandbox-fs-agent.ts";
+import { BASE_SETUP } from "./base-setup.ts";
 
 /** A Sandbox could not be created or made reachable. Credential-safe. */
 export class ProvisionError extends Schema.TaggedError<ProvisionError>()("ProvisionError", {
@@ -47,10 +52,19 @@ export interface InternalProvisionerOptions {
   /** Brain-owned ssh state: key and pinned host keys (`sandboxSshKey`, `sandboxKnownHosts`). */
   readonly directory: string;
   /**
-   * The label the org grant targets. A Sandbox gets it from the template it is forked from
-   * (ticket 66), never from the Brain: a restricted Brain token cannot choose labels.
+   * The label the org grant targets. A Sandbox gets it from the template it is forked from,
+   * never from the Brain: a restricted Brain token cannot choose labels.
    */
   readonly sandboxLabel: string;
+  /**
+   * The template Sprite every Sandbox is forked from (`SandboxNetwork.template`). The one-time
+   * root setup creates it with `sandboxLabel`; the Brain prepares and checkpoints its contents.
+   */
+  readonly template: string;
+  /** The fs agent the template carries: the Brain's pin (`SandboxFsAgent`'s package). */
+  readonly fsAgent: FsAgentPackage;
+  /** Template checkpoints kept, the current one included (3). */
+  readonly keepCheckpoints?: number | undefined;
 }
 
 /** The Sprite service name of every Sandbox's sshd; the internal host is `sshd--<sandbox>`. */
@@ -128,33 +142,50 @@ const LOOPBACK_SERVICE = [
   'sprite-env services create sshd --cmd /usr/bin/sudo --args "/bin/bash,$startup,$config,$host_key" --dir "$HOME" --duration 10s >&2',
 ];
 
+/** Installs what the routed transport and base setup need: sshd, rsync, git, curl and gnupg. */
+const PACKAGES = [
+  'need=""',
+  '[ -x /usr/sbin/sshd ] || need="$need openssh-server"',
+  'command -v rsync >/dev/null || need="$need rsync"',
+  'command -v git >/dev/null || need="$need git"',
+  'command -v curl >/dev/null || need="$need curl"',
+  'command -v gpg >/dev/null || need="$need gnupg"',
+  'if [ -n "$need" ]; then',
+  "  export DEBIAN_FRONTEND=noninteractive",
+  "  sudo apt-get update -qq >&2",
+  "  sudo apt-get install -y -qq --no-install-recommends $need >&2",
+  "fi",
+];
+
+/**
+ * The Sprites 1 image's `.bashrc` runs `bind`, which warns in every routed command; guard it.
+ * The Sprites 2 image has no `bind` lines (ticket 61), so `internal` skips this.
+ */
+const BASHRC_GUARD = [
+  'if [ -f "$HOME/.bashrc" ]; then',
+  "  sed -i -E 's/^([[:space:]]*)bind /\\1[[ $- == *i* ]] \\&\\& bind /' \"$HOME/.bashrc\"",
+  "fi",
+];
+
+/** PATH for Sprites exec scripts: the Sprites 2 image's `node`/`npm` are mise shims. */
+const EXEC_PATH = 'export PATH="$HOME/.local/bin:/.sprite/bin:/usr/local/share/mise/shims:$PATH"';
+
 /**
  * Runs once through Sprites exec on a new Sandbox, before ssh exists: installs what the routed
- * transport needs (sshd, rsync, git, and gnupg/curl for base setup), guards the image's `.bashrc`
+ * transport needs (a template fork already has it), guards the Sprites 1 image's `.bashrc`
  * `bind` lines (they add warnings to every routed command), authorizes `$1` as the only key and
- * writes the sshd config and Service command. For `loopback` it also registers sshd as a Sprite
- * Service; an `internal` one is registered through the API. Prints the config directory, then
- * the host public key last.
+ * writes the sshd config and Service command. A host key made on another Sprite (a fork's
+ * template) is replaced. For `loopback` it also registers sshd as a Sprite Service; an
+ * `internal` one is registered through the API. Prints the config directory, then the host
+ * public key last.
  */
 export const infraSetup = (network: SshdNetwork) =>
   [
     "set -euo pipefail",
-    'export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"',
+    network === "internal" ? EXEC_PATH : 'export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"',
     '[[ "$1" =~ ^ssh-ed25519\\ [A-Za-z0-9+/=]+(\\ [^[:cntrl:]]*)?$ ]] || { echo "invalid public key" >&2; exit 64; }',
-    'need=""',
-    '[ -x /usr/sbin/sshd ] || need="$need openssh-server"',
-    'command -v rsync >/dev/null || need="$need rsync"',
-    'command -v git >/dev/null || need="$need git"',
-    'command -v curl >/dev/null || need="$need curl"',
-    'command -v gpg >/dev/null || need="$need gnupg"',
-    'if [ -n "$need" ]; then',
-    "  export DEBIAN_FRONTEND=noninteractive",
-    "  sudo apt-get update -qq >&2",
-    "  sudo apt-get install -y -qq --no-install-recommends $need >&2",
-    "fi",
-    'if [ -f "$HOME/.bashrc" ]; then',
-    "  sed -i -E 's/^([[:space:]]*)bind /\\1[[ $- == *i* ]] \\&\\& bind /' \"$HOME/.bashrc\"",
-    "fi",
+    ...PACKAGES,
+    ...(network === "loopback" ? BASHRC_GUARD : []),
     `listen_address=${network === "internal" ? "0.0.0.0" : "127.0.0.1"}`,
     'config_dir="$HOME/.config/remote-opencode/sshd"',
     'mkdir -p "$config_dir" && chmod 700 "$config_dir"',
@@ -186,8 +217,58 @@ export const infraSetup = (network: SshdNetwork) =>
     'cat "$host_key.pub"',
   ].join("\n");
 
-/** The Sprites 1 (`loopback`) setup, as `SandboxProvisioner.layer` runs it. */
-export const INFRA_SETUP = infraSetup("loopback");
+/**
+ * The Sandbox template's contents, run through Sprites exec on the template before it is
+ * checkpointed: the packages `infraSetup` would install, the pinned fs agent, then product base
+ * setup (fnox, the Connector provider, login-shell activation; `BASE_SETUP` is idempotent, so a
+ * fork's base setup finds it done). No key, sshd config or service: each fork gets its own
+ * through `infraSetup("internal")`, so no fork shares a host key or an authorized key.
+ */
+export const templateSetup = (fsAgent: FsAgentPackage) =>
+  [
+    "set -euo pipefail",
+    EXEC_PATH,
+    ...PACKAGES,
+    'command -v node >/dev/null && command -v npm >/dev/null || { echo "node and npm are missing from the image" >&2; exit 65; }',
+    fsAgentInstallLines(fsAgent),
+    "bash -s <<'REMOTE_OPENCODE_BASE_SETUP'",
+    BASE_SETUP,
+    "REMOTE_OPENCODE_BASE_SETUP",
+  ].join("\n");
+
+/** Prints the fs agent version installed for `fsAgent`: the template build's check. */
+export const fsAgentCheck = (fsAgent: FsAgentPackage) =>
+  ["set -eu", EXEC_PATH, fsAgentVersionLines(fsAgent)].join("\n");
+
+/** Every template checkpoint this Brain makes starts with this; others are never pruned. */
+export const TEMPLATE_CHECKPOINT_PREFIX = "ro-";
+
+/**
+ * The checkpoint id for a template built by `templateSetup(fsAgent)`: a digest of the script
+ * (base tools, the fs agent's spec and version, base setup). Changing any of them names a new
+ * checkpoint, so the next Sandbox creation rebuilds the template.
+ */
+export function templateCheckpoint(fsAgent: FsAgentPackage) {
+  const digest = createHash("sha256").update(templateSetup(fsAgent)).digest("hex");
+
+  return `${TEMPLATE_CHECKPOINT_PREFIX}${digest.slice(0, 16)}`;
+}
+
+/**
+ * The template checkpoints to delete so at most `keep` of this Brain's remain, `current`
+ * among them: the oldest first, never `current` or a checkpoint this Brain did not make.
+ */
+export function prunableCheckpoints(
+  checkpoints: readonly CheckpointInfo[],
+  current: string,
+  keep: number,
+) {
+  const ours = checkpoints
+    .filter((each) => each.id.startsWith(TEMPLATE_CHECKPOINT_PREFIX) && each.id !== current)
+    .toSorted((a, b) => (a.createTime ?? "").localeCompare(b.createTime ?? ""));
+
+  return ours.slice(0, Math.max(0, ours.length - Math.max(0, keep - 1))).map((each) => each.id);
+}
 
 const HOST_KEY = /^ssh-ed25519 [A-Za-z0-9+/=]+(?: [^\0\r\n]*)?$/;
 
@@ -195,6 +276,13 @@ const CONFIG_DIRECTORY = /^\/[^\0\r\n,]+$/;
 
 /** How long infrastructure setup (package installs included) may take on a new Sprite. */
 const INFRA_TIMEOUT = "10 minutes";
+
+/** The end of a failed script's stderr, for a reason; setup scripts handle no Secret values. */
+const tail = (stderr: string) => {
+  const last = stderr.trim().split("\n").slice(-3).join("; ").slice(-300);
+
+  return last ? `: ${last}` : "";
+};
 
 /** What infrastructure setup reported: where the sshd config lives and the host public key. */
 interface InfraReport {
@@ -379,20 +467,33 @@ export class SandboxProvisioner extends Context.Service<
     );
 
   /**
-   * Sprites 2: a Sprite per Sandbox whose sshd is a TCP Sprite service the Brain reaches over
-   * the internal network (`spritesInternalTarget`). The one-time setup with the root token
-   * (`tooling/sprites-tokens.ts setup`) owns the org grant and the labels; the Brain's restricted
-   * token can do neither, so `create` sets no labels and `connect` refuses a Sandbox without
-   * `sandboxLabel`, which only a fork of the labelled template has (ticket 66). Sprites exec
-   * installs sshd; the API registers it. No credential is installed on the Sandbox, and none is
-   * on the transport path.
+   * Sprites 2: a Sprite per Sandbox, forked from a checkpoint of the labelled template, whose
+   * sshd is a TCP Sprite service the Brain reaches over the internal network
+   * (`spritesInternalTarget`). The one-time setup with the root token
+   * (`tooling/sprites-tokens.ts setup`) owns the org grant, the labels and the template Sprite;
+   * the Brain's restricted token can do neither, but it can fork, and a fork keeps its source's
+   * labels.
+   *
+   * - `create` makes sure the template has a checkpoint for the current `templateSetup` (building
+   *   and checkpointing it through Sprites exec when not, and pruning old ones to
+   *   `keepCheckpoints`), then forks it. It refuses a fork without `sandboxLabel`.
+   * - `connect` is the fork's first boot: it refuses a Sandbox without the label, writes sshd's
+   *   config and a host key of its own (`infraSetup("internal")`), registers sshd through the API
+   *   and pins the host key. The fs agent is not checked again: the checkpoint id names its
+   *   version, the template build checked it, and base setup installs the pin anyway.
+   *
+   * No credential is installed on the Sandbox or the template, and none is on the transport path.
    */
   static readonly layerInternal = (options: InternalProvisionerOptions) =>
     Layer.effect(
       SandboxProvisioner,
       Effect.gen(function* () {
-        const { sprites, failed, setup, pin, create } = yield* spriteSsh(options.directory);
+        const { sprites, failed, setup, pin } = yield* spriteSsh(options.directory);
+        const { template, fsAgent } = options;
         const label = options.sandboxLabel;
+        const keep = options.keepCheckpoints ?? 3;
+        const checkpoint = templateCheckpoint(fsAgent);
+        const building = yield* Semaphore.make(1);
 
         /** Without the label the org grant does not reach it, and the Brain cannot add it. */
         const requireLabel = (name: string) =>
@@ -439,9 +540,132 @@ export class SandboxProvisioner extends Context.Service<
             ),
           );
 
+        /** Runs a Sprites exec script on `name`; a nonzero exit fails with `reason`. */
+        const exec = (name: string, script: string, reason: string) =>
+          sprites.exec(name, ["bash", "-c", script], { timeout: INFRA_TIMEOUT }).pipe(
+            Effect.mapError(() => failed(name, `${reason}: Sprites exec did not complete`)),
+            Effect.flatMap((result) =>
+              result.exitCode === 0
+                ? Effect.succeed(String(result.stdout).trim())
+                : Effect.fail(
+                    failed(
+                      name,
+                      `${reason} (exit ${result.exitCode})${tail(String(result.stderr))}`,
+                    ),
+                  ),
+            ),
+          );
+
+        /** The fs agent version installed on `name`, which must be the Brain's pin. */
+        const checkAgent = (name: string) =>
+          exec(name, fsAgentCheck(fsAgent), "The fs agent could not be checked").pipe(
+            Effect.flatMap((version) =>
+              version.split("\n").at(-1) === fsAgent.version
+                ? Effect.void
+                : Effect.fail(
+                    failed(
+                      name,
+                      `The fs agent is ${version.split("\n").at(-1) || "missing"}, not the Brain's pin ${fsAgent.version}`,
+                    ),
+                  ),
+            ),
+          );
+
+        /**
+         * The template checkpoint for the current `templateSetup`, built when missing. Serialised,
+         * so concurrent creations build it once.
+         */
+        const ensureTemplate = building.withPermits(1)(
+          Effect.gen(function* () {
+            const info = yield* sprites
+              .get(template)
+              .pipe(
+                Effect.mapError(() =>
+                  failed(
+                    template,
+                    `The Sandbox template ${template} is missing; run tooling/sprites-tokens.ts setup with the root token`,
+                  ),
+                ),
+              );
+
+            if (!info.labels.includes(label))
+              return yield* failed(
+                template,
+                `The Sandbox template ${template} lacks the ${label} label; run tooling/sprites-tokens.ts setup`,
+              );
+
+            const listed = yield* sprites
+              .listCheckpoints(template)
+              .pipe(
+                Effect.mapError(() =>
+                  failed(template, "The template's checkpoints could not be listed"),
+                ),
+              );
+
+            if (listed.some((each) => each.id === checkpoint)) return;
+
+            yield* Effect.logInfo("Building the Sandbox template", { template, checkpoint });
+            yield* exec(
+              template,
+              templateSetup(fsAgent),
+              "The Sandbox template could not be built",
+            );
+            yield* checkAgent(template);
+            yield* sprites
+              .checkpoint(
+                template,
+                checkpoint,
+                `remote-opencode Sandbox template, fs agent ${fsAgent.version}`,
+              )
+              .pipe(
+                Effect.mapError(() =>
+                  failed(template, "The Sandbox template could not be checkpointed"),
+                ),
+              );
+
+            // Old checkpoints only cost storage; a failed delete is logged, never fatal.
+            yield* Effect.forEach(prunableCheckpoints(listed, checkpoint, keep), (old) =>
+              sprites.deleteCheckpoint(template, old).pipe(
+                Effect.catchTag("SpritesError", (error) =>
+                  Effect.logWarning("An old template checkpoint could not be deleted", {
+                    template,
+                    checkpoint: old,
+                    code: error.code,
+                  }),
+                ),
+              ),
+            );
+          }),
+        );
+
+        /** Forks Sandbox `name` from the template, refusing to adopt one that already exists. */
+        const fork = (name: string) =>
+          Effect.gen(function* () {
+            const existing = yield* sprites.get(name).pipe(Effect.option);
+
+            if (Option.isSome(existing))
+              return yield* failed(name, `Sandbox ${name} already exists; refusing to adopt it`);
+
+            yield* ensureTemplate;
+
+            const info = yield* sprites
+              .fork(template, checkpoint, name)
+              .pipe(
+                Effect.mapError(() =>
+                  failed(name, "The Sandbox could not be forked from the template"),
+                ),
+              );
+
+            if (!info.labels.includes(label))
+              return yield* failed(
+                name,
+                `The fork lacks the ${label} label, so the Brain cannot reach it; check the template's labels`,
+              );
+          });
+
         return SandboxProvisioner.of({
-          // A restricted token cannot choose labels, even at creation.
-          create: (name) => create(name, []),
+          // A restricted token cannot choose labels, even at creation: they come from the template.
+          create: (name) => fork(name),
           connect: (name) =>
             Effect.gen(function* () {
               yield* requireLabel(name);

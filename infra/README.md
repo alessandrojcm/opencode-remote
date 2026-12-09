@@ -183,7 +183,7 @@ it never prints a token. Build its dependencies first
 
 ```sh
 # One-time and idempotent: the org sshd grant (Brain label → Sandbox label), the Brain's
-# label and the labelled template `sbx-template` (ticket 66 prepares its contents).
+# label and the labelled template `sbx-template` (the Brain builds and checkpoints its contents).
 mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts setup
 # Mint/rotate the Brain's child: tokens/self check, atomic install in its token file
 # (read before every Sprites call, so no restart), file check, revoke the old one, confirm 401.

@@ -122,6 +122,11 @@ export interface LifecycleOptions {
   readonly scriptTimeout?: Duration.Input | undefined;
   /** How long a clone may take (30 minutes). */
   readonly cloneTimeout?: Duration.Input | undefined;
+  /**
+   * New Sandboxes' name prefix (`sbx-`), inside the Brain token's. Live suites use their own,
+   * with a child token scoped to it.
+   */
+  readonly sandboxPrefix?: string | undefined;
 }
 
 const GITHUB_REPOSITORY =
@@ -703,7 +708,7 @@ export class ProjectLifecycle extends Context.Service<
               .slice(0, 30)
               .replace(/-+$/g, "");
 
-            const sandbox = `sbx-${slug || "project"}-${randomUUID().slice(0, 6)}`;
+            const sandbox = `${options.sandboxPrefix ?? "sbx-"}${slug || "project"}-${randomUUID().slice(0, 6)}`;
 
             const snapshot: CapturedSetup = {
               blueprint: setup.blueprint,

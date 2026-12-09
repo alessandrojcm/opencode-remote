@@ -6,13 +6,17 @@ import { NodeServices } from "@effect/platform-node";
 import { Sprites, SpritesSdk, type ExecResult } from "@remote-opencode/sprites";
 import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, test } from "vite-plus/test";
+import type { FsAgentPackage } from "../src/files/sandbox-fs-agent.ts";
+import { sandboxSshConfig } from "../src/routing/sprites-transport.ts";
 import {
-  INFRA_SETUP,
+  fsAgentCheck,
   infraSetup,
+  prunableCheckpoints,
   SSHD_CONFIG,
   SSHD_START,
   SandboxProvisioner,
-  sandboxSshConfig,
+  templateCheckpoint,
+  templateSetup,
 } from "../src/lifecycle/provisioner.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "provisioner-")));
@@ -34,8 +38,26 @@ const hostKey = (name: string) =>
     ? `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRekeyed${++rekeys} root@sbx`
     : HOST_KEY;
 
+/** The fs agent the Brain pins, whose version the template build checks. */
+const AGENT: FsAgentPackage = { spec: "fs-agent@1.2.3", version: "1.2.3" };
+
 const answer = (name: string, argv: readonly string[]): ExecResult => {
   execs.push({ name, argv });
+
+  // The version the check script asks about, as if that install were present; a `-stale` pin
+  // reads back as 1.0.0, as when the install did not take.
+  if (argv[2]?.includes("node -p")) {
+    const asked = /fs-agent\/'([^']+)'/.exec(argv[2])?.[1] ?? "";
+
+    return {
+      stdout: `${asked.endsWith("-stale") ? "1.0.0" : asked}\n`,
+      stderr: "",
+      exitCode: 0,
+    };
+  }
+
+  if (argv[2]?.includes("REMOTE_OPENCODE_BASE_SETUP"))
+    return { stdout: "", stderr: "", exitCode: 0 };
 
   return name === "sbx-broken"
     ? { stdout: "", stderr: "apt failed", exitCode: 100 }
@@ -78,27 +100,25 @@ const production = () => {
   };
 };
 
-/**
- * Stands in for the labelled template (ticket 66): a Sprite the Brain creates inherits the
- * Sandbox label, as a fork of the template does, since the Brain cannot choose labels.
- */
-const inheritsSandboxLabel = (base: Layer.Layer<SpritesSdk>) =>
-  Layer.effect(
-    SpritesSdk,
-    Effect.map(SpritesSdk, (sdk) =>
-      SpritesSdk.of({
-        ...sdk,
-        create: (name, labels) => sdk.create(name, [...labels, "ro-sandbox"]),
-      }),
-    ),
-  ).pipe(Layer.provide(base));
-
 /** The Sprites 2 Layer over an in-memory organisation that the test can read. */
-const internal = (labels: readonly string[] = ["ro-sandbox"]) => {
+const internal = (
+  labels: readonly string[] = ["ro-sandbox"],
+  options: {
+    readonly fsAgent?: FsAgentPackage;
+    readonly keep?: number;
+    readonly template?: boolean;
+  } = {},
+) => {
   const directory = path.join(root, `ssh-${++directories}`);
 
   const sdk = SpritesSdk.layerTest({
-    sprites: ["sbx-one", "sbx-two", "sbx-rekeyed", "sbx-broken"].map((name) => ({
+    sprites: [
+      "sbx-one",
+      "sbx-two",
+      "sbx-rekeyed",
+      "sbx-broken",
+      ...(options.template === false ? [] : ["sbx-template"]),
+    ].map((name) => ({
       id: name,
       name,
       labels: [...labels],
@@ -109,13 +129,15 @@ const internal = (labels: readonly string[] = ["ro-sandbox"]) => {
   return {
     directory,
     sdk,
-    layer: (shared: Layer.Layer<SpritesSdk>) =>
-      SandboxProvisioner.layerInternal({ directory, sandboxLabel: "ro-sandbox" }).pipe(
-        Layer.provide(
-          Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
-            Layer.provide(inheritsSandboxLabel(shared)),
-          ),
-        ),
+    layer: (shared: Layer.Layer<SpritesSdk>, fsAgent: FsAgentPackage = options.fsAgent ?? AGENT) =>
+      SandboxProvisioner.layerInternal({
+        directory,
+        sandboxLabel: "ro-sandbox",
+        template: "sbx-template",
+        fsAgent,
+        keepCheckpoints: options.keep,
+      }).pipe(
+        Layer.provide(Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(Layer.provide(shared))),
         Layer.provide(NodeServices.layer),
       ),
   };
@@ -245,8 +267,9 @@ describe("SandboxProvisioner.layerInternal", () => {
   const withInternal = async <A, E>(
     body: Effect.Effect<A, E, SandboxProvisioner | SpritesSdk>,
     labels: readonly string[] = ["ro-sandbox"],
+    options: Parameters<typeof internal>[1] = {},
   ) => {
-    const fixture = internal(labels);
+    const fixture = internal(labels, options);
 
     // One Layer value, so the provisioner and the test share one in-memory organisation.
     return {
@@ -257,7 +280,7 @@ describe("SandboxProvisioner.layerInternal", () => {
     };
   };
 
-  test("creates without choosing labels or grants and registers sshd as TCP", async () => {
+  test("forks the labelled template, without choosing labels or grants, and registers sshd as TCP", async () => {
     execs.length = 0;
 
     const { directory, result } = await withInternal(
@@ -277,8 +300,9 @@ describe("SandboxProvisioner.layerInternal", () => {
       }),
     );
 
-    // Only the label the (simulated) template gives: the Brain asked for none.
+    // Only the label the template gives: the Brain asked for none.
     expect(result.info.labels).toEqual(["ro-sandbox"]);
+    expect(result.info.status).toBe("running");
     expect(result.grants).toEqual([]);
     expect(result.service.endpoint).toEqual({ port: 2222, protocol: "tcp" });
 
@@ -292,6 +316,107 @@ describe("SandboxProvisioner.layerInternal", () => {
     );
     expect(existsSync(path.join(directory, "proxy"))).toBe(false);
     expect(existsSync(sandboxSshConfig(directory))).toBe(false);
+  });
+
+  test("builds and checkpoints the template once, then forks every Sandbox from it", async () => {
+    execs.length = 0;
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const provisioner = yield* SandboxProvisioner;
+        const sdk = yield* SpritesSdk;
+
+        yield* Effect.all([provisioner.create("sbx-a", []), provisioner.create("sbx-b", [])], {
+          concurrency: 2,
+        });
+
+        return { checkpoints: yield* sdk.listCheckpoints("sbx-template") };
+      }),
+    );
+
+    const onTemplate = execs.filter((call) => call.name === "sbx-template");
+
+    expect(result.checkpoints.map((each) => each.id)).toEqual([templateCheckpoint(AGENT)]);
+    expect(onTemplate.map((call) => call.argv[2])).toEqual([
+      templateSetup(AGENT),
+      fsAgentCheck(AGENT),
+    ]);
+    expect(execs.filter((call) => call.name !== "sbx-template")).toEqual([]);
+  });
+
+  test("rebuilds the template when the fs agent pin changes and prunes old checkpoints", async () => {
+    const fixture = internal(["ro-sandbox"], { keep: 2 });
+    const next: FsAgentPackage = { spec: "fs-agent@1.2.4", version: "1.2.4" };
+    const shared = fixture.sdk;
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const sdk = yield* SpritesSdk;
+
+        // A checkpoint someone else made is never pruned.
+        yield* sdk.checkpoint("sbx-template", "v1");
+        yield* Effect.provide(
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-a", [])),
+          fixture.layer(Layer.succeed(SpritesSdk, sdk)),
+        );
+        yield* Effect.provide(
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-b", [])),
+          fixture.layer(Layer.succeed(SpritesSdk, sdk), next),
+        );
+        const afterSecond = yield* sdk.listCheckpoints("sbx-template");
+
+        yield* Effect.provide(
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-c", [])),
+          fixture.layer(Layer.succeed(SpritesSdk, sdk), { ...next, version: "1.2.5" }),
+        );
+
+        return {
+          afterSecond: afterSecond.map((each) => each.id),
+          afterThird: (yield* sdk.listCheckpoints("sbx-template")).map((each) => each.id),
+        };
+      }).pipe(Effect.provide(shared)),
+    );
+
+    const [first, second, third] = ["1.2.3", "1.2.4", "1.2.5"].map((version) =>
+      templateCheckpoint(version === "1.2.3" ? AGENT : { ...next, version }),
+    );
+
+    expect(result.afterSecond).toEqual(["v1", first, second]);
+    // Two of this Brain's kept, the current one included; the foreign one untouched.
+    expect(result.afterThird).toEqual(["v1", second, third]);
+  });
+
+  test("refuses a template build whose fs agent is not the Brain's pin, checkpointing nothing", async () => {
+    const stale: FsAgentPackage = { spec: "fs-agent@1.2.3-stale", version: "1.2.3-stale" };
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const error = yield* (yield* SandboxProvisioner).create("sbx-new", []).pipe(Effect.flip);
+
+        return { error, checkpoints: yield* (yield* SpritesSdk).listCheckpoints("sbx-template") };
+      }),
+      ["ro-sandbox"],
+      { fsAgent: stale },
+    );
+
+    expect(result.error.reason).toBe("The fs agent is 1.0.0, not the Brain's pin 1.2.3-stale");
+    expect(result.checkpoints).toEqual([]);
+  });
+
+  test("refuses to create without the labelled template", async () => {
+    const missing = await withInternal(
+      Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new", [])).pipe(Effect.flip),
+      ["ro-sandbox"],
+      { template: false },
+    );
+
+    const unlabelled = await withInternal(
+      Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new", [])).pipe(Effect.flip),
+      ["other"],
+    );
+
+    expect(missing.result.reason).toContain("The Sandbox template sbx-template is missing");
+    expect(unlabelled.result.reason).toContain("lacks the ro-sandbox label");
   });
 
   test("refuses a Sandbox without the Sandbox label, before any setup", async () => {
@@ -348,9 +473,46 @@ describe("SandboxProvisioner.layerInternal", () => {
 
 describe("infrastructure setup script", () => {
   test("is valid bash", () => {
-    expect(() => execFileSync("bash", ["-n"], { input: INFRA_SETUP })).not.toThrow();
+    expect(() => execFileSync("bash", ["-n"], { input: infraSetup("loopback") })).not.toThrow();
+    expect(() => execFileSync("bash", ["-n"], { input: templateSetup(AGENT) })).not.toThrow();
+    expect(() => execFileSync("bash", ["-n"], { input: fsAgentCheck(AGENT) })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: infraSetup("internal") })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: SSHD_START })).not.toThrow();
+  });
+
+  test("guards .bashrc bind lines only on Sprites 1, whose image has them", () => {
+    expect(infraSetup("loopback")).toContain("bind /");
+    expect(infraSetup("internal")).not.toContain(".bashrc");
+  });
+
+  test("the template carries tools only: no key, sshd config or service", () => {
+    const script = templateSetup(AGENT);
+
+    expect(script).toContain("openssh-server");
+    expect(script).toContain("'fs-agent@1.2.3'");
+    expect(script).not.toMatch(/ssh-keygen|authorized_keys|sshd_config|services create/);
+  });
+
+  test("names a new template checkpoint when the fs agent changes", () => {
+    expect(templateCheckpoint(AGENT)).toMatch(/^ro-[0-9a-f]{16}$/);
+    expect(templateCheckpoint({ ...AGENT, version: "1.2.4" })).not.toBe(templateCheckpoint(AGENT));
+    expect(templateCheckpoint({ ...AGENT, spec: "/tmp/agent.tgz" })).not.toBe(
+      templateCheckpoint(AGENT),
+    );
+  });
+
+  test("prunes this Brain's oldest template checkpoints, never the current or foreign ones", () => {
+    const at = (id: string, second: number) => ({
+      id,
+      createTime: new Date(second * 1000).toISOString(),
+      comment: null,
+    });
+
+    const listed = [at("ro-c", 3), at("v1", 0), at("ro-a", 1), at("ro-now", 4), at("ro-b", 2)];
+
+    expect(prunableCheckpoints(listed, "ro-now", 3)).toEqual(["ro-a"]);
+    expect(prunableCheckpoints(listed, "ro-now", 1)).toEqual(["ro-a", "ro-b", "ro-c"]);
+    expect(prunableCheckpoints(listed, "ro-new", 3)).toEqual(["ro-a", "ro-b"]);
   });
 
   test("runs the same sshd configuration as the dogfood setup", () => {
