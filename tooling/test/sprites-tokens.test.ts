@@ -272,8 +272,12 @@ describe("rotation workflow", () => {
     expect(Object.keys(workflow.on).sort()).toEqual(["schedule", "workflow_dispatch"]);
     expect(workflow.jobs.rotate.environment).toBe("sprites-admin");
     expect(workflow.jobs.rotate.if).toBe(
-      "github.ref == 'refs/heads/main' && vars.SPRITES_BRAIN != ''",
+      "github.ref == 'refs/heads/main' && needs.gate.outputs.configured == 'true'",
     );
+    // The environment's variables are visible only inside a job that entered it.
+    expect(workflow.jobs.gate.environment).toBe("sprites-admin");
+    expect(workflow.jobs.gate.if).toBe("github.ref == 'refs/heads/main'");
+    expect(JSON.stringify(workflow.jobs.gate)).toContain("vars.SPRITES_BRAIN != ''");
     expect(workflow.permissions).toEqual({ contents: "read" });
   });
 

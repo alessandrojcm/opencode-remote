@@ -15,9 +15,20 @@ concurrency:
   group: sprites-token-rotation
   cancel-in-progress: false
 jobs:
+  # Environment variables are not visible to a job-level `if`, so a job inside the environment
+  # reads SPRITES_BRAIN and the rotation skips until the Sprites 2 Brain is set up (ticket 67).
+  gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: sprites-admin
+    outputs:
+      configured: ${{ steps.brain.outputs.configured }}
+    steps:
+      - id: brain
+        run: echo "configured=${{ vars.SPRITES_BRAIN != '' }}" >> "$GITHUB_OUTPUT"
   rotate:
-    # Skips until the Sprites 2 Brain exists and its variables are set (ticket 67).
-    if: github.ref == 'refs/heads/main' && vars.SPRITES_BRAIN != ''
+    needs: gate
+    if: github.ref == 'refs/heads/main' && needs.gate.outputs.configured == 'true'
     runs-on: ubuntu-latest
     environment: sprites-admin
     env:

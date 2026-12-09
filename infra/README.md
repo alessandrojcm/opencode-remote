@@ -212,7 +212,9 @@ revoked; rerun the rotation.
 environment `sprites-admin`. That environment is limited to the `main` deployment
 branch and holds secret `SPRITES2_ROOT_TOKEN` (the root token) and variables
 `SPRITES_BRAIN` and `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token,
-which is all the workflow rotates.
+which is all the workflow rotates. A `gate` job inside the environment skips the rotation
+until `SPRITES_BRAIN` is set, because environment variables are not visible to a
+job-level `if`.
 
 The relay token is rotated locally only, with `rotate relay --worker --keychain`, at
 least once per TTL (`status` reports its expiry). CI could neither revoke the old one
