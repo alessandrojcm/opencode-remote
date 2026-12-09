@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { NodeFileSystem, NodeServices, NodeSocket } from "@effect/platform-node";
-import { ExecCommand, ExecSocket, Sprites, SpritesSdk } from "@remote-opencode/sprites";
+import { NodeFileSystem, NodeServices } from "@effect/platform-node";
+import { ExecCommand, Sprites, SpritesSdk } from "@remote-opencode/sprites";
 import { Effect, Layer, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../../src/config-repos/config-repos.ts";
@@ -26,6 +26,7 @@ import {
 } from "../../src/routing/sprites-transport.ts";
 import { SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
+import { nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in and resource-creating: the real create pipeline, standing in for the Brain, against new
@@ -107,11 +108,6 @@ const unguarded = Layer.effect(
     }),
   ),
 ).pipe(Layer.provide(SpritesSdk.layer(Redacted.make(token))));
-
-/** Exec over Node's global WebSocket, with the token as a handshake header. */
-const nodeExec = ExecSocket.layerWebSocket.pipe(
-  Layer.provide(NodeSocket.layerWebSocketConstructor),
-);
 
 const sprites = (
   internal ? unguarded : Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) })

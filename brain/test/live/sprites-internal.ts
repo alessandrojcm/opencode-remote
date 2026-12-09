@@ -2,10 +2,9 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { NodeServices, NodeSocket } from "@effect/platform-node";
+import { NodeServices } from "@effect/platform-node";
 import {
   ExecCommand,
-  ExecSocket,
   Sprites,
   SpritesSdk,
   type SpritesError,
@@ -21,6 +20,8 @@ import {
   spritesInternalTarget,
 } from "../../src/routing/sprites-transport.ts";
 import { shq } from "../../src/routing/transport.ts";
+import { writeBytes } from "./sprite-files.ts";
+import { nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in, resource-creating live driver for ticket 63, run from a developer machine with a
@@ -51,11 +52,6 @@ const local = mkdtempSync(path.join(tmpdir(), "t63-live-"));
 const directory = path.join(local, "sandbox-ssh");
 const remoteSsh = "/home/sprite/t63-ssh";
 const repo = path.resolve(import.meta.dirname, "../../..");
-
-/** Exec over Node's global WebSocket, with the token as a handshake header. */
-const nodeExec = ExecSocket.layerWebSocket.pipe(
-  Layer.provide(NodeSocket.layerWebSocketConstructor),
-);
 
 const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(nodeExec));
 
@@ -123,23 +119,6 @@ const bash = async (name: string, script: string, timeout: Duration.Input = "20 
 
   return stdout;
 };
-
-/**
- * Writes `bytes` to `file` on `name` as the Sprite's user: base64 over exec stdin, since the
- * Sprites client sends no binary bodies and exec arguments travel in a URL.
- */
-const writeBytes = async (name: string, file: string, bytes: Buffer) => {
-  const result = await run(
-    sdk.exec(name, ["bash", "-c", `umask 077 && base64 -d > ${shq(file)}`], {
-      input: Redacted.make(bytes.toString("base64")),
-      timeout: "10 minutes",
-    }),
-  );
-
-  if (result.exitCode !== 0) throw new Error(`${name}: writing ${file} exited ${result.exitCode}`);
-};
-
-const upload = writeBytes;
 
 /** The workspace packages and root files `pnpm install --frozen-lockfile` needs; no state. */
 const bundle = () =>
@@ -216,7 +195,7 @@ try {
   );
 
   // The Brain: this checkout, pnpm, and the Brain-owned ssh state `connect` wrote.
-  await timed("upload", () => upload(brain, "/tmp/t63.tgz", bundle()));
+  await timed("upload", () => writeBytes(sdk, brain, "/tmp/t63.tgz", bundle()));
   await bash(
     brain,
     [
@@ -225,8 +204,9 @@ try {
       "rm -rf ~/t63 && mkdir ~/t63 && tar xzf /tmp/t63.tgz -C ~/t63",
     ].join("\n"),
   );
-  await upload(brain, `${remoteSsh}/id_ed25519`, readFileSync(sandboxSshKey(directory)));
-  await upload(
+  await writeBytes(sdk, brain, `${remoteSsh}/id_ed25519`, readFileSync(sandboxSshKey(directory)));
+  await writeBytes(
+    sdk,
     brain,
     sandboxKnownHosts(remoteSsh, sandbox),
     readFileSync(sandboxKnownHosts(directory, sandbox)),

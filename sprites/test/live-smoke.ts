@@ -21,7 +21,11 @@ const id = crypto.randomUUID().slice(0, 8);
 const name = `sbx-ticket65-${id}`;
 const fork = `${name}-fork`;
 
-/** Node exec: Node's global (undici) WebSocket, given the Bearer token as a handshake header. */
+/**
+ * Node exec: Node's global (undici) WebSocket, given the Bearer token as a handshake header. Not
+ * tooling's `nodeExec`: importing tooling here makes this package's declaration build emit
+ * `.d.ts` files into `tooling/`.
+ */
 const nodeExec = ExecSocket.layerWebSocket.pipe(
   Layer.provide(NodeSocket.layerWebSocketConstructor),
 );

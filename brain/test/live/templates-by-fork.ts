@@ -1,16 +1,10 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { NodeSocket } from "@effect/platform-node";
-import {
-  ExecSocket,
-  SpritesSdk,
-  type SpritesError,
-  type SpritesSdkInterface,
-} from "@remote-opencode/sprites";
+import { SpritesSdk, type SpritesError, type SpritesSdkInterface } from "@remote-opencode/sprites";
 import { type Duration, Effect, Layer, Redacted, Result } from "effect";
 import { SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
-import { shq } from "../../src/routing/transport.ts";
-import { BRAIN_ACTIONS } from "../../../tooling/sprites-tokens.ts";
+import { writeBytes } from "./sprite-files.ts";
+import { BRAIN_ACTIONS, nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in, resource-creating live driver for ticket 66, run from a developer machine with a
@@ -39,11 +33,6 @@ const template = `${sandboxPrefix}template`;
 const labels = { brain: `${prefix}-b`, sandbox: `${prefix}-s` };
 const grant = `${prefix}-sshd`;
 const repo = path.resolve(import.meta.dirname, "../../..");
-
-/** Exec over Node's global WebSocket, with the token as a handshake header. */
-const nodeExec = ExecSocket.layerWebSocket.pipe(
-  Layer.provide(NodeSocket.layerWebSocketConstructor),
-);
 
 const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(nodeExec));
 
@@ -76,21 +65,6 @@ const bash = async (name: string, script: string, timeout: Duration.Input = "20 
     );
 
   return stdout;
-};
-
-/**
- * Writes `bytes` to `file` on `name` as the Sprite's user: base64 over exec stdin, since the
- * Sprites client sends no binary bodies and exec arguments travel in a URL.
- */
-const writeBytes = async (name: string, file: string, bytes: Buffer) => {
-  const result = await run(
-    sdk.exec(name, ["bash", "-c", `umask 077 && base64 -d > ${shq(file)}`], {
-      input: Redacted.make(bytes.toString("base64")),
-      timeout: "10 minutes",
-    }),
-  );
-
-  if (result.exitCode !== 0) throw new Error(`${name}: writing ${file} exited ${result.exitCode}`);
 };
 
 /** The workspace packages and root files `pnpm install --frozen-lockfile` needs; no state. */
@@ -163,7 +137,7 @@ try {
 
   // The Brain: this checkout and pnpm; the child token through the exec body, never argv.
   await timed("upload", async () => {
-    await writeBytes(brain, "/tmp/t66.tgz", bundle());
+    await writeBytes(sdk, brain, "/tmp/t66.tgz", bundle());
   });
   await bash(brain, "rm -rf ~/t66 && mkdir ~/t66 && tar xzf /tmp/t66.tgz -C ~/t66");
 
