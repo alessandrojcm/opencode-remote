@@ -94,7 +94,7 @@ Probed on 2026-12-08 (all resources were destroyed afterwards):
 - **Admin tool** `tooling/sprites-tokens.ts` (root token from `SPRITES2_ROOT_TOKEN` in CI or `SPRITES2_TOKEN` through fnox; it never prints a token):
   - `setup` is idempotent. It makes the org grant, refusing to adopt a same-named grant with other labels; adds the Brain's label; and creates or labels the template.
   - `rotate brain`: mint (`name_prefix sbx-`, `max_sprites` 1000, the decided actions, TTL 90 days), then `tokens/self` as the child (it must carry its `CreateLimits`). Install by root exec, with the token as the HTTP exec body (stdin), never argv: an atomic `mv` to the Brain's token file at mode 600, checked by sha256 and mode. Then a 30 s grace, revoke the old token, and confirm `tokens/self` refuses it. A minted token that fails any check before install is revoked again.
-  - `rotate relay --worker --keychain`: mint `{"<brain>": ["proxy"]}`, check `<brain URL>/healthz` answers 200 with it, set the Worker secret through the Cloudflare API and/or `fnox set`, then revoke the old token when its value is known (`BRAIN_RELAY_TOKEN`).
+  - `rotate relay --keychain [--worker]`, run locally only: mint `{"<brain>": ["proxy"]}`, check `<brain URL>/healthz` answers 200 with it, `fnox set` the keychain item, then (with `--worker`) set the Worker secret through the Cloudflare API, then revoke the old token (the keychain's `BRAIN_RELAY_TOKEN`). `--keychain` is required, so the keychain stays the value `infra:deploy` sends. A token a slot already accepted is never revoked on a later failure (nor the Brain's after its `mv`); the rerun replaces it.
   - `status` reports expiry and `spritesCreated`/`maxSprites`.
 - **Sprites.**
   - `SpritesSdk.layerReloading(token)` reads the token before every call and rebuilds clients only on change.
@@ -110,8 +110,8 @@ Probed on 2026-12-08 (all resources were destroyed afterwards):
   - `BRAIN_SPRITE_TOKEN` is now optional and recovery-only; it is bound only with `BRAIN_SPRITE_NAME`, and the stack refuses the name without it.
   - fnox `BRAIN_RELAY_TOKEN` is a separate keychain item, `REMOTE_OPENCODE_BRAIN_RELAY_TOKEN`, so rotation can never overwrite `SPRITE_TOKEN`.
 - **CI.** `.github/workflows/sprites-token-rotation.yml` runs on `schedule` (monthly) and `workflow_dispatch` only, gated by `if: github.ref == 'refs/heads/main'`, in `environment: sprites-admin`, with `permissions: contents: read`.
-  - The root token reaches only the two rotate steps.
-  - Relay rotation runs only when the optional secret `RELAY_ROTATION_CLOUDFLARE_API_TOKEN` exists. It is absent by default, and no Cloudflare credential was added.
+  - The root token reaches only the Brain rotate step; the workflow holds no Cloudflare credential.
+  - The relay is not rotated in CI: CI could neither revoke the old token (Worker secrets are write-only; `GET /v1/tokens` lists only root tokens) nor update the keychain copy `infra:deploy` sends (Entire finding on PR #31, 2026-12-09).
 
 **Tests.**
 - `tooling/test/sprites-tokens.test.ts` covers:

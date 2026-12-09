@@ -14,6 +14,7 @@ import {
   BRAIN_ACTIONS,
   brainMint,
   relayMint,
+  relaySlot,
   rotate,
   settings,
   setup,
@@ -214,6 +215,28 @@ describe("rotate", () => {
     expect(Result.isFailure(result) && result.failure.reason).toBe("install failed");
     expect(revoked.size).toBe(1);
     expect(Option.isNone(held())).toBe(true);
+  });
+
+  test("a token one relay slot accepted is not revoked when a later slot fails", async () => {
+    const { layer, inspect, revoked } = organisation([]);
+    const keychain = memorySlot();
+    const worker = memorySlot(true);
+
+    const result = await Effect.runPromise(
+      Effect.result(
+        rotate(
+          relayMint(await value()),
+          relaySlot([keychain.slot, worker.slot], Option.none()),
+          inspect,
+          undefined,
+          "0 millis",
+        ),
+      ).pipe(Effect.provide(layer)),
+    );
+
+    expect(Result.isFailure(result) && result.failure.installed).toBe(true);
+    expect(revoked.size).toBe(0);
+    expect(Option.isSome(keychain.held())).toBe(true);
   });
 
   test("a child without its creation limit is not installed", async () => {

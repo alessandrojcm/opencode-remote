@@ -203,7 +203,9 @@ them but cannot make them (see [Brain provisioning](../brain/README.md#projects-
 `--worker` sets the secret through the Cloudflare API, which deploys a new Worker
 version at once; `--keychain` keeps the value `infra:deploy` sends in step, so always
 pass both locally. A rotation whose new token fails its checks revokes it and leaves
-the installed one alone.
+the installed one alone. Relay installs go keychain first, then Worker: if the
+Worker install fails, the keychain already holds the new token, so it is not
+revoked; rerun the rotation.
 
 **CI.** `.github/workflows/sprites-token-rotation.yml` runs monthly and on
 `workflow_dispatch`, never on `pull_request`, only from `main`, in the GitHub

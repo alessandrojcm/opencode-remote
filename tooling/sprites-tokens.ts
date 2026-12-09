@@ -67,6 +67,11 @@ export type Settings = typeof Settings.Type;
 
 export class AdminError extends Schema.TaggedError<AdminError>()("AdminError", {
   reason: Schema.String,
+  /**
+   * The new token may already be in use where it was installed, so `rotate` must not revoke it:
+   * a later slot failed after an earlier one accepted it, or a check failed after the write.
+   */
+  installed: Schema.optional(Schema.Boolean),
 }) {
   override get message() {
     return this.reason;
@@ -247,7 +252,11 @@ export const rotate = Effect.fn("SpritesTokens.rotate")(function* (
     yield* slot.install(minted.token);
 
     return info;
-  }).pipe(Effect.tapError(() => sdk.revokeToken(minted.token).pipe(Effect.ignore)));
+  }).pipe(
+    Effect.tapError((error) =>
+      error.installed ? Effect.void : sdk.revokeToken(minted.token).pipe(Effect.ignore),
+    ),
+  );
 
   if (Option.isNone(previous))
     return {
@@ -323,13 +332,24 @@ export const brainTokenSlot = (value: Settings) =>
             reason: `The Brain's token file could not be written (exit ${written.exitCode})`,
           });
 
-        const check = yield* sdk.exec(value.brain, [
-          "sh",
-          "-c",
-          'tr -d "\\n" < "$1" | sha256sum && stat -c %a "$1"',
-          "check-token",
-          value.tokenFile,
-        ]);
+        const check = yield* sdk
+          .exec(value.brain, [
+            "sh",
+            "-c",
+            'tr -d "\\n" < "$1" | sha256sum && stat -c %a "$1"',
+            "check-token",
+            value.tokenFile,
+          ])
+          .pipe(
+            Effect.mapError(
+              () =>
+                new AdminError({
+                  reason:
+                    "The Brain's token file could not be checked; the new token was not revoked, since the file may hold it",
+                  installed: true,
+                }),
+            ),
+          );
 
         const [digest = "", mode = ""] = String(check.stdout)
           .trim()
@@ -337,7 +357,9 @@ export const brainTokenSlot = (value: Settings) =>
 
         if (digest !== sha256(Redacted.value(token)) || mode !== "600")
           return yield* new AdminError({
-            reason: "The Brain's token file does not hold the new token",
+            reason:
+              "The Brain's token file does not hold the new token as expected; the new token was not revoked, since the file may hold it",
+            installed: true,
           });
       }).pipe(
         Effect.catchTag("SpritesError", (error) =>
@@ -435,14 +457,36 @@ export const keychainSlot: TokenSlot = {
     ),
 };
 
-/** Installs into every slot in order; `previous` is the value `rotate` revokes afterwards. */
+/**
+ * Installs into every slot in order; `previous` is the value `rotate` revokes afterwards. Once a
+ * slot has accepted the token, a later slot's failure is marked `installed`, so `rotate` leaves
+ * the token valid rather than break the slot that holds it.
+ */
 export const relaySlot = (
   slots: readonly TokenSlot[],
   previous: Option.Option<Redacted.Redacted<string>>,
 ): TokenSlot => ({
   name: "relay",
   current: Effect.succeed(previous),
-  install: (token) => Effect.forEach(slots, (slot) => slot.install(token), { discard: true }),
+  install: (token) =>
+    Effect.forEach(
+      slots,
+      (slot, index) =>
+        slot.install(token).pipe(
+          Effect.mapError((error) =>
+            index === 0
+              ? error
+              : new AdminError({
+                  reason: `${error.reason}; the new token is installed in ${slots
+                    .slice(0, index)
+                    .map((each) => each.name)
+                    .join(", ")} and was not revoked, so rerun the rotation`,
+                  installed: true,
+                }),
+          ),
+        ),
+      { discard: true },
+    ),
 });
 
 /** Expiry and creation counts of a token, as its holder sees them. */
@@ -467,9 +511,10 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
     }
 
     if (command === "rotate" && target === "relay") {
+      // The keychain first: it is the source of truth, and the slot `previous` comes from.
       const slots = [
-        ...(flags.includes("--worker") ? [workerSecretSlot(environment)] : []),
         ...(flags.includes("--keychain") ? [keychainSlot] : []),
+        ...(flags.includes("--worker") ? [workerSecretSlot(environment)] : []),
       ];
 
       if (!flags.includes("--keychain"))
