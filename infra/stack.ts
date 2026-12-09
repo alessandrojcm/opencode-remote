@@ -64,7 +64,8 @@ export interface InfrastructureConfig {
   readonly brainSpriteName?: string;
   /**
    * The relay's bearer: on Sprites 2 a child token with only `proxy` on the Brain Sprite
-   * (`tooling/sprites-tokens.ts mint relay`). It cannot exec, so recovery needs its own token.
+   * (`tooling/sprites-tokens.ts rotate relay --keychain`, adding `--worker` once the Worker
+   * exists). It cannot exec, so recovery needs its own token.
    */
   readonly brainRelayToken: Redacted.Redacted<string>;
   /**
