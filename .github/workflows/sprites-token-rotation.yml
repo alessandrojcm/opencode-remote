@@ -1,0 +1,51 @@
+# Rotates the Brain's Sprites 2 child token with the root token (ticket 64; infra/README.md).
+# The relay token is rotated locally only: CI can neither read the old one to revoke it nor
+# update the keychain copy that `infra:deploy` sends.
+# The root token lives only in the `sprites-admin` environment, whose deployment branches are
+# limited to `main`. This workflow never runs on `pull_request`, so pull requests never see it.
+name: Rotate Sprites tokens
+on:
+  schedule:
+    # Monthly; children live 90 days and the Brain warns 30 days before expiry.
+    - cron: "17 6 1 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sprites-token-rotation
+  cancel-in-progress: false
+jobs:
+  # Environment variables are not visible to a job-level `if`, so a job inside the environment
+  # reads SPRITES_BRAIN and the rotation skips until the Sprites 2 Brain is set up (ticket 67).
+  gate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: sprites-admin
+    outputs:
+      configured: ${{ steps.brain.outputs.configured }}
+    steps:
+      - id: brain
+        run: echo "configured=${{ vars.SPRITES_BRAIN != '' }}" >> "$GITHUB_OUTPUT"
+  rotate:
+    needs: gate
+    if: github.ref == 'refs/heads/main' && needs.gate.outputs.configured == 'true'
+    runs-on: ubuntu-latest
+    environment: sprites-admin
+    env:
+      SPRITES_BRAIN: ${{ vars.SPRITES_BRAIN }}
+      SPRITES_BRAIN_TOKEN_FILE: ${{ vars.SPRITES_BRAIN_TOKEN_FILE }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          version: 2026.10.13 # as check.yml
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tool's workspace packages and everything they depend on (sprites-api, …), in order.
+      - run: pnpm --filter "@remote-opencode/contracts..." --filter "@remote-opencode/sprites..." build
+      - name: Rotate the Brain token
+        env:
+          SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
+        run: node tooling/sprites-tokens.ts rotate brain

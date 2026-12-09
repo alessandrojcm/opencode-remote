@@ -47,7 +47,11 @@ ticketed `/api/pty/<id>/connect`, `/api/experimental/persistent-pty/<id>/connect
 Sprite URL, through `FetchHttpClient.Fetch`:
 
 - the verified OpenCode secret moves to `auth_token` (Fly's proxy owns `Authorization`), and any
-  caller-supplied `auth_token` is replaced; the Sprite bearer goes in `Authorization`;
+  caller-supplied `auth_token` is replaced; the Sprite bearer, `BRAIN_RELAY_TOKEN`, goes in
+  `Authorization`. On Sprites 2 it is a child token with only `proxy` on the Brain Sprite: it
+  opens the Brain's private URL, is refused on every other Sprite's URL and cannot exec
+  ([ticket 64](../.scratch/remote-opencode/issues/64-sprites-2-scoped-tokens.md)). The relay
+  never falls back to `BRAIN_SPRITE_TOKEN`;
 - cookies, `cf-*`, `x-forwarded-*`, `x-real-ip` and `host` headers are dropped;
 - request bodies, responses (SSE included) and WebSocket upgrades stream through unbuffered,
   redirects are not followed, and nothing is replayed after a failure;
@@ -71,11 +75,12 @@ upstream errors. See [production provisioning](../infra/README.md).
 `POST /api/recovery/config` is out-of-band recovery for a Brain that cannot boot, so it cannot be
 a Brain tool. It needs Access and the OpenCode credential, accepts only an empty body and no
 query, and runs one fixed command (`brain/bin/brain-recover.mjs`) on the operator-configured
-`BRAIN_SPRITE_NAME` using `BRAIN_SPRITE_TOKEN`. Before exec, the Sprites metadata API must resolve
+`BRAIN_SPRITE_NAME` using `BRAIN_SPRITE_TOKEN`, a separate exec-capable token (the relay's
+proxy-only token cannot exec). Before exec, the Sprites metadata API must resolve
 that name to the configured `BRAIN_ORIGIN`; the name must have the `brain-` prefix and is never
 derived from the URL. It does not call OpenCode or expose arbitrary exec. Exec or restart failures
 are generic and may have an unknown outcome; never retry automatically. An empty
-`BRAIN_SPRITE_NAME` disables it. From an enrolled device:
+`BRAIN_SPRITE_NAME` or `BRAIN_SPRITE_TOKEN` disables it. From an enrolled device:
 
 ```sh
 curl -X POST -u "opencode:<password or session token>" https://opencode.alessandrojcm.dev/api/recovery/config
@@ -111,7 +116,7 @@ mise exec -- pnpm --filter @remote-opencode/worker typecheck
 mise exec -- pnpm --filter @remote-opencode/worker test
 ```
 
-To exercise the relay, add `BRAIN_ORIGIN`, `BRAIN_SPRITE_TOKEN` and `BRAIN_PASSWORD` to the
+To exercise the relay, add `BRAIN_ORIGIN`, `BRAIN_RELAY_TOKEN` and `BRAIN_PASSWORD` to the
 ignored local `.dev.vars` using your secret provider.
 
 The tests run in workerd with real JWT verification and replace the transport at

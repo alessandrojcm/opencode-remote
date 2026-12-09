@@ -31,8 +31,8 @@ import { shq } from "../../src/routing/transport.ts";
  *   mise exec -- fnox --no-daemon exec -- node brain/test/live/sprites-internal.ts
  *
  * It creates a Brain-shaped Sprite and a Sandbox named `s2-t63-<random>-*`, provisions the
- * Sandbox through `SandboxProvisioner.layerInternal` (sshd TCP service, labels, org grant, pinned
- * host key), copies this checkout and the Brain-owned ssh state to the Brain Sprite, and there
+ * Sandbox through `SandboxProvisioner.layerInternal` (sshd TCP service, pinned host key; the
+ * driver makes the labels and org grant with the root token, as the one-time setup does), copies this checkout and the Brain-owned ssh state to the Brain Sprite, and there
  * runs `test:live` over the internal network. It then watches the Sandbox sleep once the Brain's
  * last connection closes (through API status), times wakes from that and from cold, and
  * checks a fork gets its own host key. Every Sprite and the grant it made are destroyed, even on
@@ -77,7 +77,7 @@ const unguarded = Layer.succeed(
 const provisioner = await Effect.runPromise(
   SandboxProvisioner.pipe(
     Effect.provide(
-      SandboxProvisioner.layerInternal({ directory, labels, grant }).pipe(
+      SandboxProvisioner.layerInternal({ directory, sandboxLabel: labels.sandbox }).pipe(
         Layer.provide(unguarded),
         Layer.provide(NodeServices.layer),
       ),
@@ -188,8 +188,20 @@ let suiteExit = 0;
 try {
   console.log(`T63_RESOURCES=${prefix}-*`);
 
+  // The one-time root setup (`tooling/sprites-tokens.ts setup` in production): the labels and
+  // the org grant, which a restricted Brain token cannot make.
   await timed("createBrain", () => run(sdk.create(brain, [labels.brain])));
-  await timed("createSandbox", () => run(provisioner.create(sandbox, ["remote-opencode"])));
+  await run(
+    sdk.createGrant({
+      scope: "org",
+      id: grant,
+      service: SSHD_SERVICE,
+      sourceLabels: [labels.brain],
+      targetLabels: [labels.sandbox],
+      description: "t63 live: Brain to Sandbox sshd",
+    }),
+  );
+  await timed("createSandbox", () => run(sdk.create(sandbox, ["remote-opencode", labels.sandbox])));
   await timed("connect", () => run(provisioner.connect(sandbox)));
 
   const [info, service, grants] = await Promise.all([

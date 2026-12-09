@@ -101,7 +101,8 @@ is your established local workflow. Never commit the populated file.
 | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | Managed (bootstrap) mode, read only when `ACCESS_GITHUB_IDP_ID` is unset. OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value.                           |
 | `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                                                                                                                       |
 | `BRAIN_SPRITE_NAME`                                      | Optional exact Sprite API name beginning `brain-`, not a name inferred from the URL hostname. Enables dedicated out-of-band Config repo recovery using the existing Brain credential. Install the fixed recovery scripts first; see [Brain recovery](../brain/README.md). Omission disables that operation without affecting the gateway.                               |
-| `BRAIN_SPRITE_TOKEN`, `BRAIN_PASSWORD`                   | Brain Sprite bearer token and OpenCode password. They are redacted Worker secret bindings and are never stack outputs. Prefer a prefix-restricted token; the current deployment's approved reuse is described below.                                                                                                                                                    |
+| `BRAIN_RELAY_TOKEN`, `BRAIN_PASSWORD`                    | The relay's Sprite bearer and the OpenCode password, redacted Worker secret bindings and never stack outputs. On Sprites 2 the relay token is a child with only `proxy` on the Brain Sprite ([Sprites 2 tokens](#sprites-2-tokens)).                                                                                                                                    |
+| `BRAIN_SPRITE_TOKEN`                                     | Optional. An exec-capable Brain token used only by out-of-band Config recovery, and required with `BRAIN_SPRITE_NAME`. Without recovery leave it unset: the Worker then holds nothing beyond the proxy-only relay token.                                                                                                                                                |
 
 Before the first apply, confirm the Alchemy profile's active account ID and
 that it owns both the supplied zone and the Access Organization. Do not rely on
@@ -152,26 +153,78 @@ private deployment props/state. Treat Alchemy state and detailed property
 plans as secret-bearing; do not paste `--detailed` output or publish it to CI
 logs. Brain credentials remain redacted Worker secret bindings.
 
-Use separate restricted Sprite runtime tokens: `BRAIN_SPRITE_TOKEN` reaches
-only the Brain's name prefix and belongs in the Worker secret binding;
-`SANDBOX_SPRITE_TOKEN` reaches only the provisioned Sandbox prefix and belongs
-on the Brain for its SSH `sprite proxy` transport. Keep the provisioning org
-token local. The fixture prefixes are `brain-remote-opencode` and
-`sbx-gateway-fixture`. Mint restricted tokens in the Sprite dashboard with the
-lowest accepted creation cap and an expiry; rotation is manual. A prefix token
-also allows exec and destroy within that prefix, not just HTTP or proxy access.
-Store both through fnox/keychain, then verify their matching-host access and
-opposite-host rejection before injection. Sandboxes receive neither token.
+### Sprites 1 (current production Brain)
 
-For the initial deployment, the User explicitly approved reusing the existing
-broad `SPRITE_TOKEN` on 2026-10-22. The fnox names `BRAIN_SPRITE_TOKEN` and
-`SANDBOX_SPRITE_TOKEN` therefore reference that same existing keychain item;
-their names do not imply separate restrictions. The Worker can reach both
-hosts, and the Brain's proxy credential can reach the Brain too. This is an
-accepted deployment exception, not proof of prefix isolation. The Brain reads
-its proxy token from a private `0600` file, its Sprite Service metadata contains
-only file paths, and the Sandbox receives no Sprite token. Switching those
-fnox references to separately restricted tokens remains the narrower option.
+`brain-dogfood` is a Sprites 1 Brain, where child tokens do not exist. For the
+initial deployment the User explicitly approved reusing the broad `SPRITE_TOKEN`
+on 2026-10-22, so `BRAIN_SPRITE_TOKEN` and `SANDBOX_SPRITE_TOKEN` in `fnox.toml`
+reference that same keychain item. This is an accepted exception, not prefix
+isolation. The relay now reads `BRAIN_RELAY_TOKEN`, a separate keychain item
+(`REMOTE_OPENCODE_BRAIN_RELAY_TOKEN`); until the Brain moves to Sprites 2 (ticket 67) the next deploy needs that item set to the Sprites 1 Brain's token by hand.
+The Brain reads its token from a private `0600` file, its Sprite Service metadata
+holds only file paths, and Sandboxes receive no Sprite token.
+
+## Sprites 2 tokens
+
+On Sprites 2 (ticket 64) each holder gets a child of the root token
+([evidence](../.scratch/remote-opencode/research/sprites-2-spike.md#5-scoped-tokens)):
+
+| Holder | Where                                                                                               | Restrictions                                                                                                                                                                                                       |
+| ------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Root   | Operator keychain (`SPRITES2_TOKEN`) and the `sprites-admin` CI environment (`SPRITES2_ROOT_TOKEN`) | None. Never on the Brain, never in the Worker.                                                                                                                                                                     |
+| Brain  | `BRAIN_SANDBOX_TOKEN_FILE` on the Brain Sprite (`0600`)                                             | `name_prefix: sbx-`, `max_sprites` 1000, actions `read, create, fork, checkpoint, exec, fs, services, start, stop, update, destroy`. Cannot label Sprites, create grants, reach the Brain Sprite or mint children. |
+| Relay  | Worker secret `BRAIN_RELAY_TOKEN`                                                                   | `{"<brain>": ["proxy"]}`: opens the Brain's private URL only; 401 on other Sprites' URLs, 403 on exec.                                                                                                             |
+
+Children live 90 days (`SPRITES_TOKEN_TTL_DAYS`) and die with their parent.
+`node tooling/sprites-tokens.ts` (also `pnpm run sprites:tokens`) is the admin tool.
+It needs `SPRITES_BRAIN` (the Brain Sprite) and, locally, the root token through fnox;
+it never prints a token. Build its dependencies first
+(`mise exec -- pnpm --filter "@remote-opencode/contracts..." --filter "@remote-opencode/sprites..." build`).
+
+```sh
+# One-time and idempotent: the org sshd grant (Brain label → Sandbox label), the Brain's
+# label and the labelled template `sbx-template` (ticket 66 prepares its contents).
+mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts setup
+# Mint/rotate the Brain's child: tokens/self check, atomic install in its token file
+# (read before every Sprites call, so no restart), file check, revoke the old one, confirm 401.
+mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts rotate brain
+# Mint/rotate the relay's child: checks it opens <brain URL>/healthz, then installs it in the
+# Worker secret and the keychain, and revokes the old one (fnox's current BRAIN_RELAY_TOKEN).
+# --worker also needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) in the environment.
+mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> CLOUDFLARE_ACCOUNT_ID=<id> \
+  RELAY_WORKER_NAME=remoteopencode-gateway-production-724is65c4ndkuwun \
+  node tooling/sprites-tokens.ts rotate relay --worker --keychain
+# Expiry and creation count (spritesCreated / maxSprites) of the installed tokens.
+mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts status
+```
+
+The root token is the one that may label Sprites and make grants; the Brain relies on
+them but cannot make them (see [Brain provisioning](../brain/README.md#projects-and-blueprint-builds)).
+`--worker` sets the secret through the Cloudflare API, which deploys a new Worker
+version at once; `--keychain` keeps the value `infra:deploy` sends in step, so always
+pass both locally. A rotation whose new token fails its checks revokes it and leaves
+the installed one alone. Relay installs go keychain first, then Worker: if the
+Worker install fails, the keychain already holds the new token, so it is not
+revoked; rerun the rotation. The Worker then still holds the previous token,
+which the rerun cannot revoke: the error names its id, so revoke it with
+`DELETE /v1/tokens/{id}` once the rerun succeeds.
+
+**CI.** `.github/workflows/sprites-token-rotation.yml` runs monthly and on
+`workflow_dispatch`, never on `pull_request`, only from `main`, in the GitHub
+environment `sprites-admin`. That environment is limited to the `main` deployment
+branch and holds secret `SPRITES2_ROOT_TOKEN` (the root token) and variables
+`SPRITES_BRAIN` and `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token,
+which is all the workflow rotates. A `gate` job inside the environment skips the rotation
+until `SPRITES_BRAIN` is set, because environment variables are not visible to a
+job-level `if`.
+
+The relay token is rotated locally only, with `rotate relay --worker --keychain`, at
+least once per TTL (`status` reports its expiry). CI could neither revoke the old one
+(Worker secrets are write-only, and `GET /v1/tokens` lists only root tokens, so a
+child's id would need storage of its own) nor update the keychain copy that
+`infra:deploy` sends, so a CI rotation would leave old tokens valid and let the next
+deploy reinstall one. `rotate relay` therefore refuses `--worker` without
+`--keychain`.
 
 ## Commands
 

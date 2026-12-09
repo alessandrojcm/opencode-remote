@@ -1,5 +1,5 @@
 import { Option, Schema, type Duration, type Redacted } from "effect";
-import type { KeepAwakeLease as GeneratedLease } from "./generated/types.gen.ts";
+import type { KeepAwakeLease as GeneratedLease, TokenCaveat } from "./generated/types.gen.ts";
 
 /** A Sprite's keep-awake lease and idle policy. */
 export interface KeepAwakeLease {
@@ -51,7 +51,27 @@ export interface TokenInfo {
   readonly maxChildTtlSeconds: number;
   /** Creations counted against its limits, failed ones included; null for opaque tokens. */
   readonly spritesCreated: number | null;
+  /** The creations its `CreateLimits` caveats allow (the lowest); null when none limits it. */
+  readonly maxSprites: number | null;
   readonly expiresAt: string | null;
+}
+
+const CreateLimits = Schema.Struct({
+  limits: Schema.Struct({ max_sprites: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+});
+
+/**
+ * The lowest `max_sprites` among a token's `CreateLimits` caveats; null when none limits
+ * creation. A caveat body is untyped JSON, so it is decoded here; an unreadable one is skipped.
+ */
+export function caveatMaxSprites(caveats: readonly TokenCaveat[] | undefined): number | null {
+  const limits = (caveats ?? []).flatMap((caveat) =>
+    caveat.type === "CreateLimits"
+      ? Option.toArray(Schema.decodeUnknownOption(CreateLimits)(caveat.body))
+      : [],
+  );
+
+  return limits.length === 0 ? null : Math.min(...limits.map((each) => each.limits.max_sprites));
 }
 
 /** Where a grant lives: the organisation (label selectors) or one cluster (Sprite refs). */

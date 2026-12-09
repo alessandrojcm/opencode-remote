@@ -32,6 +32,8 @@ export const BrainSecretsRpc = Rpc.define({
         configured: Schema.Boolean,
         expiresAt: Schema.optional(Schema.String),
         handoff: Schema.Literals(["not-applied", "restart-required"]),
+        /** The Brain's live Sprites token expires within 30 days (or could not be checked). */
+        warning: Schema.optional(Schema.String),
         error: Schema.optional(Schema.String),
       }),
     },

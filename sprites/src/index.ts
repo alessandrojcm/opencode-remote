@@ -15,6 +15,7 @@ import {
   ServiceRuntime,
   ForkEvent,
   GrantEvent,
+  caveatMaxSprites,
   decodeErrorBody,
   keepAwakeLease,
   serviceGrant,
@@ -69,6 +70,11 @@ export class SpritesError extends Schema.TaggedError<SpritesError>()("SpritesErr
 export interface ExecOptions {
   /** How long the command may run before it is abandoned (30 seconds). */
   readonly timeout?: Duration.Input | undefined;
+  /**
+   * The command's whole stdin, sent as the request body over HTTP exec rather than in argv, so
+   * a credential never appears in a process list.
+   */
+  readonly input?: Redacted.Redacted<string> | undefined;
 }
 
 const DEFAULT_EXEC_TIMEOUT = "30 seconds";
@@ -192,336 +198,408 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
    * transport), and the generated beta client, over `FetchHttpClient.Fetch`, for the rest.
    */
   static readonly layer = (token: Redacted.Redacted<string>) =>
+    Layer.effect(SpritesSdk, SpritesSdk.platform(token));
+
+  /**
+   * As `layer`, but `token` is read before every call, so a replaced token (a rotated child
+   * written to the Brain's token file) is used from the next call on, with no restart. The
+   * platform clients are rebuilt only when the token changes.
+   */
+  static readonly layerReloading = (
+    token: Effect.Effect<Redacted.Redacted<string>, SpritesError>,
+  ) =>
     Layer.effect(
       SpritesSdk,
       Effect.gen(function* () {
         const fetch = yield* FetchHttpClient.Fetch;
-        const client = new SpritesClient(Redacted.value(token));
 
-        // effect-boundary: the generated Hey API client takes its transport as a `fetch` option.
-        const http = createClient(
-          createConfig({
-            baseUrl: SPRITES_API_URL,
-            fetch,
-            auth: () => Redacted.value(token),
-            headers: { "Sprites-Api-Beta": SPRITES_API_VERSION },
-          }),
+        const cached = yield* SynchronizedRef.make<
+          Option.Option<{ readonly token: string; readonly sdk: SpritesSdkInterface }>
+        >(Option.none());
+
+        const current = token.pipe(
+          Effect.flatMap((next) =>
+            SynchronizedRef.modifyEffect(cached, (entry) =>
+              Option.isSome(entry) && entry.value.token === Redacted.value(next)
+                ? Effect.succeed([entry.value.sdk, entry] as const)
+                : SpritesSdk.platform(next).pipe(
+                    Effect.provideService(FetchHttpClient.Fetch, fetch),
+                    Effect.map(
+                      (sdk) => [sdk, Option.some({ token: Redacted.value(next), sdk })] as const,
+                    ),
+                  ),
+            ),
+          ),
         );
 
-        /** A generated call (with `throwOnError`): its typed data, or its error code. */
-        const call = <A>(send: (signal: AbortSignal) => Promise<{ readonly data: A }>) =>
-          Effect.tryPromise({
-            try: send,
-            catch: (error) =>
-              new SpritesError({
-                reason: "upstream",
-                code: Option.getOrUndefined(decodeErrorBody(error))?.error.code,
-              }),
-          }).pipe(Effect.map((result) => result.data));
-
-        /**
-         * A streamed mutation read as text: HTTP 200 even on failure, so its last NDJSON event
-         * decides. The generated types describe the events, not the text body.
-         */
-        const streamed = <A>(send: (signal: AbortSignal) => Promise<{ readonly data: A }>) =>
-          call(send).pipe(
-            Effect.flatMap((data) => {
-              const body = Schema.decodeUnknownOption(Schema.String)(data);
-
-              if (Option.isNone(body)) return Effect.fail(upstream());
-
-              const outcome = streamOutcome(body.value);
-
-              return outcome.ok
-                ? Effect.succeed(outcome.last ?? "")
-                : Effect.fail(new SpritesError({ reason: "upstream", code: outcome.code }));
-            }),
-          );
-
-        const path = (name: string) => ({ name });
-
         return SpritesSdk.of({
-          get: (name) => Effect.tryPromise({ try: () => client.getSprite(name), catch: upstream }),
-          create: (name, labels) =>
-            Effect.tryPromise({
-              try: () =>
-                client.createSprite(name, {
-                  labels: [...labels],
-                  urlSettings: { auth: "sprite", privateAccess: "admins" },
-                }),
-              catch: upstream,
-            }),
-          destroy: (name) =>
-            Effect.tryPromise({ try: () => client.deleteSprite(name), catch: upstream }),
-          list: (prefix) =>
-            Effect.tryPromise({ try: () => client.listAllSprites(prefix), catch: upstream }),
-          exec: (name, [file, ...args], options) =>
-            Effect.tryPromise({
-              try: (signal) =>
-                client
-                  .sprite(name)
-                  .execFile(file, args, {
-                    signal,
-                    timeout: Duration.toMillis(
-                      Duration.fromInputUnsafe(options?.timeout ?? DEFAULT_EXEC_TIMEOUT),
-                    ),
-                  })
-                  .catch((error) => {
-                    if (error instanceof ExecError) return error.result;
-
-                    throw error;
-                  }),
-              catch: upstream,
-            }),
+          get: (name) => Effect.flatMap(current, (sdk) => sdk.get(name)),
+          create: (name, labels) => Effect.flatMap(current, (sdk) => sdk.create(name, labels)),
+          destroy: (name) => Effect.flatMap(current, (sdk) => sdk.destroy(name)),
+          list: (prefix) => Effect.flatMap(current, (sdk) => sdk.list(prefix)),
+          exec: (name, argv, options) =>
+            Effect.flatMap(current, (sdk) => sdk.exec(name, argv, options)),
           setLabels: (name, labels) =>
-            streamed((signal) =>
-              api.updateSprite({
-                client: http,
-                throwOnError: true,
-                signal,
-                parseAs: "text",
-                path: path(name),
-                body: { labels: [...labels] },
-              }),
-            ).pipe(Effect.asVoid),
-          start: (name) =>
-            streamed((signal) =>
-              api.startSprite({
-                client: http,
-                throwOnError: true,
-                signal,
-                parseAs: "text",
-                path: path(name),
-                body: {},
-              }),
-            ).pipe(Effect.asVoid),
-          stop: (name) =>
-            streamed((signal) =>
-              api.stopSprite({
-                client: http,
-                throwOnError: true,
-                signal,
-                parseAs: "text",
-                path: path(name),
-                body: {},
-              }),
-            ).pipe(Effect.asVoid),
+            Effect.flatMap(current, (sdk) => sdk.setLabels(name, labels)),
+          start: (name) => Effect.flatMap(current, (sdk) => sdk.start(name)),
+          stop: (name) => Effect.flatMap(current, (sdk) => sdk.stop(name)),
           keepAwake: (name, duration) =>
-            call((signal) =>
-              api.keepAwake({
-                client: http,
-                throwOnError: true,
-                signal,
-                path: path(name),
-                body: { duration_ms: Duration.toMillis(Duration.fromInputUnsafe(duration)) },
-              }),
-            ).pipe(Effect.map(keepAwakeLease)),
-          getKeepAwake: (name) =>
-            call((signal) =>
-              api.getKeepAwake({ client: http, throwOnError: true, signal, path: path(name) }),
-            ).pipe(Effect.map(keepAwakeLease)),
-          releaseKeepAwake: (name) =>
-            call((signal) =>
-              api.releaseKeepAwake({ client: http, throwOnError: true, signal, path: path(name) }),
-            ).pipe(Effect.map(keepAwakeLease)),
+            Effect.flatMap(current, (sdk) => sdk.keepAwake(name, duration)),
+          getKeepAwake: (name) => Effect.flatMap(current, (sdk) => sdk.getKeepAwake(name)),
+          releaseKeepAwake: (name) => Effect.flatMap(current, (sdk) => sdk.releaseKeepAwake(name)),
           putService: (name, service, definition) =>
-            streamed((signal) =>
-              api.createService({
-                client: http,
-                throwOnError: true,
-                signal,
-                parseAs: "text",
-                path: { name, service_name: service },
-                body: serviceBody(definition),
-              }),
-            ).pipe(Effect.asVoid),
+            Effect.flatMap(current, (sdk) => sdk.putService(name, service, definition)),
           getService: (name, service) =>
-            call((signal) =>
-              api.getService({
-                client: http,
-                throwOnError: true,
-                signal,
-                path: { name, service_name: service },
-              }),
-            ).pipe(
-              Effect.map(({ data }): ServiceInfo => ({
-                name: service,
-                running: Option.match(Schema.decodeUnknownOption(ServiceRuntime)(data.runtime), {
-                  onNone: () => false,
-                  onSome: (runtime) => runtime.running,
-                }),
-                exposure: data.exposure ?? null,
-                internalUrl: data.internal_url ?? null,
-                endpoint:
-                  data.endpoint?.port !== undefined && data.endpoint.protocol !== undefined
-                    ? { port: data.endpoint.port, protocol: data.endpoint.protocol }
-                    : null,
-              })),
-            ),
+            Effect.flatMap(current, (sdk) => sdk.getService(name, service)),
           checkpoint: (name, id, comment) =>
-            streamed((signal) =>
-              api.createCheckpoint({
-                client: http,
-                throwOnError: true,
-                signal,
-                parseAs: "text",
-                path: path(name),
-                body: comment === undefined ? { id } : { id, comment },
-              }),
-            ).pipe(Effect.asVoid),
+            Effect.flatMap(current, (sdk) => sdk.checkpoint(name, id, comment)),
           fork: (name, checkpoint, newName) =>
-            streamed((signal) =>
-              api.forkSprite({
-                client: http,
-                throwOnError: true,
-                signal,
-                parseAs: "text",
-                path: path(name),
-                body: { id: checkpoint, new_sprite_name: newName },
-              }),
-            ).pipe(
-              Effect.flatMap((last) =>
-                Schema.decodeUnknownEffect(ForkEvent)(last).pipe(
-                  Effect.mapError(() => new SpritesError({ reason: "invalid" })),
-                ),
-              ),
-              Effect.map(({ sprite }): SpriteInfo => ({
-                id: sprite.id,
-                name: sprite.name,
-                status: sprite.status,
-                labels: [...(sprite.labels ?? [])],
-                url: sprite.url,
-              })),
-            ),
-          mintToken: (mint) =>
-            call((signal) =>
-              api.createToken({
-                client: http,
-                throwOnError: true,
-                signal,
-                body: {
-                  ttl: Math.ceil(Duration.toSeconds(Duration.fromInputUnsafe(mint.ttl))),
-                  description: mint.description,
-                  name_prefix: mint.namePrefix,
-                  max_sprites: mint.maxSprites,
-                  sprites: mint.sprites
-                    ? Object.fromEntries(
-                        [...mint.sprites].map(([key, actions]) => [key, [...actions]]),
-                      )
-                    : undefined,
-                  labels: mint.labels ? [...mint.labels] : undefined,
-                  ssh_key: mint.sshKey,
-                },
-              }),
-            ).pipe(
-              Effect.map((created): MintedToken => ({
-                id: created.id ?? null,
-                token: Redacted.make(created.token),
-                expiresAt: created.expires_at ?? null,
-              })),
-            ),
-          revokeToken: (token) =>
-            call((signal) =>
-              api.revokeChildToken({
-                client: http,
-                throwOnError: true,
-                signal,
-                body: { token: Redacted.value(token) },
-              }),
-            ).pipe(Effect.asVoid),
-          tokenSelf: () =>
-            call((signal) => api.getTokenSelf({ client: http, throwOnError: true, signal })).pipe(
-              Effect.map((self): TokenInfo => ({
-                id: self.id,
-                format: self.format,
-                maxChildTtlSeconds: self.max_child_ttl,
-                spritesCreated: self.sprites_created ?? null,
-                expiresAt: self.expires_at ?? null,
-              })),
-            ),
-          createGrant: (grant) =>
-            (grant.scope === "org"
-              ? streamed((signal) =>
-                  api.createServiceGrant({
-                    client: http,
-                    throwOnError: true,
-                    signal,
-                    parseAs: "text",
-                    body: {
-                      id: grant.id,
-                      service_name: grant.service,
-                      source: { labels_all: [...grant.sourceLabels] },
-                      target: { labels_all: [...grant.targetLabels] },
-                      description: grant.description,
-                    },
-                  }),
-                )
-              : streamed((signal) =>
-                  api.createClusterServiceGrant({
-                    client: http,
-                    throwOnError: true,
-                    signal,
-                    parseAs: "text",
-                    path: { cluster: grant.cluster },
-                    body: {
-                      id: grant.id,
-                      service_name: grant.service,
-                      source_ref: grant.source,
-                      target_ref: `${grant.target}/${grant.service}`,
-                      description: grant.description,
-                    },
-                  }),
-                )
-            ).pipe(
-              Effect.flatMap((last) =>
-                Schema.decodeUnknownEffect(GrantEvent)(last).pipe(
-                  Effect.map(serviceGrant),
-                  Effect.mapError(() => new SpritesError({ reason: "invalid" })),
-                ),
-              ),
-            ),
-          listGrants: (scope) =>
-            (scope.scope === "org"
-              ? call((signal) =>
-                  api.listServiceGrants({ client: http, throwOnError: true, signal }),
-                )
-              : call((signal) =>
-                  api.listClusterServiceGrants({
-                    client: http,
-                    throwOnError: true,
-                    signal,
-                    path: { cluster: scope.cluster },
-                  }),
-                )
-            ).pipe(Effect.map((page) => page.data.map(serviceGrant))),
-          deleteGrant: (grant) =>
-            (grant.scope === "org" || grant.cluster === null
-              ? streamed((signal) =>
-                  api.deleteServiceGrant({
-                    client: http,
-                    throwOnError: true,
-                    signal,
-                    parseAs: "text",
-                    path: { service_name: grant.service, id: grant.id },
-                  }),
-                )
-              : streamed((signal) =>
-                  api.deleteClusterServiceGrant({
-                    client: http,
-                    throwOnError: true,
-                    signal,
-                    parseAs: "text",
-                    path: {
-                      cluster: grant.cluster ?? "",
-                      service_name: grant.service,
-                      id: grant.id,
-                    },
-                  }),
-                )
-            ).pipe(Effect.asVoid),
+            Effect.flatMap(current, (sdk) => sdk.fork(name, checkpoint, newName)),
+          mintToken: (mint) => Effect.flatMap(current, (sdk) => sdk.mintToken(mint)),
+          revokeToken: (child) => Effect.flatMap(current, (sdk) => sdk.revokeToken(child)),
+          tokenSelf: () => Effect.flatMap(current, (sdk) => sdk.tokenSelf()),
+          createGrant: (grant) => Effect.flatMap(current, (sdk) => sdk.createGrant(grant)),
+          listGrants: (scope) => Effect.flatMap(current, (sdk) => sdk.listGrants(scope)),
+          deleteGrant: (grant) => Effect.flatMap(current, (sdk) => sdk.deleteGrant(grant)),
         });
       }),
     );
+
+  /** The production platform for one token; `layer` and `layerReloading` build it. */
+  private static readonly platform = (token: Redacted.Redacted<string>) =>
+    Effect.gen(function* () {
+      const fetch = yield* FetchHttpClient.Fetch;
+      const client = new SpritesClient(Redacted.value(token));
+
+      // effect-boundary: the generated Hey API client takes its transport as a `fetch` option.
+      const http = createClient(
+        createConfig({
+          baseUrl: SPRITES_API_URL,
+          fetch,
+          auth: () => Redacted.value(token),
+          headers: { "Sprites-Api-Beta": SPRITES_API_VERSION },
+        }),
+      );
+
+      /** A generated call (with `throwOnError`): its typed data, or its error code. */
+      const call = <A>(send: (signal: AbortSignal) => Promise<{ readonly data: A }>) =>
+        Effect.tryPromise({
+          try: send,
+          catch: (error) =>
+            new SpritesError({
+              reason: "upstream",
+              code: Option.getOrUndefined(decodeErrorBody(error))?.error.code,
+            }),
+        }).pipe(Effect.map((result) => result.data));
+
+      /**
+       * A streamed mutation read as text: HTTP 200 even on failure, so its last NDJSON event
+       * decides. The generated types describe the events, not the text body.
+       */
+      const streamed = <A>(send: (signal: AbortSignal) => Promise<{ readonly data: A }>) =>
+        call(send).pipe(
+          Effect.flatMap((data) => {
+            const body = Schema.decodeUnknownOption(Schema.String)(data);
+
+            if (Option.isNone(body)) return Effect.fail(upstream());
+
+            const outcome = streamOutcome(body.value);
+
+            return outcome.ok
+              ? Effect.succeed(outcome.last ?? "")
+              : Effect.fail(new SpritesError({ reason: "upstream", code: outcome.code }));
+          }),
+        );
+
+      const path = (name: string) => ({ name });
+
+      return SpritesSdk.of({
+        get: (name) => Effect.tryPromise({ try: () => client.getSprite(name), catch: upstream }),
+        create: (name, labels) =>
+          Effect.tryPromise({
+            try: () =>
+              client.createSprite(name, {
+                labels: [...labels],
+                urlSettings: { auth: "sprite", privateAccess: "admins" },
+              }),
+            catch: upstream,
+          }),
+        destroy: (name) =>
+          Effect.tryPromise({ try: () => client.deleteSprite(name), catch: upstream }),
+        list: (prefix) =>
+          Effect.tryPromise({ try: () => client.listAllSprites(prefix), catch: upstream }),
+        exec: (name, [file, ...args], options) =>
+          Effect.tryPromise({
+            try: (signal) => {
+              const sprite = client.sprite(name);
+
+              const timeout = Duration.toMillis(
+                Duration.fromInputUnsafe(options?.timeout ?? DEFAULT_EXEC_TIMEOUT),
+              );
+
+              return (
+                options?.input
+                  ? sprite.execFileHTTP(file, args, {
+                      signal,
+                      timeout,
+                      input: Redacted.value(options.input),
+                    })
+                  : sprite.execFile(file, args, { signal, timeout })
+              ).catch((error) => {
+                if (error instanceof ExecError) return error.result;
+
+                throw error;
+              });
+            },
+            catch: upstream,
+          }),
+        setLabels: (name, labels) =>
+          streamed((signal) =>
+            api.updateSprite({
+              client: http,
+              throwOnError: true,
+              signal,
+              parseAs: "text",
+              path: path(name),
+              body: { labels: [...labels] },
+            }),
+          ).pipe(Effect.asVoid),
+        start: (name) =>
+          streamed((signal) =>
+            api.startSprite({
+              client: http,
+              throwOnError: true,
+              signal,
+              parseAs: "text",
+              path: path(name),
+              body: {},
+            }),
+          ).pipe(Effect.asVoid),
+        stop: (name) =>
+          streamed((signal) =>
+            api.stopSprite({
+              client: http,
+              throwOnError: true,
+              signal,
+              parseAs: "text",
+              path: path(name),
+              body: {},
+            }),
+          ).pipe(Effect.asVoid),
+        keepAwake: (name, duration) =>
+          call((signal) =>
+            api.keepAwake({
+              client: http,
+              throwOnError: true,
+              signal,
+              path: path(name),
+              body: { duration_ms: Duration.toMillis(Duration.fromInputUnsafe(duration)) },
+            }),
+          ).pipe(Effect.map(keepAwakeLease)),
+        getKeepAwake: (name) =>
+          call((signal) =>
+            api.getKeepAwake({ client: http, throwOnError: true, signal, path: path(name) }),
+          ).pipe(Effect.map(keepAwakeLease)),
+        releaseKeepAwake: (name) =>
+          call((signal) =>
+            api.releaseKeepAwake({ client: http, throwOnError: true, signal, path: path(name) }),
+          ).pipe(Effect.map(keepAwakeLease)),
+        putService: (name, service, definition) =>
+          streamed((signal) =>
+            api.createService({
+              client: http,
+              throwOnError: true,
+              signal,
+              parseAs: "text",
+              path: { name, service_name: service },
+              body: serviceBody(definition),
+            }),
+          ).pipe(Effect.asVoid),
+        getService: (name, service) =>
+          call((signal) =>
+            api.getService({
+              client: http,
+              throwOnError: true,
+              signal,
+              path: { name, service_name: service },
+            }),
+          ).pipe(
+            Effect.map(({ data }): ServiceInfo => ({
+              name: service,
+              running: Option.match(Schema.decodeUnknownOption(ServiceRuntime)(data.runtime), {
+                onNone: () => false,
+                onSome: (runtime) => runtime.running,
+              }),
+              exposure: data.exposure ?? null,
+              internalUrl: data.internal_url ?? null,
+              endpoint:
+                data.endpoint?.port !== undefined && data.endpoint.protocol !== undefined
+                  ? { port: data.endpoint.port, protocol: data.endpoint.protocol }
+                  : null,
+            })),
+          ),
+        checkpoint: (name, id, comment) =>
+          streamed((signal) =>
+            api.createCheckpoint({
+              client: http,
+              throwOnError: true,
+              signal,
+              parseAs: "text",
+              path: path(name),
+              body: comment === undefined ? { id } : { id, comment },
+            }),
+          ).pipe(Effect.asVoid),
+        fork: (name, checkpoint, newName) =>
+          streamed((signal) =>
+            api.forkSprite({
+              client: http,
+              throwOnError: true,
+              signal,
+              parseAs: "text",
+              path: path(name),
+              body: { id: checkpoint, new_sprite_name: newName },
+            }),
+          ).pipe(
+            Effect.flatMap((last) =>
+              Schema.decodeUnknownEffect(ForkEvent)(last).pipe(
+                Effect.mapError(() => new SpritesError({ reason: "invalid" })),
+              ),
+            ),
+            Effect.map(({ sprite }): SpriteInfo => ({
+              id: sprite.id,
+              name: sprite.name,
+              status: sprite.status,
+              labels: [...(sprite.labels ?? [])],
+              url: sprite.url,
+            })),
+          ),
+        mintToken: (mint) =>
+          call((signal) =>
+            api.createToken({
+              client: http,
+              throwOnError: true,
+              signal,
+              body: {
+                ttl: Math.ceil(Duration.toSeconds(Duration.fromInputUnsafe(mint.ttl))),
+                description: mint.description,
+                name_prefix: mint.namePrefix,
+                max_sprites: mint.maxSprites,
+                sprites: mint.sprites
+                  ? Object.fromEntries(
+                      [...mint.sprites].map(([key, actions]) => [key, [...actions]]),
+                    )
+                  : undefined,
+                labels: mint.labels ? [...mint.labels] : undefined,
+                ssh_key: mint.sshKey,
+              },
+            }),
+          ).pipe(
+            Effect.map((created): MintedToken => ({
+              id: created.id ?? null,
+              token: Redacted.make(created.token),
+              expiresAt: created.expires_at ?? null,
+            })),
+          ),
+        revokeToken: (token) =>
+          call((signal) =>
+            api.revokeChildToken({
+              client: http,
+              throwOnError: true,
+              signal,
+              body: { token: Redacted.value(token) },
+            }),
+          ).pipe(Effect.asVoid),
+        tokenSelf: () =>
+          call((signal) => api.getTokenSelf({ client: http, throwOnError: true, signal })).pipe(
+            Effect.map((self): TokenInfo => ({
+              id: self.id,
+              format: self.format,
+              maxChildTtlSeconds: self.max_child_ttl,
+              spritesCreated: self.sprites_created ?? null,
+              maxSprites: caveatMaxSprites(self.caveats),
+              expiresAt: self.expires_at ?? null,
+            })),
+          ),
+        createGrant: (grant) =>
+          (grant.scope === "org"
+            ? streamed((signal) =>
+                api.createServiceGrant({
+                  client: http,
+                  throwOnError: true,
+                  signal,
+                  parseAs: "text",
+                  body: {
+                    id: grant.id,
+                    service_name: grant.service,
+                    source: { labels_all: [...grant.sourceLabels] },
+                    target: { labels_all: [...grant.targetLabels] },
+                    description: grant.description,
+                  },
+                }),
+              )
+            : streamed((signal) =>
+                api.createClusterServiceGrant({
+                  client: http,
+                  throwOnError: true,
+                  signal,
+                  parseAs: "text",
+                  path: { cluster: grant.cluster },
+                  body: {
+                    id: grant.id,
+                    service_name: grant.service,
+                    source_ref: grant.source,
+                    target_ref: `${grant.target}/${grant.service}`,
+                    description: grant.description,
+                  },
+                }),
+              )
+          ).pipe(
+            Effect.flatMap((last) =>
+              Schema.decodeUnknownEffect(GrantEvent)(last).pipe(
+                Effect.map(serviceGrant),
+                Effect.mapError(() => new SpritesError({ reason: "invalid" })),
+              ),
+            ),
+          ),
+        listGrants: (scope) =>
+          (scope.scope === "org"
+            ? call((signal) => api.listServiceGrants({ client: http, throwOnError: true, signal }))
+            : call((signal) =>
+                api.listClusterServiceGrants({
+                  client: http,
+                  throwOnError: true,
+                  signal,
+                  path: { cluster: scope.cluster },
+                }),
+              )
+          ).pipe(Effect.map((page) => page.data.map(serviceGrant))),
+        deleteGrant: (grant) =>
+          (grant.scope === "org" || grant.cluster === null
+            ? streamed((signal) =>
+                api.deleteServiceGrant({
+                  client: http,
+                  throwOnError: true,
+                  signal,
+                  parseAs: "text",
+                  path: { service_name: grant.service, id: grant.id },
+                }),
+              )
+            : streamed((signal) =>
+                api.deleteClusterServiceGrant({
+                  client: http,
+                  throwOnError: true,
+                  signal,
+                  parseAs: "text",
+                  path: {
+                    cluster: grant.cluster ?? "",
+                    service_name: grant.service,
+                    id: grant.id,
+                  },
+                }),
+              )
+          ).pipe(Effect.asVoid),
+      });
+    });
 
   /** An in-memory organisation: Sprites live in a `Ref` for the Layer's lifetime. */
   static readonly layerTest = (options: SpritesSdkTestOptions = {}) =>
@@ -768,6 +846,7 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 format: "macaroon",
                 maxChildTtlSeconds: 31_536_000,
                 spritesCreated: org.created,
+                maxSprites: null,
                 expiresAt: null,
               })),
             ),

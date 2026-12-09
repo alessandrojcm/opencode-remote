@@ -10,7 +10,6 @@ import {
   INFRA_SETUP,
   infraSetup,
   SSHD_CONFIG,
-  SSHD_GRANT_ID,
   SSHD_START,
   SandboxProvisioner,
   sandboxSshConfig,
@@ -79,8 +78,23 @@ const production = () => {
   };
 };
 
+/**
+ * Stands in for the labelled template (ticket 66): a Sprite the Brain creates inherits the
+ * Sandbox label, as a fork of the template does, since the Brain cannot choose labels.
+ */
+const inheritsSandboxLabel = (base: Layer.Layer<SpritesSdk>) =>
+  Layer.effect(
+    SpritesSdk,
+    Effect.map(SpritesSdk, (sdk) =>
+      SpritesSdk.of({
+        ...sdk,
+        create: (name, labels) => sdk.create(name, [...labels, "ro-sandbox"]),
+      }),
+    ),
+  ).pipe(Layer.provide(base));
+
 /** The Sprites 2 Layer over an in-memory organisation that the test can read. */
-const internal = (labels: readonly string[] = []) => {
+const internal = (labels: readonly string[] = ["ro-sandbox"]) => {
   const directory = path.join(root, `ssh-${++directories}`);
 
   const sdk = SpritesSdk.layerTest({
@@ -96,11 +110,12 @@ const internal = (labels: readonly string[] = []) => {
     directory,
     sdk,
     layer: (shared: Layer.Layer<SpritesSdk>) =>
-      SandboxProvisioner.layerInternal({
-        directory,
-        labels: { brain: "ro-brain", sandbox: "ro-sandbox" },
-      }).pipe(
-        Layer.provide(Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(Layer.provide(shared))),
+      SandboxProvisioner.layerInternal({ directory, sandboxLabel: "ro-sandbox" }).pipe(
+        Layer.provide(
+          Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
+            Layer.provide(inheritsSandboxLabel(shared)),
+          ),
+        ),
         Layer.provide(NodeServices.layer),
       ),
   };
@@ -229,7 +244,7 @@ describe("SandboxProvisioner.layerInternal", () => {
   /** Runs `body` with the Layer and the SDK it shares, so the test reads the organisation. */
   const withInternal = async <A, E>(
     body: Effect.Effect<A, E, SandboxProvisioner | SpritesSdk>,
-    labels: readonly string[] = [],
+    labels: readonly string[] = ["ro-sandbox"],
   ) => {
     const fixture = internal(labels);
 
@@ -242,7 +257,7 @@ describe("SandboxProvisioner.layerInternal", () => {
     };
   };
 
-  test("labels new Sandboxes, grants the Brain's label once and registers sshd as TCP", async () => {
+  test("creates without choosing labels or grants and registers sshd as TCP", async () => {
     execs.length = 0;
 
     const { directory, result } = await withInternal(
@@ -262,15 +277,9 @@ describe("SandboxProvisioner.layerInternal", () => {
       }),
     );
 
-    expect(result.info.labels).toEqual(["remote-opencode", "ro-sandbox"]);
-    expect(result.grants).toHaveLength(1);
-    expect(result.grants[0]).toMatchObject({
-      id: SSHD_GRANT_ID,
-      service: "sshd",
-      scope: "org",
-      sourceLabels: ["ro-brain"],
-      targetLabels: ["ro-sandbox"],
-    });
+    // Only the label the (simulated) template gives: the Brain asked for none.
+    expect(result.info.labels).toEqual(["ro-sandbox"]);
+    expect(result.grants).toEqual([]);
     expect(result.service.endpoint).toEqual({ port: 2222, protocol: "tcp" });
 
     const setup = execs.find((call) => call.name === "sbx-new")?.argv[2] ?? "";
@@ -285,17 +294,21 @@ describe("SandboxProvisioner.layerInternal", () => {
     expect(existsSync(sandboxSshConfig(directory))).toBe(false);
   });
 
-  test("labels an existing unlabelled Sandbox when connecting it", async () => {
+  test("refuses a Sandbox without the Sandbox label, before any setup", async () => {
+    execs.length = 0;
+
     const { result } = await withInternal(
       Effect.gen(function* () {
-        yield* (yield* SandboxProvisioner).connect("sbx-one");
+        const error = yield* (yield* SandboxProvisioner).connect("sbx-one").pipe(Effect.flip);
 
-        return yield* (yield* SpritesSdk).get("sbx-one");
+        return { error, info: yield* (yield* SpritesSdk).get("sbx-one") };
       }),
       ["other"],
     );
 
-    expect(result.labels).toEqual(["other", "ro-sandbox"]);
+    expect(result.error.reason).toContain("lacks the ro-sandbox label");
+    expect(result.info.labels).toEqual(["other"]);
+    expect(execs).toEqual([]);
   });
 
   test("keeps one pin per Sandbox name, replaced when the same name reports a new key", async () => {

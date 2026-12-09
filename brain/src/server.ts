@@ -53,7 +53,8 @@ import { spriteTransports } from "./routing/sprites-transport.ts";
 import { SandboxFileBackend } from "./files/sandbox-files.ts";
 import { SandboxRouter } from "./routing/router.ts";
 import { SandboxTransports } from "./routing/transport.ts";
-import { Sprites } from "@remote-opencode/sprites";
+import { Sprites, SpritesSdk } from "@remote-opencode/sprites";
+import { readSpritesToken, watchTokenExpiry } from "./lifecycle/token-expiry.ts";
 
 export { OPENCODE_VERSION } from "./brain-plugins/host.ts";
 
@@ -138,10 +139,11 @@ const bootBrainLocation = Effect.fn("Brain.bootBrainLocation")(function* (
 });
 
 /**
- * How Project creation makes Sandboxes. `sprites` reads the Brain's Sprites token once (a
- * replacement token needs a restart, as for the ssh ProxyCommand) and makes them reachable over
- * the configured transport; anything missing leaves creation unavailable with the reason rather
- * than failing the boot.
+ * How Project creation makes Sandboxes. `sprites` reads the Brain's Sprites token file before
+ * every API call (`SpritesSdk.layerReloading`), so a rotated token applies without a restart,
+ * and makes them reachable over the configured transport; anything missing leaves creation
+ * unavailable with the reason rather than failing the boot. `sprites` is the same token's
+ * `Sprites`, for the expiry check, when provisioning uses one.
  */
 const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
   config: BrainConfig,
@@ -149,7 +151,16 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
 ) {
   const { lifecycle } = config;
 
-  if (lifecycle.provisioner === "local") return SandboxProvisioner.layerLocal;
+  const unavailable = (reason: string) => ({
+    provisioner: SandboxProvisioner.layerUnavailable(reason),
+    sprites: Option.none<Layer.Layer<Sprites>>(),
+  });
+
+  if (lifecycle.provisioner === "local")
+    return {
+      provisioner: SandboxProvisioner.layerLocal,
+      sprites: Option.none<Layer.Layer<Sprites>>(),
+    };
 
   const internal = config.sandboxTransport === "sprites-internal";
 
@@ -157,27 +168,23 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
     ? "BRAIN_SANDBOX_TOKEN_FILE"
     : "BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE";
 
-  if (lifecycle.provisioner === "none")
-    return SandboxProvisioner.layerUnavailable(`Project creation needs ${needs}`);
+  if (lifecycle.provisioner === "none") return unavailable(`Project creation needs ${needs}`);
 
   if (
     Option.isNone(config.sandboxTokenFile) ||
     (!internal && Option.isNone(lifecycle.organization))
   )
-    return SandboxProvisioner.layerUnavailable(`Sprites provisioning needs ${needs}`);
+    return unavailable(`Sprites provisioning needs ${needs}`);
 
   const tokenFile = config.sandboxTokenFile.value;
+  const token = readSpritesToken(tokenFile).pipe(Effect.provide(NodeFileSystem.layer));
 
-  const token = yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
-    fs.readFileString(tokenFile),
-  ).pipe(
-    Effect.map((text) => text.trim()),
-    Effect.provide(NodeFileSystem.layer),
-    Effect.option,
+  if (Option.isNone(yield* Effect.option(token)))
+    return unavailable("The Brain's Sprites token file could not be read");
+
+  const sprites = Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
+    Layer.provide(SpritesSdk.layerReloading(token)),
   );
-
-  if (Option.isNone(token) || token.value === "")
-    return SandboxProvisioner.layerUnavailable("The Brain's Sprites token file could not be read");
 
   const provisioner =
     Option.isSome(lifecycle.organization) && !internal
@@ -189,13 +196,13 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
         })
       : SandboxProvisioner.layerInternal({
           directory: sshDirectory,
-          labels: lifecycle.grantLabels,
+          sandboxLabel: lifecycle.sandboxLabel,
         });
 
-  return provisioner.pipe(
-    Layer.provide(Sprites.layer({ prefix: "sbx-", token: Redacted.make(token.value) })),
-    Layer.provide(NodeServices.layer),
-  );
+  return {
+    provisioner: provisioner.pipe(Layer.provide(sprites), Layer.provide(NodeServices.layer)),
+    sprites: Option.some(sprites),
+  };
 });
 
 /** Waits, without a timeout, until no out-of-band recovery holds `lock`. */
@@ -238,7 +245,11 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   const configContext = yield* Layer.build(
     Layer.merge(
       ConfigRepos.layer(configPaths),
-      Secrets.layer(Global.Path.config, Option.getOrUndefined(config.sandboxTokenFile)),
+      Secrets.layer(
+        Global.Path.config,
+        Option.getOrUndefined(config.sandboxTokenFile),
+        config.sandboxTransport === "sprites-internal" ? "rotation" : "config-repo",
+      ),
     ).pipe(
       Layer.provide(FnoxAge.layer("fnox")),
       Layer.provideMerge(ConfigRepoLock.layer),
@@ -285,8 +296,9 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   }
 
   // New SSH masters must read the current token file. Existing connections after an RPC
-  // replacement still need a restart; applying the file never claims to rotate them.
-  if (Option.isSome(config.sandboxTokenFile)) {
+  // replacement still need a restart; applying the file never claims to rotate them. On
+  // Sprites 2 rotation owns the file, so the Config repo's token is never applied.
+  if (Option.isSome(config.sandboxTokenFile) && config.sandboxTransport !== "sprites-internal") {
     yield* Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
 
@@ -411,7 +423,15 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   const sessions = Context.get(context, Session.Service);
 
-  const provisioner = yield* sandboxProvisioner(config, sandboxSshDirectory);
+  const provisioning = yield* sandboxProvisioner(config, sandboxSshDirectory);
+  const provisioner = provisioning.provisioner;
+  const tokenWarning = yield* Ref.make<string | undefined>(undefined);
+
+  // Sprites 2 child tokens expire; Sprites 1 tokens do not report an expiry this way.
+  if (Option.isSome(provisioning.sprites) && config.sandboxTransport === "sprites-internal")
+    yield* Effect.forkScoped(
+      watchTokenExpiry(tokenWarning).pipe(Effect.provide(provisioning.sprites.value)),
+    );
 
   const lifecycle = ProjectLifecycle.layer({ projectsRoot: config.lifecycle.projectsRoot }).pipe(
     Layer.provide(
@@ -495,6 +515,11 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               },
               secrets: {
                 ...secrets,
+                tokenStatus: Effect.zipWith(
+                  secrets.tokenStatus,
+                  Ref.get(tokenWarning),
+                  (status, warning) => (warning === undefined ? status : { ...status, warning }),
+                ),
                 set: (name, value) =>
                   recovery.invalidate.pipe(Effect.andThen(secrets.set(name, value))),
                 remove: (name) => recovery.invalidate.pipe(Effect.andThen(secrets.remove(name))),
