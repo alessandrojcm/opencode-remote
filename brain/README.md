@@ -707,12 +707,35 @@ core are Brain-home state only (`util/which` on Windows, Claude-agent session fi
 identity, the persistent-pty daemon's `service.json`); the supervisor's `resolve`, snapshot and
 worktree paths are unchanged.
 
+Last audited at 2.5.0 (Effect 4.1.0, every `@opencode/*` 2.5.0 package pins Effect exactly 4.1.0)
+against 2.4.3, comparing the installed dists and the upstream `v2.4.3...v2.5.0` source diff:
+typecheck and the full suite pass with no Brain source change. `FSUtil` and `Global` are
+unchanged. `Environment.Interface` gained `spawnToFile` (and `Options.caseInsensitive`);
+`Environment.make` derives it from the driver's spawner when the driver has none, and the local
+driver has none, so the Brain's `Environment.local(spawner)` gets a `spawnToFile` that runs `sh`
+through the routed spawner. OpenCode's command runner only calls it for non-`local` environments;
+ours stays `local: true`, so shell output is still captured on the Brain (`shell/capture.ts`,
+`createLocalCapture`). `Pty.node` now also depends on `Environment.node` and `EnvironmentHost` and
+refuses PTYs when the environment is not `local`; the Brain's `Pty.node.mapLayer` still applies.
+`PersistentPty.Interface` dropped `write` and `getPipe`. `CrossSpawnSpawner` only adds a
+`CaptureDeadline` reference (default 1 second, as before). `createRoutes` adds `Environments`,
+`MachinesFlag`, `ServerHandoff` and the Code Mode snapshot nodes, none of which the Brain replaces.
+`EffectFlock` only gained Windows `EPERM` handling: its staleness check still compares
+`performance.timeOrigin + performance.now()` against file mtimes, so `src/flock.ts`'s
+real-time decoration (ticket 60) is still needed. `RipgrepBinary` still prefers a system `rg` on
+the Brain's `PATH`, then reads `OPENCODE_RIPGREP_PATH`, and moved its download from
+`<global bin>/rg` to `<global bin>/ripgrep/15.1.0/rg`, so a Brain without a system `rg` would
+send that new path to Sandboxes. Plugins gain `push` and `form` context APIs, and
+`PluginModule.load` resolves npm specs for `plugin.use` policy checks. New raw `fs` imports in
+core are Brain-home state only: database blob migrations, the private-executable installer
+(`persistent-pty`, ripgrep) and local shell capture.
+
 - **Entry points:** `@opencode/server/routes` `createRoutes(options, urls, replacements)`;
   `SessionRestart.Service.resumeSuspendedSessions`; `NodeHttpServer.make` as `ServerProcess` uses it.
   `ServerProcess.start` cannot take replacements, so the Brain reproduces its listen/continuity part.
 - **Nodes and services:** `CrossSpawnSpawner.node`; `FSUtil.node`, `FSUtil.layer`,
   `FSUtil.FileSystemError`; `Environment.node`/`Service`, `makeFiles`, `makeLocalDriver`, `Failed`,
-  `NotFound`, `WrongKind`; `Watcher.node`/`Service`; `Project.node.mapLayer`
+  `NotFound`, `WrongKind`; `EffectFlock.node` (decorated by `src/flock.ts`); `Watcher.node`/`Service`; `Project.node.mapLayer`
   (`resolve`); `Pty.node.mapLayer`; `PersistentPty.node.mapLayer` (new since 2.0.29: Session
   terminals through the `opencode-pty` daemon); `ConfigPluginSource.node.mapLayer`; `Location.Service`;
   `Config.Service.entries`; `Host.resolve`; `LayerNode.compile`; `makeLocationNode`; `Global.Path`.
