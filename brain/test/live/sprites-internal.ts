@@ -182,6 +182,9 @@ const brainPath = 'export PATH="$HOME/.local/bin:$PATH"';
 
 let failure: unknown;
 
+/** The live suite's exit status; nonzero fails the driver once evidence and cleanup are done. */
+let suiteExit = 0;
+
 try {
   console.log(`T63_RESOURCES=${prefix}-*`);
 
@@ -279,6 +282,7 @@ try {
     ),
   );
 
+  suiteExit = suite.exitCode;
   note("suiteExit", suite.exitCode);
   note("suite", String(suite.stdout).slice(-5000));
 
@@ -410,4 +414,4 @@ try {
   console.log(`T63_EVIDENCE={${[...evidence].map(([key, json]) => `"${key}":${json}`).join(",")}}`);
 }
 
-if (failure) process.exitCode = 1;
+if (failure || suiteExit !== 0) process.exitCode = 1;
