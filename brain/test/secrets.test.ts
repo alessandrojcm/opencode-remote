@@ -218,3 +218,41 @@ test("refuses a missing upstream and preserves an encrypted commit after non-fas
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("never applies the Config repo's token when rotation owns the token file", async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "brain-secrets-rotation-"));
+  const tokenFile = path.join(root, "sandbox-token");
+  writeFileSync(tokenFile, "rotated-token", { mode: 0o600 });
+
+  const runtime = ManagedRuntime.make(
+    Secrets.layer(root, tokenFile, "rotation").pipe(
+      Layer.provide(FnoxAge.layer("fnox")),
+      Layer.provide(ConfigRepoLock.layer),
+      Layer.provide(NodeServices.layer),
+    ),
+  );
+
+  try {
+    const result = await runtime.runPromise(
+      Effect.gen(function* () {
+        const secrets = yield* Secrets;
+
+        return {
+          status: yield* secrets.tokenStatus,
+          apply: yield* secrets.applyToken.pipe(Effect.flip),
+          replace: yield* secrets
+            .replaceToken(Redacted.make("older-token"), "2030-01-01T00:00:00.000Z")
+            .pipe(Effect.flip),
+        };
+      }),
+    );
+
+    expect(result.status).toEqual({ configured: true });
+    expect(result.apply.reason).toContain("rotate brain");
+    expect(result.replace.reason).toContain("rotate brain");
+    expect(readFileSync(tokenFile, "utf8")).toBe("rotated-token");
+  } finally {
+    await runtime.dispose();
+    rmSync(root, { recursive: true, force: true });
+  }
+});

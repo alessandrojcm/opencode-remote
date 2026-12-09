@@ -245,7 +245,11 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   const configContext = yield* Layer.build(
     Layer.merge(
       ConfigRepos.layer(configPaths),
-      Secrets.layer(Global.Path.config, Option.getOrUndefined(config.sandboxTokenFile)),
+      Secrets.layer(
+        Global.Path.config,
+        Option.getOrUndefined(config.sandboxTokenFile),
+        config.sandboxTransport === "sprites-internal" ? "rotation" : "config-repo",
+      ),
     ).pipe(
       Layer.provide(FnoxAge.layer("fnox")),
       Layer.provideMerge(ConfigRepoLock.layer),
@@ -292,8 +296,9 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   }
 
   // New SSH masters must read the current token file. Existing connections after an RPC
-  // replacement still need a restart; applying the file never claims to rotate them.
-  if (Option.isSome(config.sandboxTokenFile)) {
+  // replacement still need a restart; applying the file never claims to rotate them. On
+  // Sprites 2 rotation owns the file, so the Config repo's token is never applied.
+  if (Option.isSome(config.sandboxTokenFile) && config.sandboxTransport !== "sprites-internal") {
     yield* Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
 

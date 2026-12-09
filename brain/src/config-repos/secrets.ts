@@ -66,11 +66,25 @@ export interface SecretsInterface {
   readonly applyToken: Effect.Effect<void, SecretError>;
 }
 
+/**
+ * Who writes the Brain's token file: the Config repo's `SPRITE_TOKEN` (Sprites 1), or
+ * `tooling/sprites-tokens.ts rotate brain` (Sprites 2), in which case the Config repo's token is
+ * never applied, so a restart cannot put an older, possibly revoked, token back.
+ */
+export type TokenOwner = "config-repo" | "rotation";
+
+const ROTATION_OWNS_TOKEN =
+  "On Sprites 2 `tooling/sprites-tokens.ts rotate brain` owns the Brain token file; the Config repo's SPRITE_TOKEN is not applied";
+
 /** Owns only age-backed named values; never returns or logs values or child output. */
 export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
   "@remote-opencode/Secrets",
 ) {
-  static readonly layer = (repo: string, tokenFile?: string) =>
+  static readonly layer = (
+    repo: string,
+    tokenFile?: string,
+    tokenOwner: TokenOwner = "config-repo",
+  ) =>
     Layer.effect(
       Secrets,
       Effect.gen(function* () {
@@ -342,7 +356,7 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
             );
         });
 
-        return Secrets.of({
+        const service = Secrets.of({
           names: lock.withLock(
             read().pipe(Effect.map(({ owned }) => Object.keys(owned.secrets ?? {}).sort())),
           ),
@@ -390,6 +404,16 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
                 }),
               ),
             ),
+        });
+
+        if (tokenOwner === "config-repo") return service;
+
+        return Secrets.of({
+          ...service,
+          // The live token's expiry is the `warning` the Brain adds from `tokens/self`.
+          tokenStatus: Effect.succeed({ configured: true }),
+          applyToken: Effect.fail(fail(ROTATION_OWNS_TOKEN)),
+          replaceToken: () => Effect.fail(fail(ROTATION_OWNS_TOKEN)),
         });
       }),
     );

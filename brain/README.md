@@ -294,8 +294,10 @@ never interrupts one.
 - **Token expiry** (`token-expiry.ts`, `sprites-internal` only): the Brain reads its token's
   `tokens/self` at boot and every 12 hours. Within 30 days of `expires_at`, or when the token is
   refused, it logs a warning and the `brain.secrets` `tokenStatus` RPC reports it as `warning`.
-  On Sprites 2 rotation owns the token file: do not also configure the Config repo's
-  `SPRITE_TOKEN`, whose boot-time apply would overwrite the file with that older value.
+  On Sprites 2 rotation (`tooling/sprites-tokens.ts rotate brain`) owns the token file: the
+  Brain never applies the Config repo's `SPRITE_TOKEN` there, at boot or through
+  `replaceToken`/`applyToken` (both refuse), so a restart cannot put an older token back, and
+  `tokenStatus` reports only the live `warning`, not a Config-repo expiry.
 - **Base setup** (`base-setup.ts`): the pinned fs agent through `SandboxFsAgent.install`, fnox
   `1.40.0` (through the signature-verified mise installer when absent), the Lua Connector provider at
   `~/.local/share/remote-opencode/fnox/sprites-connector.lua`, and a managed `~/.bash_profile` region
