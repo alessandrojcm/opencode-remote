@@ -133,6 +133,9 @@ let child: Redacted.Redacted<string> | undefined;
 
 let failure: unknown;
 
+/** The lifecycle suite's exit status; nonzero fails the driver once evidence and cleanup are done. */
+let suiteExit = 0;
+
 try {
   console.log(`T66_RESOURCES=${prefix}-* ${sandboxPrefix}*`);
 
@@ -213,6 +216,7 @@ try {
 
   const output = String(suite.stdout);
 
+  suiteExit = suite.exitCode;
   note("suiteExit", suite.exitCode);
   note("suite", output.replace(/T66_EVIDENCE=.*\n?/, "").slice(-4000));
   note("lifecycle", JSON.parse(/T66_EVIDENCE=(.*)/.exec(output)?.[1] ?? "null"));
@@ -293,4 +297,4 @@ try {
   console.log("T66_EVIDENCE_END");
 }
 
-if (failure !== undefined) process.exitCode = 1;
+if (failure !== undefined || suiteExit !== 0) process.exitCode = 1;
