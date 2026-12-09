@@ -236,7 +236,7 @@ export const templateSetup = (fsAgent: FsAgentPackage) =>
     "REMOTE_OPENCODE_BASE_SETUP",
   ].join("\n");
 
-/** Prints the fs agent version installed for `fsAgent`, as a fork's first boot checks it. */
+/** Prints the fs agent version installed for `fsAgent`: the template build's check. */
 export const fsAgentCheck = (fsAgent: FsAgentPackage) =>
   ["set -eu", EXEC_PATH, fsAgentVersionLines(fsAgent)].join("\n");
 
