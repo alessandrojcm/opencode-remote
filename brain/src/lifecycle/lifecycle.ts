@@ -26,7 +26,7 @@ import { ConfigRepos } from "../config-repos/config-repos.ts";
 import { SandboxFileBackend } from "../files/sandbox-files.ts";
 import { TaskHolds } from "../holds/task-holds.ts";
 import { SandboxRouter, type Route } from "../routing/router.ts";
-import { SANDBOX_PATH, SandboxTransports, shq } from "../routing/transport.ts";
+import { SandboxTransports, shq } from "../routing/transport.ts";
 import { SandboxBaseSetup } from "./base-setup.ts";
 import {
   describeIssue,
@@ -285,14 +285,11 @@ export class ProjectLifecycle extends Context.Service<
           // Output is discarded: a Project script can print Secrets (docs/blueprints.md §4).
           const code = yield* Effect.scoped(
             transports(sandbox)
-              .run(
-                `${SANDBOX_PATH}; cd -- ${cwd} && exec env ${[...env, "bash", "-s"].join(" ")}`,
-                {
-                  stdin: Stream.make(new TextEncoder().encode(script)),
-                  stdout: "ignore",
-                  stderr: "ignore",
-                },
-              )
+              .run(`cd -- ${cwd} && exec env ${[...env, "bash", "-s"].join(" ")}`, {
+                stdin: Stream.make(new TextEncoder().encode(script)),
+                stdout: "ignore",
+                stderr: "ignore",
+              })
               .pipe(Effect.flatMap((child) => child.exitCode)),
           ).pipe(
             Effect.timeoutOption(scriptTimeout),
@@ -417,7 +414,6 @@ export class ProjectLifecycle extends Context.Service<
           const clone = yield* command(
             sandbox,
             [
-              SANDBOX_PATH,
               `dir=${shq(record.directory)}`,
               '[ ! -e "$dir" ] || { echo "the Working copy destination already exists" >&2; exit 3; }',
               `mkdir -p -- ${shq(parent)} 2>/dev/null || sudo install -d -o "$(id -un)" -g "$(id -gn)" -- ${shq(parent)} || exit 4`,

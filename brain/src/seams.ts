@@ -1,6 +1,6 @@
 import path from "node:path";
 import { NodeFileSystem, NodeServices } from "@effect/platform-node";
-import { Context, Effect, Layer } from "effect";
+import { Context, Effect, type FileSystem, Layer } from "effect";
 import type { LayerNode } from "@opencode/util/effect/layer-node";
 import type { RoutesFile } from "./config.ts";
 import { BrainPluginGuard, type BrainPluginGuardInterface } from "./brain-plugins/guard.ts";
@@ -24,12 +24,7 @@ import {
   SandboxSweepError,
   sweepEarlierBoots,
 } from "./routing/spawner.ts";
-import {
-  BrainProcess,
-  SandboxTransports,
-  type SandboxTransport,
-  type SshOptions,
-} from "./routing/transport.ts";
+import { BrainProcess, SandboxTransports, type SandboxTransport } from "./routing/transport.ts";
 import { ProjectSecrets, type ProjectSecretsInterface } from "./config-repos/project-secrets.ts";
 import { ConfigRepoLock } from "./config-repos/config-repos.ts";
 import { FnoxAge } from "./config-repos/fnox-age.ts";
@@ -41,8 +36,15 @@ export interface SeamOptions {
   readonly stateDirectory: string;
   /** The Sandbox file backend and fs agent; production uses `agentFileBackend` on `SandboxFsAgent`. */
   readonly files: Layer.Layer<SandboxFileBackend | SandboxFsAgent, never, SandboxTransports>;
-  /** ssh settings for a Sandbox the routes file does not list (those Project creation made). */
-  readonly sandboxSsh?: (sandbox: string) => SshOptions | undefined;
+  /**
+   * How the Brain reaches each Sandbox (`spriteTransports` in production, chosen by config). It
+   * gets the shared spawner, boot ID and Brain disk.
+   */
+  readonly transports: Layer.Layer<
+    SandboxTransports,
+    never,
+    BrainSpawner | BrainProcess | FileSystem.FileSystem
+  >;
   /** Whether config removes may switch off guarded Brain plugins (the debugging escape hatch). */
   readonly brainPluginGuard?: "on" | "off";
 }
@@ -80,9 +82,7 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
     const platform = Layer.mergeAll(BrainSpawner.layer, BrainProcess.layer, NodeFileSystem.layer);
 
     const base = Layer.mergeAll(
-      SandboxTransports.layer(
-        (sandbox) => sandboxes[sandbox]?.ssh ?? options.sandboxSsh?.(sandbox),
-      ),
+      options.transports,
       SandboxRouter.layer({
         routes: options.routes.routes,
         dataDirectory: options.dataDirectory,

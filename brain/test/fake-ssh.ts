@@ -39,11 +39,11 @@ export function createFakeSsh(): FakeSsh {
   writeFileSync(
     path.join(bin, "ssh"),
     `#!/bin/sh
-# Skip ssh options, take the host, join the rest like ssh does.
+# Skip ssh options (with their arguments), take the host, join the rest like ssh does.
 while [ $# -gt 0 ]; do
   case "$1" in
     -T|-tt|-t) shift ;;
-    -o) shift 2 ;;
+    -[BbcDEeFIiJLlmOoPpQRSWw]) shift 2 ;;
     -*) shift ;;
     *) break ;;
   esac

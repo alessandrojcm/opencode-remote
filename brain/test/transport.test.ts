@@ -16,6 +16,12 @@ import { ConfigProvider, Effect, Exit, FileSystem, Layer, ManagedRuntime, Stream
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { BrainSpawner } from "../src/routing/spawner.ts";
 import {
+  SPRITE_PROXY_PATH,
+  SPRITES_INTERNAL_PATH,
+  spriteTransports,
+  spritesInternalTarget,
+} from "../src/routing/sprites-transport.ts";
+import {
   BrainProcess,
   SandboxTransports,
   type SandboxTransport,
@@ -149,6 +155,121 @@ transportContract(
 
 transportContract("local", SandboxTransports.layerLocal);
 
+transportContract(
+  "sprites-internal",
+  spriteTransports({
+    kind: "sprites-internal",
+    directory: "/brain/sandbox-ssh",
+    listed: () => undefined,
+    provisioned: true,
+    command: fake.command,
+  }),
+);
+
+describe("SandboxTransports: sprites-internal specifics", () => {
+  const directory = "/brain/sandbox-ssh";
+
+  const runtime = ManagedRuntime.make(
+    spriteTransports({
+      kind: "sprites-internal",
+      directory,
+      listed: (sandbox) => (sandbox === "sbx-listed" ? { command: fake.command } : undefined),
+      provisioned: true,
+      command: fake.command,
+    }).pipe(Layer.provide(brain)),
+  );
+
+  const transport = (sandbox: string) => runtime.runSync(SandboxTransports)(sandbox);
+
+  afterAll(() => runtime.dispose());
+
+  test("reaches the Sandbox's sshd service on the internal network", async () => {
+    const before = fake.calls().length;
+
+    await runtime.runPromise(run(transport("sbx-a"), "true"));
+    await runtime.runPromise(run(transport("sbx-listed"), "true"));
+
+    expect(
+      fake
+        .calls()
+        .slice(before)
+        .map((call) => call.host),
+    ).toEqual(["sshd--sbx-a.sprite.internal", "sbx-listed"]);
+  });
+
+  test("every line and terminal gets the Sprites 2 tool PATH", async () => {
+    const before = fake.calls().length;
+
+    await runtime.runPromise(run(transport("sbx-a"), "true"));
+
+    const expected = `export PATH="${[...SPRITES_INTERNAL_PATH, "$PATH"].join(":")}"; true`;
+
+    expect(fake.calls().slice(before)[0]?.line).toBe(expected);
+    expect(transport("sbx-a").terminal({ cwd: "/p" }).args.at(-1)).toMatch(
+      /^export PATH="\$HOME\/\.local\/bin:\/\.sprite\/bin:\/usr\/local\/share\/mise\/shims:\$PATH"; cd -- /,
+    );
+  });
+
+  test("ssh resolves to port 2222 with the pinned key per Sandbox name and no proxy or token", () => {
+    const target = spritesInternalTarget({ directory }, "sbx-a");
+
+    // `ssh -G` prints the configuration it would use, without connecting.
+    const resolved = execFileSync("ssh", ["-G", ...target.options, target.host], {
+      encoding: "utf8",
+    });
+
+    expect(resolved).toContain("hostname sshd--sbx-a.sprite.internal\n");
+    expect(resolved).toContain("port 2222\n");
+    expect(resolved).toContain("user sprite\n");
+    expect(resolved).toContain("hostkeyalias sbx-a\n");
+    expect(resolved).toContain(`userknownhostsfile ${directory}/known_hosts/sbx-a\n`);
+    expect(resolved).toContain("stricthostkeychecking true\n");
+    expect(resolved).toContain("batchmode yes\n");
+    expect(resolved).toContain("controlpersist 60\n");
+    expect(resolved).not.toMatch(/^proxycommand /m);
+    expect(resolved).not.toMatch(/^proxyjump /m);
+    expect(target.options.join(" ")).not.toMatch(/token|sprite proxy/i);
+  });
+
+  test("a Sandbox replaced under a new name gets its own pin, never the old one's", () => {
+    const old = spritesInternalTarget({ directory }, "sbx-p-1");
+    const replacement = spritesInternalTarget({ directory }, "sbx-p-2");
+
+    expect(replacement.options).toContain(`UserKnownHostsFile=${directory}/known_hosts/sbx-p-2`);
+    expect(replacement.options).toContain("HostKeyAlias=sbx-p-2");
+    expect(replacement.options).not.toContain(
+      `UserKnownHostsFile=${directory}/known_hosts/sbx-p-1`,
+    );
+    expect(old.host).not.toBe(replacement.host);
+  });
+});
+
+describe("SandboxTransports: sprite-proxy", () => {
+  test("keeps routes-file settings and the Sprites 1 tool PATH", async () => {
+    const runtime = ManagedRuntime.make(
+      spriteTransports({
+        kind: "sprite-proxy",
+        directory: "/brain/sandbox-ssh",
+        listed: () => ({ command: fake.command }),
+        provisioned: true,
+      }).pipe(Layer.provide(brain)),
+    );
+
+    try {
+      const before = fake.calls().length;
+
+      await runtime.runPromise(run(runtime.runSync(SandboxTransports)("sbx-a"), "true"));
+
+      expect(fake.calls().slice(before)[0]).toEqual({
+        host: "sbx-a",
+        line: `export PATH="${[...SPRITE_PROXY_PATH, "$PATH"].join(":")}"; true`,
+      });
+    } finally {
+      await runtime.dispose();
+    }
+  });
+});
+
 describe("SandboxTransports: ssh specifics", () => {
   const runtime = ManagedRuntime.make(
     SandboxTransports.layer((sandbox) =>
@@ -229,7 +350,7 @@ describe("SandboxTransports: ssh specifics", () => {
         fake
           .calls()
           .slice(before)
-          .some((call) => call.host === "sbx-a" && call.line === `test -d '${directory}'`),
+          .some((call) => call.host === "sbx-a" && call.line.endsWith(`; test -d '${directory}'`)),
       ).toBe(true);
       expect(existsSync(secret)).toBe(true);
     } finally {

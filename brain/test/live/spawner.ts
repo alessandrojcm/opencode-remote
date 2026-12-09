@@ -1,6 +1,4 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Cause, Effect, Exit, Layer, ManagedRuntime, Option, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -12,9 +10,10 @@ import {
   killLine,
   SandboxSpawners,
 } from "../../src/routing/spawner.ts";
-import { BrainProcess, SandboxTransports } from "../../src/routing/transport.ts";
+import { BrainProcess } from "../../src/routing/transport.ts";
 import { agentBackend } from "../files.ts";
 import { liveFsAgent } from "./fs-agent-package.ts";
+import { liveSandbox, liveSsh, liveTransports } from "./transport.ts";
 
 /**
  * Opt-in live run of Sandbox process cleanup over the production ssh transport and agent file
@@ -24,20 +23,13 @@ import { liveFsAgent } from "./fs-agent-package.ts";
  * Run it on a machine whose ssh config reaches the Sandbox by name (the Brain); see
  * brain/README.md.
  */
-const name = process.env.BRAIN_LIVE_SANDBOX;
+const name = liveSandbox;
 
-if (!name) throw new Error("BRAIN_LIVE_SANDBOX (a Sandbox ssh host alias) is required");
-
-const run = promisify(execFile);
 const owner = `live-spawner-${randomUUID()}`;
 const pidDirectory = `/tmp/${owner}`;
 
 /** The Sandbox, read over plain ssh rather than through the code under test. */
-const ssh = async (line: string) =>
-  (await run("ssh", ["-T", "-o", "BatchMode=yes", name, line], { encoding: "utf8" })).stdout
-    .trim()
-    .split("\n")
-    .at(-1) ?? "";
+const ssh = async (line: string) => (await liveSsh(line)).trim().split("\n").at(-1) ?? "";
 
 /** Live processes in the remote session `sid`, as `pid:comm` (empty when none). */
 const session = (sid: number) =>
@@ -67,7 +59,7 @@ describe(`live Sandbox processes on ${name}`, () => {
         // tarball) does not exist on a remote Sandbox, so pid-file removal would silently fail.
         agentBackend(
           liveFsAgent,
-          SandboxTransports.layer().pipe(
+          liveTransports.pipe(
             Layer.provideMerge(
               Layer.mergeAll(
                 BrainSpawner.layer,

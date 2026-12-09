@@ -15,7 +15,7 @@ import type * as PlatformError from "effect/PlatformError";
 import { makeHandle, type ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { SANDBOX_FILES_PROTOCOL_VERSION } from "@alessandrojcm/remote-opencode-fs-agent";
 import brainPackage from "../../package.json" with { type: "json" };
-import { SANDBOX_PATH, SandboxTransports, shq } from "../routing/transport.ts";
+import { SandboxTransports, shq } from "../routing/transport.ts";
 
 export const FS_AGENT_NAME = "@alessandrojcm/remote-opencode-fs-agent";
 
@@ -85,7 +85,6 @@ function installLines(pkg: FsAgentPackage) {
     pkg.root === undefined ? '"$HOME"/.local/lib/remote-opencode/fs-agent' : shq(pkg.root);
 
   return [
-    SANDBOX_PATH,
     `r=${root}`,
     `d="$r"/${shq(pkg.version)}`,
     `a="$d"/node_modules/.bin/${FS_AGENT_BIN}`,
