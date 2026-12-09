@@ -1,0 +1,86 @@
+So lately I've been using OpenCode's mobile app against an OpenCode server running in this laptop and I quite like the UI and the UX. So I think that for this project any UI that we could spin up will probably trail behind usability wise when it comes to the OpenCode mobile app and their web app. And I don't think that any custom UI that we could make, for example, to configure sprites or whatever, would be better than just letting the model modify itself. I think with flies. MCP for example. We could just let the model configure anything that's related to the sprites. We could just keep using OpenCourse mobile app. I do want to keep the multi sprites like brain. Kinda pattern that we have here. However my concerns will be with the embedded SDK. Can we use the native OpenCode pair functionality? How would that work outwise with Cloudflare? How would that work with Authenticator with Fly? Just basically we could just spin up an OpenCode embedded SDK and then just pair up with the mobile app. But how do we just protect that? So it's just me who's doing this, right? Am I making sense?
+
+---
+
+yeah i use tailcale already, could we use it here? would we have to pay? how could i use cloudlare tunnel on my phone?
+
+---
+
+ah shit, okay, can you @research and see if this has beeen a problem for anyone else? would fly document this?
+
+---
+
+yeah this is really annoying, does not seem like sprites really support this use case?
+
+---
+
+oh okay yeah i like that, so basically the mobile app hits a cloudlfare worker, which handles the cloudflare tunnel, then everything from there to the sprice is within the tunnel?
+
+---
+
+no but the tunnel does not wake the stripe, the worker does
+
+---
+
+sorry what i understood is this:
+
+1) phone use cloudlfare one to connect to a tunnel
+2) app pairs with the workers URL
+3) the worker wakes the sprite up, worker-sprite communication is within the tunnel? or how is it protected? via token?
+4) then the worker acts as a relay to the app
+
+am i right?
+
+---
+
+so how is the rowker authenticated? jsut password?
+
+---
+
+hmmmm no i'd like for the phone to have to use the tunnel, i'd trust Cloudlfare to protect it more than just a key
+
+---
+
+no we wouldnt need tailscale in this case
+
+---
+
+okay waht is the spike
+
+---
+
+okay let's try that, just go ahead
+
+---
+
+hmm okay it does connect but inference takes a bit
+
+---
+
+okay fine lets just stop the srpites ill get to this later
+
+---
+
+okay since this works let's re-steer the project to drop the pwa, the internals should still be usable, and the overall archtecture (one project per stripe, etc) would still be usable, we just need to add the worker relay, correct?
+
+---
+
+2. yeah we can work on that, ideally the model just does everything under the hood transparently through tools or plugins; we will need to revisit these, including secrets
+
+---
+
+2. yeah we can work on that, ideally the model just does everything under the hood transparently through tools or plugins; we will need to revisit these, including secrets
+3. yes we get them for free
+4. yes also nuke the pwa from the codebase
+5. fair
+6. yeah let's check that
+
+agreed with your steps
+
+---
+
+go on
+
+---
+
+no it's ok let's work the rest of the tickets; so what is new then

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_018YopSzcdF2BGbed8EnyjXL",
+  "agent_id": "ses_db2a67892ffeFiEYdZIgPp5GIU",
+  "subagent_type": "build",
+  "task_description": "Resume plugin-load hang diagnosis",
+  "token_usage": {
+    "input_tokens": 0,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 0,
+    "output_tokens": 0,
+    "api_call_count": 0
+  },
+  "started_at": "2026-12-06T23:30:34.374Z",
+  "completed_at": "2026-12-07T00:22:46.904223Z"
+}

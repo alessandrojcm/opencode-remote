@@ -1,0 +1,18 @@
+{
+  "tool_use_id": "toolu_01VhgZor4mMHpyx5cxt78wDb",
+  "agent_id": "ses_db3a14979ffeGuwrbSEqS7Zp5s",
+  "subagent_type": "build",
+  "task_description": "Research Sprite VPN wake behaviour",
+  "files": [
+    ".scratch/remote-opencode/research/sprite-private-network-wake.md"
+  ],
+  "token_usage": {
+    "input_tokens": 62,
+    "cache_creation_tokens": 113132,
+    "cache_read_tokens": 2804723,
+    "output_tokens": 16088,
+    "api_call_count": 31
+  },
+  "started_at": "2026-12-06T17:20:05.25Z",
+  "completed_at": "2026-12-06T17:23:20.846156Z"
+}
