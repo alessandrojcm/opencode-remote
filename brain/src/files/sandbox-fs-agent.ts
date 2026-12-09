@@ -15,7 +15,7 @@ import type * as PlatformError from "effect/PlatformError";
 import { makeHandle, type ChildProcessHandle } from "effect/process/ChildProcessSpawner";
 import { SANDBOX_FILES_PROTOCOL_VERSION } from "@alessandrojcm/remote-opencode-fs-agent";
 import brainPackage from "../../package.json" with { type: "json" };
-import { SANDBOX_PATH, SandboxTransports, shq } from "../routing/transport.ts";
+import { SandboxTransports, shq } from "../routing/transport.ts";
 
 export const FS_AGENT_NAME = "@alessandrojcm/remote-opencode-fs-agent";
 
@@ -74,19 +74,31 @@ const decodeStartup = Schema.decodeUnknownOption(StartupReport);
 /** Lines kept from before the startup report, for error details. */
 const KEPT_LINES = 40;
 
+/** The install root as a shell word. */
+const installRoot = (pkg: FsAgentPackage) =>
+  pkg.root === undefined ? '"$HOME"/.local/lib/remote-opencode/fs-agent' : shq(pkg.root);
+
+/**
+ * Shell lines that print the version of the agent installed for `pkg` (the installed package's
+ * own `package.json`), or exit 3 when no complete install is there. Needs `node` on PATH.
+ */
+export function fsAgentVersionLines(pkg: FsAgentPackage) {
+  return [
+    `d=${installRoot(pkg)}/${shq(pkg.version)}`,
+    `[ -f "$d"/node_modules/.bin/${FS_AGENT_BIN} ] || { echo "no fs agent install in $d" >&2; exit 3; }`,
+    `node -p 'require(process.argv[1]).version' "$d"/node_modules/${FS_AGENT_NAME}/package.json`,
+  ].join("\n");
+}
+
 /**
  * Shell lines that leave `$a` pointing at a complete install of `pkg`, or exit with
  * `FS_AGENT_INSTALL_EXIT`. npm installs into a temporary directory that is renamed into place,
  * so the version directory only ever holds a complete install. When another installer renamed
  * first, `mv` nests this copy inside theirs; it is removed and theirs is used.
  */
-function installLines(pkg: FsAgentPackage) {
-  const root =
-    pkg.root === undefined ? '"$HOME"/.local/lib/remote-opencode/fs-agent' : shq(pkg.root);
-
+export function fsAgentInstallLines(pkg: FsAgentPackage) {
   return [
-    SANDBOX_PATH,
-    `r=${root}`,
+    `r=${installRoot(pkg)}`,
     `d="$r"/${shq(pkg.version)}`,
     `a="$d"/node_modules/.bin/${FS_AGENT_BIN}`,
     `if [ ! -f "$a" ]; then`,
@@ -164,7 +176,7 @@ export class SandboxFsAgent extends Context.Service<SandboxFsAgent, SandboxFsAge
       SandboxFsAgent,
       Effect.gen(function* () {
         const transports = yield* SandboxTransports;
-        const script = installLines(pkg);
+        const script = fsAgentInstallLines(pkg);
         const { version } = pkg;
 
         const install = Effect.fn("SandboxFsAgent.install")(

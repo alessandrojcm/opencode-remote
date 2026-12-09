@@ -27,8 +27,16 @@ export function shq(value: string) {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-/** Where a Sprite keeps user-installed tools and its runtime shims. */
-export const SANDBOX_PATH = `export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"`;
+/** User-installed tools: on PATH for every transport. Host images add their own directories. */
+export const USER_PATH: readonly string[] = ["$HOME/.local/bin"];
+
+/**
+ * The shell statement that puts `directories` ahead of the Sandbox's own PATH. The directories
+ * are trusted configuration (they may name `$HOME`), never caller input.
+ */
+export function pathLine(directories: readonly string[]) {
+  return `export PATH="${[...directories, "$PATH"].join(":")}"`;
+}
 
 export interface SandboxProcessOptions {
   readonly stdin?: CommandOptions["stdin"];
@@ -69,8 +77,9 @@ export class SandboxSyncError extends Schema.TaggedError<SandboxSyncError>()("Sa
 export interface SandboxTransport {
   readonly sandbox: string;
   /**
-   * Runs one POSIX shell line on the Sandbox without a terminal. stdin, stdout, stderr and the
-   * exit code pass straight through. The process is bound to the scope.
+   * Runs one POSIX shell line on the Sandbox without a terminal, with the transport's tool
+   * directories on PATH. stdin, stdout, stderr and the exit code pass straight through. The
+   * process is bound to the scope.
    */
   readonly run: (
     line: string,
@@ -91,10 +100,21 @@ export class SandboxTransports extends Context.Service<
   (sandbox: string) => SandboxTransport
 >()("@remote-opencode/SandboxTransports") {
   /**
-   * Production: ssh to each Sandbox's host alias (the Sandbox name unless its settings say
-   * otherwise), and rsync over the same ssh for `pull`.
+   * ssh to each Sandbox's host alias (the Sandbox name unless its settings say otherwise),
+   * resolved by the Brain's own ssh configuration, and rsync over the same ssh for `pull`.
+   * `tools` is the PATH default for Sandboxes whose settings name none.
    */
-  static readonly layer = (ssh: (sandbox: string) => SshOptions | undefined = () => undefined) =>
+  static readonly layer = (
+    ssh: (sandbox: string) => SshOptions | undefined = () => undefined,
+    tools: readonly string[] = USER_PATH,
+  ) => SandboxTransports.layerSsh((sandbox) => sshTarget(sandbox, ssh(sandbox), tools));
+
+  /**
+   * ssh to whatever `target` says for each Sandbox: the command, host, options and PATH
+   * additions. Every ssh transport (an alias in the Brain's ssh config, a provider's network
+   * address) is this Layer with its own `target`.
+   */
+  static readonly layerSsh = (target: (sandbox: string) => SshTarget) =>
     Layer.effect(
       SandboxTransports,
       Effect.gen(function* () {
@@ -117,15 +137,13 @@ export class SandboxTransports extends Context.Service<
 
         // A transport is closures over these services: nothing per Sandbox to share or cache.
         return SandboxTransports.of((sandbox): SandboxTransport => {
-          const settings = ssh(sandbox) ?? {};
-          const command = settings.command ?? "ssh";
-          const host = settings.host ?? sandbox;
-          const options = settings.options ?? DEFAULT_SSH_OPTIONS;
+          const { command, host, options, path: tools } = target(sandbox);
+          const toolPath = pathLine(tools);
 
           // Its own process group, so killing the local client takes its children with it.
           const run: SandboxTransport["run"] = (line, stdio) =>
             spawner.spawn(
-              ChildProcess.make(command, ["-T", ...options, host, line], {
+              ChildProcess.make(command, ["-T", ...options, host, `${toolPath}; ${line}`], {
                 ...stdio,
                 detached: true,
               }),
@@ -187,7 +205,7 @@ export class SandboxTransports extends Context.Service<
                 "-o",
                 "LogLevel=ERROR",
                 host,
-                terminalLine(request, brain.env),
+                `${toolPath}; ${terminalLine(request, brain.env)}`,
               ],
             }),
             pull,
@@ -205,12 +223,18 @@ export class SandboxTransports extends Context.Service<
     Effect.gen(function* () {
       const spawner = yield* BrainSpawner;
       const brain = yield* BrainProcess;
+      const toolPath = pathLine(USER_PATH);
 
       return SandboxTransports.of((sandbox) => ({
         sandbox,
         run: (line, options) =>
-          spawner.spawn(ChildProcess.make("sh", ["-c", line], { ...options, detached: true })),
-        terminal: (request) => ({ command: "sh", args: ["-c", terminalLine(request, brain.env)] }),
+          spawner.spawn(
+            ChildProcess.make("sh", ["-c", `${toolPath}; ${line}`], { ...options, detached: true }),
+          ),
+        terminal: (request) => ({
+          command: "sh",
+          args: ["-c", `${toolPath}; ${terminalLine(request, brain.env)}`],
+        }),
         pull: () => Effect.void,
       }));
     }),
@@ -222,6 +246,31 @@ export interface SshOptions {
   readonly command?: string | undefined;
   readonly host?: string | undefined;
   readonly options?: readonly string[] | undefined;
+  /** Directories put ahead of the Sandbox's PATH; the transport's default when absent. */
+  readonly path?: readonly string[] | undefined;
+}
+
+/** Everything one ssh transport needs for one Sandbox. */
+export interface SshTarget {
+  readonly command: string;
+  readonly host: string;
+  readonly options: readonly string[];
+  /** Directories put ahead of the Sandbox's PATH for every line and terminal. */
+  readonly path: readonly string[];
+}
+
+/** Routes-file settings, with the defaults: plain `ssh` to the Sandbox's name, in batch mode. */
+export function sshTarget(
+  sandbox: string,
+  settings: SshOptions | undefined,
+  path: readonly string[],
+): SshTarget {
+  return {
+    command: settings?.command ?? "ssh",
+    host: settings?.host ?? sandbox,
+    options: settings?.options ?? DEFAULT_SSH_OPTIONS,
+    path: settings?.path ?? path,
+  };
 }
 
 export interface BrainProcessInfo {
@@ -337,7 +386,7 @@ function terminalLine(request: TerminalRequest, brain: BrainProcessInfo["env"]) 
     ? [request.command, ...(request.args ?? [])].map(shq).join(" ")
     : '"${SHELL:-bash}" -l';
 
-  return `${SANDBOX_PATH}; cd -- ${shq(request.cwd)} && exec ${envPrefix(request.env, brain)}${program}`;
+  return `cd -- ${shq(request.cwd)} && exec ${envPrefix(request.env, brain)}${program}`;
 }
 
 const DEFAULT_SSH_OPTIONS = ["-o", "BatchMode=yes"];

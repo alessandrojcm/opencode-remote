@@ -1,38 +1,64 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeFileSystem, NodeServices } from "@effect/platform-node";
-import { Sprites } from "@remote-opencode/sprites";
-import { Effect, Layer, Redacted, Stream } from "effect";
+import { ExecCommand, Sprites, SpritesSdk } from "@remote-opencode/sprites";
+import { Effect, Layer, Redacted, Schema, Stream } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../../src/config-repos/config-repos.ts";
 import { agentFileBackend } from "../../src/files/agent.ts";
 import { pinnedFsAgent, SandboxFsAgent } from "../../src/files/sandbox-fs-agent.ts";
-import { SpriteTasks } from "../../src/holds/sprite-tasks.ts";
+import { SpriteHolds } from "../../src/holds/sprite-holds.ts";
 import { TaskHolds } from "../../src/holds/task-holds.ts";
 import { SandboxBaseSetup } from "../../src/lifecycle/base-setup.ts";
 import { Blueprints } from "../../src/lifecycle/blueprints.ts";
 import { GitHubRepositories } from "../../src/lifecycle/github.ts";
 import { ProjectLifecycle } from "../../src/lifecycle/lifecycle.ts";
 import { ProjectStore } from "../../src/lifecycle/project-store.ts";
-import { SandboxProvisioner, sandboxSshConfig } from "../../src/lifecycle/provisioner.ts";
+import { SandboxProvisioner } from "../../src/lifecycle/provisioner.ts";
 import { ProjectRouteStore, SandboxRouter } from "../../src/routing/router.ts";
 import { BrainSpawner } from "../../src/routing/spawner.ts";
-import { SANDBOX_PATH, SandboxTransports, shq } from "../../src/routing/transport.ts";
+import {
+  SPRITE_PROXY_PATH,
+  sandboxSshConfig,
+  spriteTransports,
+} from "../../src/routing/sprites-transport.ts";
+import { SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
+import { nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
- * Opt-in and resource-creating: the real create pipeline from this machine, standing in for
- * the Brain, against one new Sprite it then destroys. See brain/README.md.
+ * Opt-in and resource-creating: the real create pipeline, standing in for the Brain, against new
+ * Sprites it then destroys. See brain/README.md.
+ *
+ * - Sprites 1 (default): from this machine over `sprite proxy`, with `BRAIN_LIVE_SPRITES_ORG`.
+ * - Sprites 2 (`BRAIN_LIVE_TRANSPORT=sprites-internal`): from a Brain-shaped Sprite holding the
+ *   Brain label, over the internal network, with a Brain-shaped child token scoped to
+ *   `BRAIN_LIVE_SANDBOX_PREFIX` and the root-labelled template `BRAIN_LIVE_TEMPLATE`. Two
+ *   Projects are created: the first builds and checkpoints the template, the second forks the
+ *   ready one, and each is timed from `create` to a routed Sandbox. `test/live/templates-by-fork.ts`
+ *   sets this up with the root token and removes everything afterwards.
  */
-const organization = process.env.BRAIN_LIVE_SPRITES_ORG;
+const internal = process.env.BRAIN_LIVE_TRANSPORT === "sprites-internal";
+const organization = process.env.BRAIN_LIVE_SPRITES_ORG ?? "";
 const token = process.env.SPRITE_TOKEN;
+const sandboxPrefix = internal ? (process.env.BRAIN_LIVE_SANDBOX_PREFIX ?? "") : "sbx-";
 
-if (!organization || !token)
+if (!token || (internal ? !/^[a-z0-9][a-z0-9-]*-$/.test(sandboxPrefix) : !organization))
   throw new Error(
-    "BRAIN_LIVE_SPRITES_ORG and SPRITE_TOKEN are required for the lifecycle live suite",
+    internal
+      ? "SPRITE_TOKEN and BRAIN_LIVE_SANDBOX_PREFIX are required for the Sprites 2 lifecycle live suite"
+      : "BRAIN_LIVE_SPRITES_ORG and SPRITE_TOKEN are required for the lifecycle live suite",
   );
+
+const template = process.env.BRAIN_LIVE_TEMPLATE ?? `${sandboxPrefix}template`;
+const sandboxLabel = process.env.BRAIN_LIVE_SANDBOX_LABEL ?? "remote-opencode-sandbox";
+
+/** A pre-publication tarball already on this host, of the pinned version (AGENTS.md). */
+const fsAgent = process.env.BRAIN_LIVE_FS_AGENT_PACKAGE
+  ? { ...pinnedFsAgent, spec: process.env.BRAIN_LIVE_FS_AGENT_PACKAGE }
+  : pinnedFsAgent;
 
 /**
  * Optional Secrets Connector check: the Connector's gateway URL, the Doppler project/config it
@@ -50,15 +76,42 @@ const secrets = process.env.BRAIN_LIVE_SECRETS_GATEWAY
 
 /** A small public repository: no GitHub credential is involved. */
 const REPOSITORY = "https://github.com/octocat/Hello-World";
-const PREFIX = "sbx-hello-world-";
+
+/** Sprites 2 only: a second Project, forked from the template the first one built. */
+const SECOND_REPOSITORY = "https://github.com/octocat/Spoon-Knife";
+const PREFIX = `${sandboxPrefix}hello-world-`;
 
 const root = mkdtempSync(path.join(tmpdir(), "lifecycle-live-"));
 const tokenFile = path.join(root, "sandbox-token");
 const sshDirectory = path.join(root, "ssh");
 const blueprints = path.join(root, "blueprints");
-const sprite = execFileSync("sh", ["-c", "command -v sprite"], { encoding: "utf8" }).trim();
 
-const sprites = Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) });
+const sprite = internal
+  ? ""
+  : execFileSync("sh", ["-c", "command -v sprite"], { encoding: "utf8" }).trim();
+
+/**
+ * Sprites 2: `Sprites` over the child token without the `sbx-` name policy, which the test prefix
+ * falls outside; the token itself is scoped to the prefix, and listing stays inside it.
+ */
+const unguarded = Layer.effect(
+  Sprites,
+  Effect.map(SpritesSdk, (sdk) =>
+    Sprites.of({
+      ...sdk,
+      list: () => sdk.list(sandboxPrefix),
+      exec: (name, argv, options) =>
+        Effect.flatMap(
+          Schema.decodeUnknownEffect(ExecCommand)(argv).pipe(Effect.orDie),
+          (command) => sdk.exec(name, command, options),
+        ),
+    }),
+  ),
+).pipe(Layer.provide(SpritesSdk.layer(Redacted.make(token))));
+
+const sprites = (
+  internal ? unguarded : Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) })
+).pipe(Layer.provide(nodeExec));
 
 const withSprites = <A, E>(effect: Effect.Effect<A, E, Sprites>) =>
   Effect.runPromise(effect.pipe(Effect.provide(sprites)));
@@ -66,28 +119,39 @@ const withSprites = <A, E>(effect: Effect.Effect<A, E, Sprites>) =>
 /** Sprites with this suite's prefix that existed before it; never destroyed by it. */
 let before: ReadonlySet<string> = new Set();
 
-const transports = SandboxTransports.layer(() => ({
-  options: ["-F", sandboxSshConfig(sshDirectory)],
-})).pipe(
+const transports = (
+  internal
+    ? spriteTransports({
+        kind: "sprites-internal",
+        directory: sshDirectory,
+        listed: () => undefined,
+        provisioned: true,
+      })
+    : SandboxTransports.layer(
+        () => ({ options: ["-F", sandboxSshConfig(sshDirectory)] }),
+        SPRITE_PROXY_PATH,
+      )
+).pipe(
   Layer.provideMerge(Layer.mergeAll(BrainSpawner.layer, TestBrainProcess, NodeFileSystem.layer)),
 );
 
-const fsAgent = SandboxFsAgent.layer(pinnedFsAgent).pipe(Layer.provideMerge(transports));
+const agentLayer = SandboxFsAgent.layer(fsAgent).pipe(Layer.provideMerge(transports));
 
-const lifecycle = ProjectLifecycle.layer({ projectsRoot: "/projects" }).pipe(
+const provisioner = internal
+  ? SandboxProvisioner.layerInternal({ directory: sshDirectory, sandboxLabel, template, fsAgent })
+  : SandboxProvisioner.layer({ directory: sshDirectory, organization, tokenFile, sprite });
+
+const lifecycle = ProjectLifecycle.layer({ projectsRoot: "/projects", sandboxPrefix }).pipe(
   Layer.provideMerge(
     Layer.mergeAll(
       ProjectStore.layerMemory(),
       Blueprints.layer(blueprints).pipe(Layer.provide(NodeServices.layer)),
-      SandboxProvisioner.layer({ directory: sshDirectory, organization, tokenFile, sprite }).pipe(
-        Layer.provide(sprites),
-        Layer.provide(NodeServices.layer),
-      ),
+      provisioner.pipe(Layer.provide(sprites), Layer.provide(NodeServices.layer)),
       SandboxBaseSetup.layer,
       SandboxRouter.layer({ routes: [], dataDirectory: path.join(root, "data") }).pipe(
         Layer.provide(ProjectRouteStore.layerMemory()),
       ),
-      TaskHolds.layer().pipe(Layer.provide(SpriteTasks.layerNone)),
+      TaskHolds.layer().pipe(Layer.provide(SpriteHolds.layerNone)),
       GitHubRepositories.layerUnavailable,
       agentFileBackend,
       ConfigRepos.layerTest({
@@ -97,7 +161,7 @@ const lifecycle = ProjectLifecycle.layer({ projectsRoot: "/projects" }).pipe(
       }).pipe(Layer.provide(ConfigRepoLock.layer), Layer.provide(NodeServices.layer)),
     ),
   ),
-  Layer.provideMerge(fsAgent),
+  Layer.provideMerge(agentLayer),
 );
 
 /** A shell line on the Sandbox: exit code and output, through the production transport. */
@@ -120,6 +184,18 @@ const onSandbox = (sandbox: string, line: string) =>
       }),
     ),
   );
+
+/** Sprites 2: create-to-ready of each Project and what makes its Sandbox distinct. */
+interface Forked {
+  readonly sandbox: string;
+  readonly createToReadyMs: number;
+  readonly state: string | undefined;
+  readonly labels: readonly string[];
+  readonly pinnedKey: string;
+  readonly reportedKey: string;
+}
+
+let forked: readonly Forked[] = [];
 
 let result: {
   readonly status: Effect.Success<ReturnType<ProjectLifecycle["Service"]["status"]>>;
@@ -148,12 +224,13 @@ beforeAll(async () => {
   before = new Set(
     (await withSprites(Effect.flatMap(Sprites, (s) => s.list())))
       .map((info) => info.name)
-      .filter((name) => name.startsWith(PREFIX)),
+      .filter((name) => name.startsWith(internal ? sandboxPrefix : PREFIX)),
   );
 
   result = await Effect.runPromise(
     Effect.gen(function* () {
       const projects = yield* ProjectLifecycle;
+      const started = Date.now();
 
       const { project } = yield* projects.create({
         repository: REPOSITORY,
@@ -168,7 +245,68 @@ beforeAll(async () => {
       const status = yield* projects.status(project);
       const sandbox = status.sandbox?.name ?? "";
 
-      const line = (body: string) => onSandbox(sandbox, `${SANDBOX_PATH}; ${body}`);
+      if (internal) {
+        const firstMs = Date.now() - started;
+        const secondStarted = Date.now();
+
+        const second = yield* projects.create({
+          repository: SECOND_REPOSITORY,
+          blueprint: "live",
+          inputs: {},
+          script: "test -f index.html",
+        });
+
+        yield* projects.awaitBuild(second.project);
+
+        const secondMs = Date.now() - secondStarted;
+        const secondStatus = yield* projects.status(second.project);
+
+        const measured = (each: typeof status, ms: number) =>
+          Effect.gen(function* () {
+            const name = each.sandbox?.name ?? "";
+
+            const info = yield* Effect.flatMap(Sprites, (s) => s.get(name)).pipe(
+              Effect.provide(sprites),
+            );
+
+            const reported = yield* onSandbox(
+              name,
+              "cat ~/.config/remote-opencode/sshd/ssh_host_ed25519_key.pub | cut -d' ' -f2",
+            );
+
+            return {
+              sandbox: name,
+              createToReadyMs: ms,
+              state: each.operation?.state,
+              labels: info.labels,
+              pinnedKey:
+                readFileSync(path.join(sshDirectory, "known_hosts", name), "utf8")
+                  .trim()
+                  .split(" ")[2] ?? "",
+              reportedKey: reported.stdout,
+            } satisfies Forked;
+          });
+
+        forked = [yield* measured(status, firstMs), yield* measured(secondStatus, secondMs)];
+
+        // Never a key: the evidence names Sprites, times and whether keys differ.
+        console.log(
+          `T66_EVIDENCE=${JSON.stringify({
+            projects: forked.map(({ sandbox: name, createToReadyMs, state, labels }) => ({
+              sandbox: name,
+              createToReadyMs,
+              state,
+              labels,
+            })),
+            hostKeysDistinct: new Set(forked.map((each) => each.pinnedKey)).size === forked.length,
+            pinsMatchSandboxes: forked.every((each) => each.pinnedKey === each.reportedKey),
+            secondWarnings: secondStatus.warnings,
+            secondError: secondStatus.operation?.error,
+          })}`,
+        );
+      }
+
+      const line = (body: string) => onSandbox(sandbox, body);
 
       const checks = {
         quiet: yield* line("true"),
@@ -242,7 +380,12 @@ afterAll(async () => {
   // Only Sprites this run created: the suite's prefix, absent before it started.
   const created = (await withSprites(Effect.flatMap(Sprites, (s) => s.list())))
     .map((info) => info.name)
-    .filter((name) => name.startsWith(PREFIX) && !before.has(name));
+    .filter(
+      (name) =>
+        (internal
+          ? name.startsWith(sandboxPrefix) && name !== template
+          : name.startsWith(PREFIX)) && !before.has(name),
+    );
 
   for (const name of created) await withSprites(Effect.flatMap(Sprites, (s) => s.destroy(name)));
 
@@ -291,6 +434,20 @@ describe("Project lifecycle on a real Sprite", () => {
       profiles: [],
       requirements: [{ name: "DATABASE_URL", declared: false }],
     });
+  });
+});
+
+describe.runIf(internal)("Sandboxes forked from the template on Sprites 2", () => {
+  test("both Projects forked the labelled template and became available", () => {
+    expect(forked.map((each) => each.state)).toEqual(["succeeded", "succeeded"]);
+
+    for (const each of forked) expect(each.labels).toContain(sandboxLabel);
+  });
+
+  test("each fork has a host key of its own, pinned under its name", () => {
+    expect(forked.every((each) => each.pinnedKey.length > 0)).toBe(true);
+    expect(forked.every((each) => each.pinnedKey === each.reportedKey)).toBe(true);
+    expect(new Set(forked.map((each) => each.pinnedKey)).size).toBe(forked.length);
   });
 });
 

@@ -26,7 +26,7 @@ import { ConfigRepos } from "../config-repos/config-repos.ts";
 import { SandboxFileBackend } from "../files/sandbox-files.ts";
 import { TaskHolds } from "../holds/task-holds.ts";
 import { SandboxRouter, type Route } from "../routing/router.ts";
-import { SANDBOX_PATH, SandboxTransports, shq } from "../routing/transport.ts";
+import { SandboxTransports, shq } from "../routing/transport.ts";
 import { SandboxBaseSetup } from "./base-setup.ts";
 import {
   describeIssue,
@@ -122,6 +122,11 @@ export interface LifecycleOptions {
   readonly scriptTimeout?: Duration.Input | undefined;
   /** How long a clone may take (30 minutes). */
   readonly cloneTimeout?: Duration.Input | undefined;
+  /**
+   * New Sandboxes' name prefix (`sbx-`), inside the Brain token's. Live suites use their own,
+   * with a child token scoped to it.
+   */
+  readonly sandboxPrefix?: string | undefined;
 }
 
 const GITHUB_REPOSITORY =
@@ -285,14 +290,11 @@ export class ProjectLifecycle extends Context.Service<
           // Output is discarded: a Project script can print Secrets (docs/blueprints.md §4).
           const code = yield* Effect.scoped(
             transports(sandbox)
-              .run(
-                `${SANDBOX_PATH}; cd -- ${cwd} && exec env ${[...env, "bash", "-s"].join(" ")}`,
-                {
-                  stdin: Stream.make(new TextEncoder().encode(script)),
-                  stdout: "ignore",
-                  stderr: "ignore",
-                },
-              )
+              .run(`cd -- ${cwd} && exec env ${[...env, "bash", "-s"].join(" ")}`, {
+                stdin: Stream.make(new TextEncoder().encode(script)),
+                stdout: "ignore",
+                stderr: "ignore",
+              })
               .pipe(Effect.flatMap((child) => child.exitCode)),
           ).pipe(
             Effect.timeoutOption(scriptTimeout),
@@ -417,7 +419,6 @@ export class ProjectLifecycle extends Context.Service<
           const clone = yield* command(
             sandbox,
             [
-              SANDBOX_PATH,
               `dir=${shq(record.directory)}`,
               '[ ! -e "$dir" ] || { echo "the Working copy destination already exists" >&2; exit 3; }',
               `mkdir -p -- ${shq(parent)} 2>/dev/null || sudo install -d -o "$(id -un)" -g "$(id -gn)" -- ${shq(parent)} || exit 4`,
@@ -707,7 +708,7 @@ export class ProjectLifecycle extends Context.Service<
               .slice(0, 30)
               .replace(/-+$/g, "");
 
-            const sandbox = `sbx-${slug || "project"}-${randomUUID().slice(0, 6)}`;
+            const sandbox = `${options.sandboxPrefix ?? "sbx-"}${slug || "project"}-${randomUUID().slice(0, 6)}`;
 
             const snapshot: CapturedSetup = {
               blueprint: setup.blueprint,

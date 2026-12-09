@@ -2,18 +2,20 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Miniflare, Response as MiniflareResponse, convertV4MiniflareOptions } from "miniflare";
+import { SPRITES_API_VERSION } from "@remote-opencode/sprites";
 import { expect, it } from "vite-plus/test";
+import { spriteResponse } from "../../sprites/test/fake-sprites-api.ts";
 import { buildSpritesFixture } from "./sprites-fixture.ts";
 
-it("runs the emitted SDK bundle in workerd without package metadata reads", async () => {
+it("runs the emitted Sprites client bundle in workerd", async () => {
   const directory = await mkdtemp(resolve(tmpdir(), "ticket30-bundle-"));
   let runtime: Miniflare | undefined;
 
   try {
     const code = await buildSpritesFixture(directory);
-    const calls: { url: string; token: string | null; agent: string | null }[] = [];
+    const calls: { url: string; token: string | null; beta: string | null }[] = [];
 
-    expect(code).not.toContain("require('../package.json')");
+    expect(code).not.toContain("require(");
     runtime = new Miniflare(
       convertV4MiniflareOptions({
         modules: true,
@@ -24,15 +26,12 @@ it("runs the emitted SDK bundle in workerd without package metadata reads", asyn
           calls.push({
             url: request.url,
             token: request.headers.get("Authorization"),
-            agent: request.headers.get("User-Agent"),
+            beta: request.headers.get("Sprites-Api-Beta"),
           });
 
-          return MiniflareResponse.json({
-            id: "sprite-1",
-            name: "sbx-bundle",
-            status: "cold",
-            labels: [],
-          });
+          return MiniflareResponse.json(
+            spriteResponse({ id: "sprite-1", name: "sbx-bundle", status: "cold", labels: [] }),
+          );
         },
       }),
     );
@@ -42,7 +41,7 @@ it("runs the emitted SDK bundle in workerd without package metadata reads", asyn
       {
         url: "https://api.sprites.dev/v1/sprites/sbx-bundle",
         token: "Bearer bundle-fixture",
-        agent: "sprites-js/0.2.3",
+        beta: SPRITES_API_VERSION,
       },
     ]);
     expect(response.status, await response.clone().text()).toBe(200);

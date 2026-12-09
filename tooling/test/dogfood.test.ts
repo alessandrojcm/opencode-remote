@@ -141,7 +141,15 @@ function runtimeFixture() {
   writeFileSync(path.join(root, "pnpm-lock.yaml"), "lockfileVersion: '9.0'\n");
   writeFileSync(path.join(root, "pnpm-workspace.yaml"), "packages: []\n");
 
-  for (const workspace of ["brain", "contracts", "sandbox", "sprites", "fs-agent", "worker"]) {
+  for (const workspace of [
+    "brain",
+    "contracts",
+    "sandbox",
+    "sprites",
+    "sprites-api",
+    "fs-agent",
+    "worker",
+  ]) {
     const directory = path.join(root, workspace);
     mkdirSync(path.join(directory, "src"), { recursive: true });
     writeFileSync(path.join(directory, "src", "private.ts"), "must not ship");
@@ -150,7 +158,9 @@ function runtimeFixture() {
       JSON.stringify({ dependencies: { "@opencode/server": "2.1.2" } }),
     );
 
-    if (["brain", "contracts", "sandbox", "sprites", "fs-agent"].includes(workspace)) {
+    if (
+      ["brain", "contracts", "sandbox", "sprites", "sprites-api", "fs-agent"].includes(workspace)
+    ) {
       mkdirSync(path.join(directory, "dist"));
       writeFileSync(path.join(directory, "dist", "index.mjs"), "emitted");
     }

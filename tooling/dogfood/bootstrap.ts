@@ -47,7 +47,16 @@ export const runtimeDirectory = `${home}/remote-opencode-runtime`;
 /** Fixed install path of the Control plane's recovery command (`worker/src/config-recovery.ts`). */
 export const recoveryInstallDirectory = `${home}/remote-opencode`;
 export const projectDirectory = "/projects/remote-opencode";
-const workspaces = ["brain", "contracts", "sandbox", "sprites", "fs-agent", "worker"];
+
+const workspaces = [
+  "brain",
+  "contracts",
+  "sandbox",
+  "sprites",
+  "sprites-api",
+  "fs-agent",
+  "worker",
+];
 
 /** The production-only install of a staged runtime (`pnpm <args>` in the release directory). */
 export const runtimeInstallArgs = [
@@ -146,7 +155,7 @@ export function stageRuntime(root: string, target: string): string {
     mkdirSync(destination);
     cpSync(path.join(root, workspace, "package.json"), path.join(destination, "package.json"));
 
-    if (["brain", "contracts", "sandbox", "sprites", "fs-agent"].includes(workspace))
+    if (["brain", "contracts", "sandbox", "sprites", "sprites-api", "fs-agent"].includes(workspace))
       cpSync(path.join(root, workspace, "dist"), path.join(destination, "dist"), {
         recursive: true,
       });

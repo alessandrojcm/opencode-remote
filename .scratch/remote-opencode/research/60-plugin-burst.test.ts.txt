@@ -1,0 +1,83 @@
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { Schema } from "effect";
+import { afterAll, beforeAll, expect, test } from "vite-plus/test";
+import { startFakeModel } from "./fake-model.ts";
+import { startHarness, type Harness } from "./harness.ts";
+
+let h: Harness;
+let model: Awaited<ReturnType<typeof startFakeModel>>;
+
+const guardian = [
+  'import { Plugin } from "@opencode/plugin";',
+  "export default Plugin.define({",
+  '  id: "guardian",',
+  "  async setup(ctx) {",
+  "    await Promise.resolve(false);",
+  '    console.info("Guardian plugin initialized");',
+  '    await ctx.permission.hook("evaluate", () => {});',
+  "  },",
+  "});",
+  "",
+].join("\n");
+
+beforeAll(async () => {
+  model = await startFakeModel();
+  h = await startHarness(
+    ({ a, root }) => {
+    const file = path.join(a, ".opencode", "plugins", "guardian.ts");
+
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, guardian);
+    if (process.env.REPRO_REAL) {
+      copyFileSync("../.opencode/plugins/git-guardian.ts", path.join(a, ".opencode/plugins/git-guardian.ts"));
+      mkdirSync(path.join(a, ".opencode", "plugin"), { recursive: true });
+      copyFileSync("../.opencode/plugin/entire.ts", path.join(a, ".opencode/plugin/entire.ts"));
+    }
+    mkdirSync(path.join(root, "config", "opencode"), { recursive: true });
+    writeFileSync(
+      path.join(root, "config", "opencode", "opencode.json"),
+      JSON.stringify(model.config()),
+    );
+  });
+}, 60000);
+
+afterAll(async () => {
+  await h?.stop();
+  await model?.close();
+});
+
+test("a cold routed Location loads its plugins and admits a prompt under a request burst", async () => {
+  const a = h.projects.a;
+  const loc = `location%5Bdirectory%5D=${encodeURIComponent(a)}`;
+  const created = await h.request("POST", "/api/session", {
+    body: { location: { directory: a } },
+  });
+  const id = Schema.decodeUnknownSync(Schema.Struct({ data: Schema.Struct({ id: Schema.String }) }))(
+    created.body,
+  ).data.id;
+
+  const burst = [
+    "/api/info",
+    "/api/session/active",
+    "/api/project",
+    "/api/session",
+    "/api/session",
+    `/api/model?${loc}`,
+    `/api/agent?${loc}`,
+    `/api/model/default?${loc}`,
+    `/api/session/${id}/message`,
+    `/api/session/${id}/message`,
+  ];
+
+  const requests = Promise.all(burst.map((pathname) => h.request("GET", pathname)));
+  if (!process.env.REPRO_TOGETHER) await requests;
+
+  const prompt = h.request("POST", `/api/session/${id}/prompt`, { body: { text: "go" } });
+  const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 20000));
+  const result = await Promise.race([prompt, timeout]);
+
+  expect(result, h.output()).not.toBe("timeout");
+  expect(h.output()).toMatch(/Guardian plugin initialized/);
+  if (process.env.REPRO_DUMP) writeFileSync(process.env.REPRO_DUMP, h.output());
+}, 60000);

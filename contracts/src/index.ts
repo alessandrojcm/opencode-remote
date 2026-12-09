@@ -17,6 +17,8 @@ export {
 
 export { BrainSecretsRpc, SecretName } from "./brain-secrets.ts";
 
+export { SandboxNetwork } from "./sandbox-network.ts";
+
 export {
   BlueprintSummary,
   BrainLifecycleRpc,

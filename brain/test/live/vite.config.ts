@@ -10,7 +10,11 @@ export default defineConfig({
       "test/live/spawner.ts",
       "test/live/fs-agent.ts",
       "test/live/watcher.ts",
+      "test/live/network.ts",
     ],
     testTimeout: 60000,
+    // One file at a time: the suites share the Brain's ssh ControlPath, and network.ts closes
+    // the master (`ssh -O exit`), which would cut another file's sessions mid-test.
+    fileParallelism: false,
   },
 });

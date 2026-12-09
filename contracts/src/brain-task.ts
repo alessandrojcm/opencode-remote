@@ -18,7 +18,7 @@ export const HoldInfo = Schema.Struct({
   purpose: Schema.optional(Schema.String),
   /** When the hold ends unless its owner renews it (ISO 8601). */
   expiresAt: Schema.String,
-  /** The Sprite Task that carries it. */
+  /** The Sprite-side hold name that carries it (its Sprite Task on Sprites 1). */
   task: Schema.String,
 });
 

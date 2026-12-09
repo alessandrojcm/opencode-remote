@@ -39,3 +39,15 @@ Today a "Sandbox provider" spans two seams, and only one of them is provider-neu
 ## References
 
 [ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), [Sprites integration](../../../sprites/README.md), [Brain README](../../../brain/README.md).
+
+## Comments
+
+### 2026-12-08: transport part landed with ticket 63
+
+- `Seams.layer` takes `transports` (a `SandboxTransports` Layer) as an option. `server.ts` picks it through `spriteTransports` from `BRAIN_SANDBOX_TRANSPORT`. A new transport kind still needs a case there, so swapping through config alone is not yet done.
+- `SANDBOX_PATH` is gone. Each transport owns its PATH (`SshTarget.path`, and routes-file `ssh.path`), and `/.sprite` now appears only in `routing/sprites-transport.ts` and provisioning scripts.
+- `transport.test.ts` runs the contract against `layer`, `layerLocal` and `sprites-internal`.
+- Not done:
+  - the provider-neutral lifecycle seam;
+  - the Sandbox host requirements doc;
+  - `base-setup.ts` `PROFILE_REGION` still naming `/.sprite/bin`.

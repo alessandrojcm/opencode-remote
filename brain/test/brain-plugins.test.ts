@@ -9,7 +9,7 @@ import { afterAll, describe, expect, test } from "vite-plus/test";
 import { BrainPluginGuard, guardOperations } from "../src/brain-plugins/guard.ts";
 import { BRAIN_HOST_VERSION, BrainHost } from "../src/brain-plugins/host.ts";
 import { BrainPlugins } from "../src/brain-plugins/loader.ts";
-import { SpriteTasks } from "../src/holds/sprite-tasks.ts";
+import { SpriteHolds } from "../src/holds/sprite-holds.ts";
 import { TaskHolds } from "../src/holds/task-holds.ts";
 
 const directory = mkdtempSync(path.join(tmpdir(), "brain-plugins-"));
@@ -114,7 +114,7 @@ const host = Layer.effect(
       },
     });
   }),
-).pipe(Layer.provide(TaskHolds.layer()), Layer.provide(SpriteTasks.layerMemory));
+).pipe(Layer.provide(TaskHolds.layer()), Layer.provide(SpriteHolds.layerMemory));
 
 pluginFile("a-probe.mjs", "brain.probe", "probe-1");
 

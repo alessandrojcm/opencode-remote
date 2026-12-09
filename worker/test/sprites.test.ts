@@ -1,211 +1,148 @@
 // Tests run Effects at the Vitest boundary (`Effect.runPromise`), and the fake `fetch`es implement
 // fetch's Promise contract; both are outside the Effect architecture rules' scope.
-import { Sprites } from "@remote-opencode/sprites";
+import { ExecSocket, Sprites, type ExecCall, type ExecResponder } from "@remote-opencode/sprites";
 import { Effect, Layer, Redacted, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
-import { SpriteExec, type ExecCall } from "../src/sprites-exec.ts";
+import { describe, expect, it } from "vite-plus/test";
+import { EXEC_TOKEN, execContract, execThrough } from "../../sprites/test/exec-contract.ts";
+import { spriteResponse } from "../../sprites/test/fake-sprites-api.ts";
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-const credential = { prefix: "sbx-", token: Redacted.make("exec-secret") } as const;
-
-/** What the fake Sprite does with an upgrade: accept it, or refuse with an error echoing the token. */
-type Answer = "accept" | "refuse";
-
-interface Implementation {
-  readonly name: string;
-  /** A SpriteExec Layer whose Sprite answers every upgrade with `answer`, recording calls. */
-  readonly sprite: (answer: Answer) => {
-    readonly layer: Layer.Layer<SpriteExec>;
-    readonly calls: Array<ExecCall>;
-    /** The Sprite's end of the socket, for sending frames to the caller. */
-    readonly remote: WebSocket;
-  };
-}
-
-const socketPair = () => {
-  const pair = new WebSocketPair();
-  pair[1].accept();
-
-  return [pair[0], pair[1]] as const;
-};
-
-/** Production Layer with the platform `fetch` replaced. */
+/** `ExecSocket.layerFetch` with the platform `fetch` replaced. */
 const withFetch = (fetch: typeof globalThis.fetch) =>
-  SpriteExec.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)));
+  ExecSocket.layerFetch.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)));
 
-const upgrade: Implementation = {
-  name: "layer (fetch upgrade)",
-  sprite: (answer) => {
-    const calls: Array<ExecCall> = [];
-    const [local, remote] = socketPair();
+const callOf = (url: URL): ExecCall => {
+  const [first, ...rest] = url.searchParams.getAll("cmd");
 
-    const layer = withFetch((input) => {
-      const url = new URL(input instanceof Request ? input.url : input);
-      const [command, ...rest] = url.searchParams.getAll("cmd");
-      calls.push({
-        name: decodeURIComponent(url.pathname.split("/")[3]!),
-        command: [command!, ...rest],
-      });
-
-      return answer === "refuse"
-        ? Promise.reject(new Error("Bearer exec-secret"))
-        : Promise.resolve(new Response(null, { status: 101, webSocket: local }));
-    });
-
-    return { layer, calls, remote };
-  },
+  return { name: decodeURIComponent(url.pathname.split("/")[3]!), command: [first!, ...rest] };
 };
 
-const memory: Implementation = {
-  name: "layerTest",
-  sprite: (answer) => {
-    const calls: Array<ExecCall> = [];
-    const [local, remote] = socketPair();
+/**
+ * A Sprite behind a real workerd socket pair: it collects stdin frames until end-of-stdin, then
+ * answers with `respond`'s output and exit frames, or closes without one.
+ */
+const upgradeTo = (respond: ExecResponder) =>
+  withFetch(async (input) => {
+    const call = callOf(new URL(input instanceof Request ? input.url : input));
+    const pair = new WebSocketPair();
+    const remote = pair[1];
+    const stdin: Uint8Array[] = [];
+    const encoder = new TextEncoder();
 
-    const layer = SpriteExec.layerTest((call) =>
-      Effect.suspend(() => {
-        calls.push(call);
+    // Binary frames arrive as Blobs at this compatibility date unless asked for ArrayBuffers.
+    remote.binaryType = "arraybuffer";
+    remote.accept();
+    remote.addEventListener("message", (event) => {
+      if (!(event.data instanceof ArrayBuffer)) return;
 
-        return answer === "refuse"
-          ? Effect.fail(new Error("Bearer exec-secret"))
-          : Effect.succeed(local);
-      }),
-    );
+      const frame = new Uint8Array(event.data);
 
-    return { layer, calls, remote };
-  },
-};
+      if (frame[0] === 0) stdin.push(frame.slice(1));
 
-const open = (layer: Layer.Layer<SpriteExec>, name: string, argv: readonly string[]) =>
-  Effect.runPromise(
-    Effect.gen(function* () {
-      const exec = yield* SpriteExec;
+      if (frame[0] !== 4) return;
 
-      return yield* exec.open(credential, name, argv);
-    }).pipe(Effect.scoped, Effect.result, Effect.provide(layer)),
-  );
+      const reply = respond({ ...call, stdin: new Uint8Array(stdin.flatMap((each) => [...each])) });
 
-/** The data of the next message `ws` receives once `send` has run. */
-const nextMessage = (ws: WebSocket, send: () => void) =>
-  Effect.callback<ArrayBuffer>((resume) => {
-    ws.addEventListener("message", (event) => resume(Effect.succeed(event.data)));
-    send();
-  });
+      if (!reply) return remote.close(1011, "dropped");
 
-for (const implementation of [upgrade, memory]) {
-  describe(`SpriteExec contract: ${implementation.name}`, () => {
-    it("refuses cross-prefix names and malformed commands before any upgrade", async () => {
-      const { layer, calls } = implementation.sprite("accept");
+      remote.send(JSON.stringify({ type: "session_info", tty: false }));
 
-      for (const [name, argv] of [
-        ["brain-one", ["true"]],
-        ["sbx-one", []],
-        ["sbx-one", ["bad\0command"]],
+      for (const [stream, text] of [
+        [1, reply.stdout],
+        [2, reply.stderr],
       ] as const)
-        expect(Result.isFailure(await open(layer, name, argv))).toBe(true);
+        if (text) remote.send(new Uint8Array([stream, ...encoder.encode(text)]));
 
-      expect(calls).toEqual([]);
+      remote.send(new Uint8Array([3, reply.exitCode ?? 0]));
+      remote.close(1000, "exited");
     });
 
-    it("reports a refused upgrade without retaining secrets", async () => {
-      const { layer, calls } = implementation.sprite("refuse");
-      const failed = await open(layer, "sbx-one", ["true"]);
-
-      expect(calls).toEqual([{ name: "sbx-one", command: ["true"] }]);
-      expect(Result.getFailure(failed)).toMatchObject({ value: { reason: "upstream" } });
-      expect(JSON.stringify(failed)).not.toContain("exec-secret");
-    });
-
-    it("receives binary output and closes the socket with its scope", async () => {
-      const { layer, calls, remote } = implementation.sprite("accept");
-
-      const socket = await Effect.runPromise(
-        Effect.gen(function* () {
-          const exec = yield* SpriteExec;
-          const ws = yield* exec.open(credential, "sbx-one", ["printf", "hello & world"]);
-
-          const data = yield* nextMessage(ws, () => remote.send(new Uint8Array([1, 104, 105])));
-
-          expect([...new Uint8Array(data)]).toEqual([1, 104, 105]);
-
-          return ws;
-        }).pipe(Effect.scoped, Effect.provide(layer)),
-      );
-
-      expect(socket.readyState).not.toBe(WebSocket.OPEN);
-      expect(calls).toEqual([{ name: "sbx-one", command: ["printf", "hello & world"] }]);
-      remote.close();
-    });
+    return new Response(null, { status: 101, webSocket: pair[0] });
   });
-}
 
-describe("SpriteExec.layer", () => {
-  it("upgrades with the restricted Bearer token, without following redirects", async () => {
-    const [local, remote] = socketPair();
+execContract("layerFetch", upgradeTo);
+
+describe("ExecSocket.layerFetch", () => {
+  it("upgrades with the Bearer token, without following redirects", async () => {
     let outgoing: Request | undefined;
 
-    const layer = withFetch((input, init) => {
+    const sockets = withFetch(async (input, init) => {
       outgoing = new Request(input, init);
 
-      return Promise.resolve(new Response(null, { status: 101, webSocket: local }));
+      return new Response(null, { status: 101, webSocket: pairedSprite() });
     });
 
-    expect(Result.isSuccess(await open(layer, "sbx-one", ["printf", "hello & world"]))).toBe(true);
+    expect(Result.isSuccess(await execThrough(sockets, ["printf", "hello & world"]))).toBe(true);
 
     const url = new URL(outgoing!.url);
     expect(url.origin + url.pathname).toBe("https://api.sprites.dev/v1/sprites/sbx-one/exec");
     expect(url.searchParams.getAll("cmd")).toEqual(["printf", "hello & world"]);
     expect(url.searchParams.get("path")).toBe("printf");
     expect(url.searchParams.get("stdin")).toBe("true");
-    expect(outgoing!.headers.get("Authorization")).toBe("Bearer exec-secret");
+    expect(outgoing!.headers.get("Authorization")).toBe(`Bearer ${EXEC_TOKEN}`);
     expect(outgoing!.headers.get("Upgrade")).toBe("websocket");
     expect(outgoing!.redirect).toBe("manual");
-    remote.close();
   });
 
-  it("treats a non-upgrade response as upstream failure without retaining its body", async () => {
-    for (const status of [200, 302, 401, 403]) {
-      const layer = withFetch(() =>
-        Promise.resolve(new Response("Bearer exec-secret", { status })),
-      );
+  it("treats a refused or failed upgrade as upstream failure without its body", async () => {
+    for (const answer of [200, 302, 401, 403, "throw"] as const) {
+      const sockets = withFetch(async () => {
+        if (answer === "throw") throw new Error(`Bearer ${EXEC_TOKEN}`);
 
-      const failed = await open(layer, "sbx-one", ["true"]);
+        return new Response(`Bearer ${EXEC_TOKEN}`, { status: answer });
+      });
+
+      const failed = await execThrough(sockets, ["true"]);
 
       expect(Result.getFailure(failed)).toMatchObject({ value: { reason: "upstream" } });
-      expect(JSON.stringify(failed)).not.toContain("exec-secret");
+      expect(JSON.stringify(failed)).not.toContain(EXEC_TOKEN);
     }
   });
 });
 
-it("runs the real SDK in workerd using restricted Bearer headers and private creation", async () => {
+/** The client's end of a socket whose Sprite exits 0 at end-of-stdin. */
+function pairedSprite() {
+  const pair = new WebSocketPair();
+  pair[1].binaryType = "arraybuffer";
+  pair[1].accept();
+  pair[1].addEventListener("message", (event) => {
+    if (event.data instanceof ArrayBuffer && new Uint8Array(event.data)[0] === 4) {
+      pair[1].send(new Uint8Array([3, 0]));
+      pair[1].close(1000, "exited");
+    }
+  });
+
+  return pair[0];
+}
+
+it("runs the generated client in workerd with the Bearer token and private creation", async () => {
   const calls: Request[] = [];
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+
+  const fetch: typeof globalThis.fetch = async (input, init) => {
     calls.push(new Request(input, init));
 
-    return Response.json({
-      id: "sprite-1",
-      name: "sbx-worker",
-      status: "cold",
-      labels: ["sandbox"],
-    });
-  });
+    return Response.json(
+      spriteResponse({ id: "sprite-1", name: "sbx-worker", status: "cold", labels: ["sandbox"] }),
+      { status: 201 },
+    );
+  };
 
   const created = Effect.gen(function* () {
     const sprites = yield* Sprites;
 
     return yield* sprites.create("sbx-worker", ["sandbox"]);
-  }).pipe(Effect.provide(Sprites.layer({ prefix: "sbx-", token: Redacted.make("fixture-sbx") })));
+  }).pipe(
+    Effect.provide(
+      Sprites.layer({ prefix: "sbx-", token: Redacted.make("fixture-sbx") }).pipe(
+        Layer.provide(withFetch(fetch)),
+        Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+      ),
+    ),
+  );
 
-  expect(await Effect.runPromise(created)).toMatchObject({
-    name: "sbx-worker",
-  });
+  expect(await Effect.runPromise(created)).toMatchObject({ name: "sbx-worker" });
   expect(calls).toHaveLength(1);
   expect(calls[0]!.headers.get("Authorization")).toBe("Bearer fixture-sbx");
-  expect(calls[0]!.headers.get("User-Agent")).toBe("sprites-js/0.2.3");
   expect(await calls[0]!.json()).toEqual({
     name: "sbx-worker",
     url_settings: { auth: "sprite", private_access: "admins" },

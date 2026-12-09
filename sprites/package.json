@@ -7,8 +7,7 @@
     ".": {
       "types": "./dist/index.d.mts",
       "default": "./dist/index.mjs"
-    },
-    "./metadata": "./src/metadata.ts"
+    }
   },
   "scripts": {
     "build": "vp pack",
@@ -17,7 +16,11 @@
     "test:live": "node test/live-smoke.ts"
   },
   "dependencies": {
-    "@fly/sprites": "0.2.3",
+    "@remote-opencode/sprites-api": "workspace:*",
     "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "4.1.0",
+    "typescript": "7.0.2"
   }
 }

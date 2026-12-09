@@ -128,6 +128,11 @@ guessing a version or destroying it.
    Do not install Doppler, GitHub, model-provider or Sprites management tokens in
    the Sandbox. Keep existing GitHub Connector base setup; Doppler/Secrets
    Connector admission requires explicit Project selection.
+   On Sprites 2 the Sandbox is a fork of the Brain-prepared template, which already
+   carries sshd, rsync, the pinned fs agent and fnox; base setup finds them in place
+   ([brain/README.md](../brain/README.md#projects-and-blueprint-builds)). The template
+   holds product prerequisites only: Blueprints customise each Sandbox after the fork,
+   never the template.
 2. **Blueprint installation:** run the captured install script with public inputs
    and no Project Secrets; the repository has not been checked out yet.
 3. **Checkout/restore:** clone the repository, or restore all Working copies at

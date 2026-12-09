@@ -10,8 +10,7 @@ import {
 } from "./brain-relay.ts";
 import { ConfigRecovery } from "./config-recovery.ts";
 import { openCodeSecret } from "./opencode-credential.ts";
-import { SpriteExec } from "./sprites-exec.ts";
-import { Sprites } from "@remote-opencode/sprites";
+import { ExecSocket, Sprites } from "@remote-opencode/sprites";
 
 /** The bindings workerd passes to this invocation's `fetch`; provided per request. */
 export class WorkerEnv extends Context.Service<WorkerEnv, Env>()("@remote-opencode/WorkerEnv") {}
@@ -79,7 +78,7 @@ const relayRequest = Effect.fn("Worker.relay")(function* (
   yield* verifyJwt(request);
   const env = yield* WorkerEnv;
 
-  if (!env.BRAIN_ORIGIN || !env.BRAIN_SPRITE_TOKEN || !env.BRAIN_PASSWORD)
+  if (!env.BRAIN_ORIGIN || !env.BRAIN_RELAY_TOKEN || !env.BRAIN_PASSWORD)
     return yield* new GatewayError({ status: 503 });
   const web = yield* HttpServerRequest.toWeb(request);
 
@@ -87,7 +86,8 @@ const relayRequest = Effect.fn("Worker.relay")(function* (
     Effect.provide(
       BrainRelay.layer({
         origin: env.BRAIN_ORIGIN,
-        token: Redacted.make(env.BRAIN_SPRITE_TOKEN),
+        // Proxy-only: it opens the Brain's private URL and nothing else.
+        token: Redacted.make(env.BRAIN_RELAY_TOKEN),
         password: Redacted.make(env.BRAIN_PASSWORD),
       }),
     ),
@@ -131,6 +131,7 @@ const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
       );
     }
 
+    // Recovery execs on the Brain, which the relay's proxy-only token cannot: it needs its own.
     if (!env.BRAIN_SPRITE_NAME || !env.BRAIN_SPRITE_TOKEN || !env.BRAIN_ORIGIN)
       return yield* new GatewayError({ status: 503 });
 
@@ -139,7 +140,7 @@ const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
     const recovery = yield* ConfigRecovery.pipe(
       Effect.provide(
         ConfigRecovery.layer(env.BRAIN_SPRITE_NAME, env.BRAIN_ORIGIN, credential).pipe(
-          Layer.provide(Layer.merge(SpriteExec.layer, Sprites.layer(credential))),
+          Layer.provide(Sprites.layer(credential).pipe(Layer.provide(ExecSocket.layerFetch))),
         ),
       ),
     );

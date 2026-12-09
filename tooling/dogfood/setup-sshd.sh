@@ -31,10 +31,14 @@ sudo chown sprite:sprite "$config_dir" "$host_key" "$host_public_key" "$authoriz
 # first opens an extra connection that never authenticates. OpenSSH (9.8+) penalises
 # those, so a burst of new connections blocks all Sandbox ssh for 16 s, which shows up
 # behind the proxy as a hang rather than an error. The listener is loopback-only and key-only,
-# reached only through the authenticated proxy (ticket 53).
+# reached only through the authenticated proxy (ticket 53). MaxSessions/MaxStartups allow the
+# Brain's multiplexed bursts, and ClientAlive* drops a sleeping Brain's connections. This is the
+# same config as brain/src/lifecycle/provisioner.ts (SSHD_CONFIG), which also serves the Sprites 2
+# internal-network listener.
+listen_address=127.0.0.1
 cat > "$config" <<EOF
 Port 2222
-ListenAddress 127.0.0.1
+ListenAddress $listen_address
 HostKey $host_key
 AuthorizedKeysFile $authorized_keys
 PidFile $config_dir/sshd.pid
@@ -48,6 +52,10 @@ UsePAM yes
 PermitEmptyPasswords no
 UseDNS no
 PerSourcePenalties no
+MaxSessions 128
+MaxStartups 64:30:256
+ClientAliveInterval 30
+ClientAliveCountMax 4
 X11Forwarding no
 PrintMotd no
 Subsystem sftp internal-sftp

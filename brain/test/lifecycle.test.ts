@@ -14,7 +14,7 @@ import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { type Duration, Effect, Layer, Ref, Schema } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../src/config-repos/config-repos.ts";
-import { SpriteTasks } from "../src/holds/sprite-tasks.ts";
+import { SpriteHolds } from "../src/holds/sprite-holds.ts";
 import { TaskHolds } from "../src/holds/task-holds.ts";
 import { SandboxBaseSetup } from "../src/lifecycle/base-setup.ts";
 import { Blueprints } from "../src/lifecycle/blueprints.ts";
@@ -147,7 +147,7 @@ interface Seams {
   readonly store?: Layer.Layer<ProjectStore>;
 }
 
-const tasks = Layer.fresh(SpriteTasks.layerMemory);
+const tasks = Layer.fresh(SpriteHolds.layerMemory);
 
 function layer(at: World, seams: Seams = {}) {
   const configPaths = {

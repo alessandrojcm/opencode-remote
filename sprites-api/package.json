@@ -1,0 +1,26 @@
+{
+  "name": "@remote-opencode/sprites-api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    }
+  },
+  "scripts": {
+    "generate": "node scripts/generate.ts",
+    "build": "node scripts/generate.ts && vp pack",
+    "typecheck": "node scripts/generate.ts && tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@effect/openapi-generator": "4.1.0",
+    "@effect/platform-node": "4.1.0",
+    "@types/node": "26.6.6",
+    "typescript": "7.0.2"
+  }
+}

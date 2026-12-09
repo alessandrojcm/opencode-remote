@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Ref, Schema, Stream } from "effect";
 import { SandboxFsAgent } from "../files/sandbox-fs-agent.ts";
-import { SANDBOX_PATH, SandboxTransports } from "../routing/transport.ts";
+import { SandboxTransports } from "../routing/transport.ts";
 
 /** Product base setup failed on a Sandbox: fatal, the Project is not usable. Credential-safe. */
 export class BaseSetupError extends Schema.TaggedError<BaseSetupError>()("BaseSetupError", {
@@ -79,7 +79,6 @@ export const PROFILE_REGION = [
  */
 export const BASE_SETUP = [
   "set -eu",
-  SANDBOX_PATH,
   `version=${FNOX_VERSION}`,
   'bin="$HOME/.local/bin"',
   'mkdir -p "$bin"',

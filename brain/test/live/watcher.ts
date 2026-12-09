@@ -1,6 +1,4 @@
-import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { promisify } from "node:util";
 import { NodeFileSystem } from "@effect/platform-node";
 import { Watcher } from "@opencode/core/filesystem/watcher";
 import { Effect, Fiber, Layer, ManagedRuntime, Stream } from "effect";
@@ -8,23 +6,19 @@ import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { routedWatcherLayer } from "../../src/routing/watcher.ts";
 import { ProjectRouteStore, SandboxRouter } from "../../src/routing/router.ts";
 import { BrainSpawner } from "../../src/routing/spawner.ts";
-import { SandboxTransports, shq } from "../../src/routing/transport.ts";
+import { shq } from "../../src/routing/transport.ts";
 import { agentBackend, TestBrainProcess } from "../files.ts";
 import { liveFsAgent } from "./fs-agent-package.ts";
+import { liveSandbox, liveSsh, liveTransports } from "./transport.ts";
 
 /**
  * Opt-in acceptance for the routed OpenCode Watcher service replacement. It writes only to a
  * fresh temporary directory on a real Sandbox, receives that Sandbox's event through the routed
  * fs-agent backend, then interrupts the subscription before deleting the directory.
  */
-const name = process.env.BRAIN_LIVE_SANDBOX;
+const name = liveSandbox;
 
-if (!name) throw new Error("BRAIN_LIVE_SANDBOX (a Sandbox ssh host alias) is required");
-
-const run = promisify(execFile);
-
-const ssh = async (line: string) =>
-  (await run("ssh", ["-T", "-o", "BatchMode=yes", name, line], { encoding: "utf8" })).stdout;
+const ssh = liveSsh;
 
 const pause = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -45,7 +39,7 @@ describe(`routed watcher on live Sandbox ${name}`, () => {
   let directory = "";
   let file = "";
 
-  const transports = SandboxTransports.layer().pipe(
+  const transports = liveTransports.pipe(
     Layer.provideMerge(Layer.mergeAll(BrainSpawner.layer, TestBrainProcess, NodeFileSystem.layer)),
   );
 

@@ -16,17 +16,20 @@
     "@alessandrojcm/remote-opencode-fs-agent": "workspace:0.3.0",
     "@bgotink/kdl": "0.4.1",
     "@effect/platform-node": "4.1.0",
-    "@opencode/core": "2.4.3",
-    "@opencode/plugin": "2.4.3",
-    "@opencode/schema": "2.4.3",
-    "@opencode/server": "2.4.3",
-    "@opencode/util": "2.4.3",
+    "@opencode/core": "2.5.0",
+    "@opencode/plugin": "2.5.0",
+    "@opencode/schema": "2.5.0",
+    "@opencode/server": "2.5.0",
+    "@opencode/util": "2.5.0",
     "@remote-opencode/contracts": "workspace:*",
     "@remote-opencode/sandbox": "workspace:*",
     "@remote-opencode/sprites": "workspace:*",
+    "@typescript/typescript6": "6.0.2",
     "effect": "4.1.0",
     "glob": "13.0.5",
-    "smol-toml": "1.9.0",
-    "typescript": "6.0.3"
+    "smol-toml": "1.9.0"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
   }
 }
