@@ -363,13 +363,14 @@ try {
   await run(sdk.checkpoint(sandbox, "t63"));
   await run(sdk.fork(sandbox, "t63", fork));
 
-  const key = "/home/sprite/.config/remote-opencode/sshd/ssh_host_ed25519_key.pub";
+  const key = "/home/sprite/.config/remote-opencode/sshd/ssh_host_ed25519_key";
 
   const [template, forked] = await Promise.all([
-    bash(sandbox, `cat ${key}`),
+    bash(sandbox, `cat ${key}.pub`),
     bash(
       fork,
-      `for i in $(seq 30); do [ "$(cat ${key}.owner 2>/dev/null)" = "$(hostname)" ] && break; sleep 1; done; cat ${key}.owner; cat ${key}`,
+      // The owner marker sits beside the private key (`provisioner.ts`), not the `.pub`.
+      `for i in $(seq 30); do [ "$(cat ${key}.owner 2>/dev/null)" = "$(hostname)" ] && break; sleep 1; done; cat ${key}.owner; cat ${key}.pub`,
     ),
   ]);
 
@@ -377,7 +378,7 @@ try {
   note("forkKeyOwner", forked.trim().split("\n")[0]);
   note("forkLabels", (await run(sdk.get(fork))).labels);
   note("forkService", await run(sdk.getService(fork, SSHD_SERVICE)));
-  note("forkKeyFiles", await bash(fork, `ls -l ${key.replace(/\.pub$/, "")}*; hostname`));
+  note("forkKeyFiles", await bash(fork, `ls -l ${key}*; hostname`));
 } catch (error) {
   failure = error;
   // Credential-safe: SpritesErrors carry only a reason and the API's error code.
