@@ -3,11 +3,15 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:/.sprite/bin:$PATH"
 
-[[ $# -eq 1 && "$1" = /* ]] || {
-  echo "usage: bash setup-sshd.sh /absolute/owned/config/directory" >&2
+# `internal` (Sprites 2): listen on every address as a TCP Sprite service, which only Sprites
+# granted by the org label grant reach (`sshd--<sprite>.sprite.internal:2222`); `sprite proxy`
+# does not exist there. Without it, loopback behind `sprite proxy` (Sprites 1).
+[[ ( $# -eq 1 || ( $# -eq 2 && "$2" == internal ) ) && "$1" = /* ]] || {
+  echo "usage: bash setup-sshd.sh /absolute/owned/config/directory [internal]" >&2
   exit 64
 }
 config_dir=$1
+network=${2:-loopback}
 mkdir -p "$config_dir"
 chmod 700 "$config_dir"
 
@@ -36,6 +40,7 @@ sudo chown sprite:sprite "$config_dir" "$host_key" "$host_public_key" "$authoriz
 # same config as brain/src/lifecycle/provisioner.ts (SSHD_CONFIG), which also serves the Sprites 2
 # internal-network listener.
 listen_address=127.0.0.1
+[[ "$network" == internal ]] && listen_address=0.0.0.0
 cat > "$config" <<EOF
 Port 2222
 ListenAddress $listen_address
@@ -74,6 +79,17 @@ install -d -m 755 /run/sshd
 exec /usr/sbin/sshd -D -e -f "$1"
 EOF
 chmod 700 "$startup"
+
+if [[ "$network" == internal ]]; then
+  # Sprites 2's `create` replaces an existing definition; the org grant names service `sshd`.
+  sprite-env services create sshd \
+    --cmd /usr/bin/sudo \
+    --args "/bin/bash,$startup,$config" \
+    --dir "$HOME" \
+    --port 2222 --protocol tcp >/dev/null
+  sprite-env services restart sshd >/dev/null
+  exit 0
+fi
 
 # The installed runtime does not update a running Service's args on `create`.
 # Recreate only this owned Service definition; keys and logs remain untouched.

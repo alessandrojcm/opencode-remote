@@ -28,6 +28,7 @@ import {
   runtimeDirectory,
   run,
   settings,
+  sshConfiguration,
   stageRuntime,
   verify,
   type Command,
@@ -446,4 +447,149 @@ fi
   expect(commands).toContain("services delete sshd");
   expect(commands).not.toContain("services stop sshd");
   expect(commands).toContain(`/bin/bash,${config}/start-sshd.sh,${config}/sshd_config`);
+});
+
+const internal = settings({
+  DOGFOOD_ORG: "example-sprites-2",
+  DOGFOOD_TRANSPORT: "sprites-internal",
+});
+
+test("Sprites 2 targets are explicit, and an unknown transport is refused", () => {
+  expect(selected.transport).toBe("sprite-proxy");
+  expect(internal.transport).toBe("sprites-internal");
+  expect(() => settings({ DOGFOOD_TRANSPORT: "native-ssh" })).toThrow();
+});
+
+test("Sprites 2 creates each Sprite with the label the org sshd grant joins", () => {
+  const calls: string[][] = [];
+
+  const command: Command = (_program, args) => {
+    calls.push([...args]);
+
+    return "";
+  };
+
+  ensureSprite(command, internal, internal.brain, owner);
+  ensureSprite(command, internal, internal.sandbox, owner);
+  const creates = calls.filter((args) => args[0] === "create");
+  expect(creates[0]).toEqual(expect.arrayContaining(["--label", "remote-opencode-brain"]));
+  expect(creates[1]).toEqual(expect.arrayContaining(["--label", "remote-opencode-sandbox"]));
+  expect(creates[0]?.at(-1)).toBe(internal.brain);
+});
+
+test("Sprites 2 reaches the Sandbox's sshd over the internal network, with no proxy or token", () => {
+  const { config } = sshConfiguration(internal, "ssh-ed25519 AAAATESTKEY test");
+  expect(config).toContain(`HostName sshd--${internal.sandbox}.sprite.internal`);
+  expect(config).toContain(`HostKeyAlias ${internal.sandbox}`);
+  expect(config).toContain("ControlPath /tmp/ro-%C");
+  expect(config).not.toContain("ProxyCommand");
+  expect(sshConfiguration(selected, "k").config).toContain("ProxyCommand");
+});
+
+test("Sprites 2 bootstrap keeps the root token local and installs the Brain's child through the admin tool", () => {
+  const calls: Array<{ program: string; args: readonly string[]; input?: string }> = [];
+
+  const command: Command = (program, args, input) => {
+    calls.push({ program, args, input });
+
+    if (program === "tar") {
+      execFileSync(program, args);
+
+      return "";
+    }
+
+    if (args[0] === "rev-parse") return "a".repeat(40);
+
+    if (args.at(-1)?.includes(".pub")) return "ssh-ed25519 AAAATESTKEY test";
+
+    if (args.at(-1)?.includes("test -s")) return "absent";
+
+    return "";
+  };
+
+  provision(command, internal, { ...internal, owner }, runtimeFixture(), "root-token");
+  expect(calls.some((call) => call.input === "root-token")).toBe(false);
+  expect(JSON.stringify(calls.map((call) => call.args))).not.toContain("root-token");
+  const admin = calls.flatMap((call) => (call.program === "env" ? [call.args.slice(-2)] : []));
+  expect(admin).toEqual([
+    [expect.stringMatching(/sprites-tokens\.ts$/), "setup"],
+    ["rotate", "brain"],
+  ]);
+  const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
+  expect(lines).toContain("setup-sshd.sh '/home/sprite/.config/remote-opencode-dogfood' internal");
+  expect(lines).toContain("sprite-env services create http ");
+  expect(lines).not.toContain("sandbox-proxy");
+  // Pushed files are root-owned on Sprites 2 until handed to the Sprite user.
+  expect(lines).toContain(`sudo chown sprite:sprite '${configDirectory}/routes.json'`);
+});
+
+test("an installed Brain child is not minted again by a rerun", () => {
+  const programs: string[][] = [];
+
+  const command: Command = (program, args) => {
+    if (program === "env") programs.push([...args]);
+
+    if (program === "tar") execFileSync(program, args);
+
+    if (args[0] === "rev-parse") return "a".repeat(40);
+
+    if (args.at(-1)?.includes(".pub")) return "ssh-ed25519 AAAATESTKEY test";
+
+    if (args.at(-1)?.includes("test -s")) return "present";
+
+    if (args.at(-1)?.includes("/owner")) return owner;
+
+    return "";
+  };
+
+  provision(command, internal, { ...internal, owner }, runtimeFixture(), "root-token");
+  expect(programs.map((args) => args.at(-1))).toEqual(["setup"]);
+});
+
+test("Sprites 2 sshd listens for the internal network as a TCP Sprite service", () => {
+  const root = fixture();
+  const bin = path.join(root, "bin");
+  const config = path.join(root, "config");
+  const log = path.join(root, "services.log");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "sudo"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
+    mode: 0o700,
+  });
+  execFileSync("bash", [path.resolve("tooling/dogfood/setup-sshd.sh"), config, "internal"], {
+    env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
+  });
+  expect(readFileSync(path.join(config, "sshd_config"), "utf8")).toMatch(
+    /^ListenAddress 0\.0\.0\.0$/m,
+  );
+  const commands = readFileSync(log, "utf8");
+  expect(commands).toContain("services create sshd");
+  expect(commands).toContain("--port 2222 --protocol tcp");
+  expect(commands).not.toContain("services delete");
+});
+
+test("Brain Service entrypoint selects the Sprites 2 transport and keep-awake holds from its recorded file", () => {
+  const home = fixture();
+  const config = path.join(home, ".config", "remote-opencode-dogfood");
+  const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
+  mkdirSync(config, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+
+  for (const file of ["routes.json", "brain-password", "sandbox-token"])
+    writeFileSync(path.join(config, file), "x");
+  writeFileSync(path.join(config, "sandbox-transport"), "sprites-internal");
+  mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
+  writeFileSync(path.join(home, ".local", "bin", "mkdir"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  writeFileSync(
+    path.join(bin, "brain-service"),
+    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SANDBOX_TRANSPORT" "$BRAIN_SPRITE_HOLDS"\n',
+    { mode: 0o700 },
+  );
+
+  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: home },
+  });
+
+  expect(result.stdout).toBe("sprites-internal|keep-awake");
 });
