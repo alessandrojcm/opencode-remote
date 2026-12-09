@@ -31,7 +31,7 @@ import { NetAddress } from "effect/net";
 import { BRAIN_HOST_VERSION, BrainHost, OPENCODE_VERSION } from "./brain-plugins/host.ts";
 import { BrainPluginGuard } from "./brain-plugins/guard.ts";
 import { BrainPlugins, findPluginDirectory } from "./brain-plugins/loader.ts";
-import { SpriteTasks } from "./holds/sprite-tasks.ts";
+import { SpriteHolds } from "./holds/sprite-holds.ts";
 import { TaskHolds } from "./holds/task-holds.ts";
 import type { BrainConfig } from "./config.ts";
 import { ensureNodePluginRuntime } from "./plugins/runtime.ts";
@@ -497,8 +497,8 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
       Layer.provideMerge(TaskHolds.layer()),
       Layer.provide(
         Option.isSome(config.spriteApi)
-          ? SpriteTasks.layer(config.spriteApi.value)
-          : SpriteTasks.layerNone,
+          ? SpriteHolds.layerFor(config.spriteHolds, config.spriteApi.value)
+          : SpriteHolds.layerNone,
       ),
       Layer.provide(
         Layer.mergeAll(

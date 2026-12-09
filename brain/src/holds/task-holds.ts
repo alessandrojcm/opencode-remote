@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { type HoldInfo, type HoldOwner } from "@remote-opencode/contracts";
 import { Context, Duration, Effect, Layer, Ref, Schedule, Semaphore, type Scope } from "effect";
-import { isSpriteTaskName, SpriteTasks } from "./sprite-tasks.ts";
+import { isSpriteHoldName, SpriteHolds } from "./sprite-holds.ts";
 
 export interface AcquireOptions {
   /** How long the hold lasts without a renewal: an owner that stops renewing has abandoned it. */
@@ -11,7 +11,7 @@ export interface AcquireOptions {
 
 /**
  * The Brain's shared pause holds. Every consumer (turns, lifecycle work, pending logins, push
- * delivery) takes a hold here instead of calling the Tasks API itself, so holds outlive the
+ * delivery) takes a hold here instead of calling the Sprite runtime itself, so holds outlive the
  * plugin instance that took them: a reloaded plugin finds its holds still in place and renews
  * them, and work nobody renews expires on its own.
  */
@@ -30,10 +30,10 @@ export interface TaskHoldsInterface {
 }
 
 export interface TaskHoldsOptions {
-  /** How often live holds refresh their Sprite Task and expired ones are dropped (1 minute). */
+  /** How often live holds refresh their Sprite-side hold and expired ones are dropped (1 minute). */
   readonly heartbeat?: Duration.Input;
   /**
-   * The Sprite Task expiry each refresh sets, capped at the hold's own end (5 minutes): if the
+   * The Sprite-side expiry each refresh sets, capped at the hold's own end (5 minutes): if the
    * Brain dies, its holds free the Sprite this long after the last refresh at the latest.
    */
   readonly taskExpiry?: Duration.Input;
@@ -42,12 +42,12 @@ export interface TaskHoldsOptions {
 const key = (owner: HoldOwner) => `${owner.kind}\u0000${owner.id}`;
 
 /**
- * The Sprite Task name for an owner: `brain-<kind>-<id>` when the ID already uses the Tasks API's
- * lowercase, numeric, and dash alphabet, otherwise a readable normalized prefix plus a hash of
- * the exact owner, so two owners never share (and so never release) one Task.
+ * The Sprite-side hold name for an owner (its Sprite Task on Sprites 1): `brain-<kind>-<id>` when
+ * the ID already uses the lowercase, numeric, and dash alphabet, otherwise a readable normalized
+ * prefix plus a hash of the exact owner, so two owners never share (and so never release) one hold.
  */
-export function taskName(owner: HoldOwner) {
-  if (owner.id.length <= 120 && isSpriteTaskName(owner.id))
+export function holdName(owner: HoldOwner) {
+  if (owner.id.length <= 120 && isSpriteHoldName(owner.id))
     return `brain-${owner.kind}-${owner.id}`;
 
   const hash = createHash("sha256").update(key(owner)).digest("hex").slice(0, 16);
@@ -75,7 +75,7 @@ export class TaskHolds extends Context.Service<TaskHolds, TaskHoldsInterface>()(
     Layer.effect(
       TaskHolds,
       Effect.gen(function* () {
-        const tasks = yield* SpriteTasks;
+        const sprite = yield* SpriteHolds;
         const heartbeat = Duration.fromInputUnsafe(options.heartbeat ?? "1 minute");
 
         const taskExpiry = Duration.toMillis(
@@ -89,16 +89,16 @@ export class TaskHolds extends Context.Service<TaskHolds, TaskHoldsInterface>()(
         const now = Effect.clockWith((clock) => clock.currentTimeMillis);
 
         /**
-         * Refreshes one hold's Sprite Task, retrying briefly; a failure that outlasts the
+         * Refreshes one hold on the Sprite, retrying briefly; a failure that outlasts the
          * retries waits for the next heartbeat.
          */
         const refresh = (hold: Held, at: number) =>
-          tasks
-            .upsert(taskName(hold.owner), Duration.millis(Math.min(taskExpiry, hold.deadline - at)))
+          sprite
+            .hold(holdName(hold.owner), Duration.millis(Math.min(taskExpiry, hold.deadline - at)))
             .pipe(
               Effect.retry({ schedule: Schedule.exponential("200 millis"), times: 3 }),
               Effect.catch((error) =>
-                Effect.logWarning("Sprite Task refresh failed; retrying on the next heartbeat", {
+                Effect.logWarning("Sprite hold refresh failed; retrying on the next heartbeat", {
                   owner: hold.owner,
                   error: error.message,
                 }),
@@ -106,9 +106,9 @@ export class TaskHolds extends Context.Service<TaskHolds, TaskHoldsInterface>()(
             );
 
         const drop = (owner: HoldOwner) =>
-          tasks.remove(taskName(owner)).pipe(
+          sprite.release(holdName(owner)).pipe(
             Effect.catch((error) =>
-              Effect.logWarning("Sprite Task release failed; it expires on its own", {
+              Effect.logWarning("Sprite hold release failed; it expires on its own", {
                 owner,
                 error: error.message,
               }),
@@ -217,7 +217,7 @@ export class TaskHolds extends Context.Service<TaskHolds, TaskHoldsInterface>()(
                 const info = {
                   owner: hold.owner,
                   expiresAt: new Date(hold.deadline).toISOString(),
-                  task: taskName(hold.owner),
+                  task: holdName(hold.owner),
                 };
 
                 return hold.purpose === undefined ? info : { ...info, purpose: hold.purpose };

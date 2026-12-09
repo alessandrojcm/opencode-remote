@@ -151,7 +151,8 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
 | `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                    |
 | `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                    |
 | `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                               |
-| `BRAIN_SPRITE_API`                       | Tasks API socket, or `none`; default `/.sprite/api.sock` when it exists.                                     |
+| `BRAIN_SPRITE_API`                       | Sprite runtime socket for holds, or `none`; default `/.sprite/api.sock` when it exists.                      |
+| `BRAIN_SPRITE_HOLDS`                     | `tasks` (Sprites 1 Tasks API, the default) or `keep-awake` (Sprites 2 lease) on that socket.                 |
 | `BRAIN_SANDBOX_TOKEN_FILE`               | Optional existing private token file used by the Sandbox SSH ProxyCommand; never selected by an RPC caller.  |
 | `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                               |
 | `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`.      |
@@ -281,16 +282,33 @@ Only registered IDs are added back, so optional backup coordination is required 
 `brain.reset-tool` is never guarded.
 
 **Holds.** `TaskHolds` (`src/holds/`) is the one place that holds the Brain awake. Each owner
-(`{kind, id}`: `turn`/Session ID, `lifecycle`, `oauth`, `push`, …) gets its own Sprite Task
-`brain-<kind>-<id>` (plus a hash when the ID needs escaping), held until a deadline the owner renews (`acquire … { for }`), released by
-`release`, or dropped as abandoned once the deadline passes. A one-minute heartbeat refreshes each
-Task with a 5-minute expiry capped at the hold's deadline, so a dead Brain frees the Sprite within
-5 minutes. `SpriteTasks` is the Tasks API seam (`layer` over the socket, `layerMemory`,
-`layerNone` off a Sprite). `brain.task` (only its instance at `BRAIN_DIRECTORY` acts) acquires a
+(`{kind, id}`: `turn`/Session ID, `lifecycle`, `oauth`, `push`, …) gets its own Sprite-side hold
+named `brain-<kind>-<id>` (`holdName`, plus a hash when the ID needs escaping), held until a
+deadline the owner renews (`acquire … { for }`), released by `release`, or dropped as abandoned
+once the deadline passes. A one-minute heartbeat refreshes each hold with a 5-minute expiry
+(`taskExpiry`) capped at the hold's deadline, so a dead Brain frees the Sprite within 5 minutes.
+`SpriteHolds` is the runtime seam, chosen by `BRAIN_SPRITE_HOLDS`:
+
+- `layerTasks` (Sprites 1, the default until the dogfood Brain moves): one Sprite Task per name.
+- `layerKeepAwake` (Sprites 2, which has no Tasks API): the names and their ends stay in the
+  Layer, and every hold or release sets the Sprite's single keep-awake lease
+  (`POST /v1/self/keep-awake {duration_ms}`) to the furthest live end, at most an hour; the last
+  release `DELETE`s it. Because each end is at most `taskExpiry` past its last refresh, the lease
+  keeps the Tasks crash bound. `layerKeepAwakeClient` is the same over any `HttpClient`
+  (`test/fake-keep-awake.ts` is the in-memory socket).
+- `layerMemory` for tests and `layerNone` off a Sprite.
+
+`brain.task` (only its instance at `BRAIN_DIRECTORY` acts) acquires a
 turn's hold on `session.execution.started`, releases it when the execution ends, and every minute
 reconciles with the executing Sessions; on setup it rebuilds them, so a reload or a restart
-re-acquires the same Task name (an upsert) without releasing it first. Nothing releases holds on
+re-acquires the same hold name (an upsert) without releasing it first. Nothing releases holds on
 plugin unload. Its RPC `brain.task/holds` (`BrainTaskRpc` in contracts) lists every live hold.
+
+**Brain idle policy (Sprites 2).** The Brain keeps the runtime's default `auto_idle` with its 30 s
+`idle_timeout_ms` and relies on holds. Open client connections to its URL already keep it awake,
+holds cover the work that outlives a request (turns, builds, logins, pushes), and a longer timeout
+would only bill idle minutes. With `layerKeepAwake` the lease is the Sprite's only one, so nothing
+else on the Brain may write `/v1/self/keep-awake` (`sprite-env keep-awake`): last write wins.
 
 **Push delivery** is specified in [the push delivery contract](../docs/push-delivery.md).
 `src/push/protocol.ts` is its pure state machine (`step`, `restore`, `PushStore`), not yet wired to
@@ -338,8 +356,8 @@ delivered signal does not establish that such a command actually exited.
 crash may already have had side effects (a push, a migration, a deploy), and the resumed turn may
 run it again or not, depending on the model. Kills are `SIGKILL`, so a command gets no chance to
 clean up. Commands on a Sandbox the boot could not reach are not stopped. Holds are best effort
-too: a Tasks API failure is retried on the next heartbeat, and a Brain that dies leaves its
-Tasks to expire.
+too: a runtime hold failure is retried on the next heartbeat, and a Brain that dies leaves its
+Tasks or lease to expire.
 
 ## How routing works
 
