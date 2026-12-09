@@ -190,6 +190,7 @@ mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node toolin
 mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts rotate brain
 # Mint/rotate the relay's child: checks it opens <brain URL>/healthz, then installs it in the
 # Worker secret and the keychain, and revokes the old one (fnox's current BRAIN_RELAY_TOKEN).
+# --worker also needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) in the environment.
 mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> CLOUDFLARE_ACCOUNT_ID=<id> \
   RELAY_WORKER_NAME=remoteopencode-gateway-production-724is65c4ndkuwun \
   node tooling/sprites-tokens.ts rotate relay --worker --keychain
@@ -207,17 +208,17 @@ the installed one alone.
 **CI.** `.github/workflows/sprites-token-rotation.yml` runs monthly and on
 `workflow_dispatch`, never on `pull_request`, only from `main`, in the GitHub
 environment `sprites-admin`. That environment is limited to the `main` deployment
-branch and holds:
+branch and holds secret `SPRITES2_ROOT_TOKEN` (the root token) and variables
+`SPRITES_BRAIN` and `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token,
+which is all the workflow rotates.
 
-- secret `SPRITES2_ROOT_TOKEN` (the root token) and variables `SPRITES_BRAIN` and
-  `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token;
-- optional secret `RELAY_ROTATION_CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit on the
-  account) with variables `CLOUDFLARE_ACCOUNT_ID` and `RELAY_WORKER_NAME`: absent by
-  default, and only the User adds it. When present the workflow also rotates the
-  relay with `--worker`. CI cannot read the old relay token (Worker secrets are
-  write-only) or update the keychain, so it does not revoke the old one (it expires
-  at its TTL), and the keychain copy goes stale: run a local `rotate relay --worker
-  --keychain` before the next `infra:deploy`.
+The relay token is rotated locally only, with `rotate relay --worker --keychain`, at
+least once per TTL (`status` reports its expiry). CI could neither revoke the old one
+(Worker secrets are write-only, and `GET /v1/tokens` lists only root tokens, so a
+child's id would need storage of its own) nor update the keychain copy that
+`infra:deploy` sends, so a CI rotation would leave old tokens valid and let the next
+deploy reinstall one. `rotate relay` therefore refuses `--worker` without
+`--keychain`.
 
 ## Commands
 

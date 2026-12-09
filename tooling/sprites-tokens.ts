@@ -21,8 +21,10 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
  *   writes it atomically to the Brain's token file (the Brain reads it before every call), checks
  *   the file, then revokes the old token and confirms it is refused.
  * - `rotate relay` mints the relay's proxy-only child, checks it opens the Brain's URL, installs
- *   it in the Worker secret (`--worker`) and/or the operator's keychain (`--keychain`), then
- *   revokes the old one when its value is known (`BRAIN_RELAY_TOKEN`).
+ *   it in the operator's keychain (`--keychain`, the value `infra:deploy` sends) and, with
+ *   `--worker`, the Worker secret too, then revokes the old one when its value is known (fnox's
+ *   `BRAIN_RELAY_TOKEN`). It runs locally only: `--worker` needs `--keychain`, so the keychain is
+ *   the single source of truth and a later deploy never sends an older token.
  * - `status` reports each installed token's expiry and creation count, never its value.
  *
  * A minted token that fails before it is installed is revoked again. No token value is printed.
@@ -376,8 +378,7 @@ export const workerSecretSlot = (environment: NodeJS.ProcessEnv): TokenSlot => {
   const account = environment.CLOUDFLARE_ACCOUNT_ID ?? "";
   const script = environment.RELAY_WORKER_NAME ?? "";
 
-  const credential =
-    environment.RELAY_ROTATION_CLOUDFLARE_API_TOKEN ?? environment.CLOUDFLARE_API_TOKEN ?? "";
+  const credential = environment.CLOUDFLARE_API_TOKEN ?? "";
 
   return {
     name: "relay (Worker secret)",
@@ -387,7 +388,7 @@ export const workerSecretSlot = (environment: NodeJS.ProcessEnv): TokenSlot => {
         if (!account || !script || !credential)
           return yield* new AdminError({
             reason:
-              "--worker needs CLOUDFLARE_ACCOUNT_ID, RELAY_WORKER_NAME and RELAY_ROTATION_CLOUDFLARE_API_TOKEN",
+              "--worker needs CLOUDFLARE_ACCOUNT_ID, RELAY_WORKER_NAME and CLOUDFLARE_API_TOKEN",
           });
 
         const http = yield* HttpClient.HttpClient;
@@ -434,7 +435,7 @@ export const keychainSlot: TokenSlot = {
     ),
 };
 
-/** Installs into every slot in order; the first is the one whose previous value is revoked. */
+/** Installs into every slot in order; `previous` is the value `rotate` revokes afterwards. */
 export const relaySlot = (
   slots: readonly TokenSlot[],
   previous: Option.Option<Redacted.Redacted<string>>,
@@ -471,8 +472,11 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
         ...(flags.includes("--keychain") ? [keychainSlot] : []),
       ];
 
-      if (slots.length === 0)
-        return yield* new AdminError({ reason: "rotate relay needs --worker and/or --keychain" });
+      if (!flags.includes("--keychain"))
+        return yield* new AdminError({
+          reason:
+            "rotate relay needs --keychain (with --worker once the Worker exists): the keychain holds the value infra:deploy sends and the previous token to revoke",
+        });
 
       const previous = Option.map(
         Option.fromNullishOr(environment.BRAIN_RELAY_TOKEN || undefined),
@@ -520,7 +524,7 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
 
     return yield* new AdminError({
       reason:
-        "Usage: node tooling/sprites-tokens.ts setup | rotate brain | rotate relay --worker|--keychain | status",
+        "Usage: node tooling/sprites-tokens.ts setup | rotate brain | rotate relay --keychain [--worker] | status",
     });
   });
 

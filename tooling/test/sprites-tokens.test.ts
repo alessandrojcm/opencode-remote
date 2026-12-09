@@ -254,7 +254,7 @@ describe("rotation workflow", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
   });
 
-  test("the root token reaches only the rotation steps; relay rotation needs an optional secret", () => {
+  test("the root token reaches only the Brain rotation step; the relay rotates locally", () => {
     const steps: Array<{ name?: string; if?: string; env?: Record<string, string>; run?: string }> =
       workflow.jobs.rotate.steps;
 
@@ -262,12 +262,8 @@ describe("rotation workflow", () => {
 
     expect(withRoot.map((step) => step.run)).toEqual([
       "node tooling/sprites-tokens.ts rotate brain",
-      "node tooling/sprites-tokens.ts rotate relay --worker",
     ]);
     expect(withRoot[0]?.if).toBeUndefined();
-    expect(withRoot[1]?.if).toBe("env.RELAY_ROTATION_ENABLED == 'true'");
-    expect(workflow.jobs.rotate.env.RELAY_ROTATION_ENABLED).toBe(
-      "${{ secrets.RELAY_ROTATION_CLOUDFLARE_API_TOKEN != '' }}",
-    );
+    expect(JSON.stringify(workflow)).not.toContain("rotate relay");
   });
 });
