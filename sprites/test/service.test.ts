@@ -1,4 +1,5 @@
 import { Effect, Layer, Redacted, Result } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
   Sprites,
@@ -7,7 +8,9 @@ import {
   type SpriteInfo,
   type SpritesInterface,
   type SpritesSdkTestOptions,
+  SPRITES_API_VERSION,
 } from "../src/index.ts";
+import { fakeSpritesApi } from "./fake-sprites-api.ts";
 
 type Prefix = "brain-" | "sbx-";
 
@@ -19,54 +22,21 @@ interface Platform {
   readonly exec: boolean;
 }
 
-/** An offline Sprites REST API behind `globalThis.fetch`, as `@fly/sprites` calls it. */
+/**
+ * An offline Sprites API for both transports: `@fly/sprites` calls `globalThis.fetch`, the
+ * generated client `FetchHttpClient.Fetch` (provided by `run`, delegating to the global).
+ */
 function fakeApi(seed: Iterable<SpriteInfo> = []) {
-  const sprites = new Map([...seed].map((info) => [info.name, info]));
-  const requests: Request[] = [];
+  const api = fakeSpritesApi(seed);
 
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    requests.push(request.clone());
+  vi.stubGlobal("fetch", api.fetch);
 
-    const url = new URL(request.url);
-    const name = decodeURIComponent(url.pathname.replace(/^\/v1\/sprites\/?/, ""));
-
-    if (request.method === "GET" && !name) {
-      const prefix = url.searchParams.get("prefix") ?? "";
-
-      return Response.json({
-        sprites: [...sprites.values()].filter((info) => info.name.startsWith(prefix)),
-        has_more: false,
-      });
-    }
-
-    if (request.method === "POST" && !name) {
-      // SAFETY: the fake API only receives bodies the production SDK serialises for create.
-      const body = (await request.json()) as { name: string; labels: string[] };
-
-      if (sprites.has(body.name)) return new Response("exists", { status: 409 });
-
-      const info = { id: `api-${body.name}`, name: body.name, status: "cold", labels: body.labels };
-      sprites.set(body.name, info);
-
-      return Response.json(info, { status: 201 });
-    }
-
-    const info = sprites.get(name);
-
-    if (!info) return new Response("not found", { status: 404 });
-
-    if (request.method === "DELETE") {
-      sprites.delete(name);
-
-      return new Response(null, { status: 204 });
-    }
-
-    return Response.json(info);
-  });
-
-  return requests;
+  return api.requests;
 }
+
+const globalFetch = Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
+  globalThis.fetch(input, init),
+);
 
 const platforms: readonly Platform[] = [
   { name: "SpritesSdk.layerTest", sdk: (options) => SpritesSdk.layerTest(options), exec: true },
@@ -103,6 +73,22 @@ function counted(base: Layer.Layer<SpritesSdk>) {
         destroy: (name) => count(sdk.destroy(name)),
         list: (prefix) => count(sdk.list(prefix)),
         exec: (name, argv) => count(sdk.exec(name, argv)),
+        setLabels: (name, labels) => count(sdk.setLabels(name, labels)),
+        start: (name) => count(sdk.start(name)),
+        stop: (name) => count(sdk.stop(name)),
+        keepAwake: (name, duration) => count(sdk.keepAwake(name, duration)),
+        getKeepAwake: (name) => count(sdk.getKeepAwake(name)),
+        releaseKeepAwake: (name) => count(sdk.releaseKeepAwake(name)),
+        putService: (name, service, definition) => count(sdk.putService(name, service, definition)),
+        getService: (name, service) => count(sdk.getService(name, service)),
+        checkpoint: (name, id, comment) => count(sdk.checkpoint(name, id, comment)),
+        fork: (name, checkpoint, newName) => count(sdk.fork(name, checkpoint, newName)),
+        mintToken: (mint) => count(sdk.mintToken(mint)),
+        revokeToken: (token) => count(sdk.revokeToken(token)),
+        tokenSelf: () => count(sdk.tokenSelf()),
+        createGrant: (grant) => count(sdk.createGrant(grant)),
+        listGrants: (scope) => count(sdk.listGrants(scope)),
+        deleteGrant: (grant) => count(sdk.deleteGrant(grant)),
       });
     }),
   ).pipe(Layer.provide(base));
@@ -124,7 +110,7 @@ function run<A, E>(
         const service = yield* Sprites;
 
         return yield* use(service);
-      }).pipe(Effect.provide(layer)),
+      }).pipe(Effect.provide(Layer.provide(layer, globalFetch))),
     ),
   );
 }
@@ -186,6 +172,32 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
         (s: SpritesInterface) => s.create(forbidden, []),
         (s: SpritesInterface) => s.destroy(forbidden),
         (s: SpritesInterface) => s.exec(forbidden, ["true"]),
+        (s: SpritesInterface) => s.setLabels(forbidden, ["x"]),
+        (s: SpritesInterface) => s.start(forbidden),
+        (s: SpritesInterface) => s.stop(forbidden),
+        (s: SpritesInterface) => s.keepAwake(forbidden, "1 minute"),
+        (s: SpritesInterface) => s.getKeepAwake(forbidden),
+        (s: SpritesInterface) => s.releaseKeepAwake(forbidden),
+        (s: SpritesInterface) => s.putService(forbidden, "sshd", {}),
+        (s: SpritesInterface) => s.getService(forbidden, "sshd"),
+        (s: SpritesInterface) => s.checkpoint(forbidden, "v1"),
+        (s: SpritesInterface) => s.fork(forbidden, "v1", `${prefix}fork`),
+        (s: SpritesInterface) => s.fork(`${prefix}one`, "v1", forbidden),
+        (s: SpritesInterface) =>
+          s.createGrant({
+            scope: "cluster",
+            cluster: "default",
+            id: "g",
+            service: "sshd",
+            source: `${prefix}one`,
+            target: forbidden,
+          }),
+        (s: SpritesInterface) => s.mintToken({ ttl: "1 hour" }),
+        (s: SpritesInterface) => s.mintToken({ ttl: "1 hour", namePrefix: forbidden }),
+        (s: SpritesInterface) =>
+          s.mintToken({ ttl: "1 hour", sprites: new Map([[forbidden, ["read"]]]) }),
+        (s: SpritesInterface) =>
+          s.mintToken({ ttl: "1 hour", sprites: new Map([["*", ["read"]]]) }),
       ]) {
         expect(Result.getFailure(await run(service, operation))).toMatchObject({
           value: { reason: "prefix" },
@@ -247,6 +259,230 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
       Result.getFailure(await run(layer, (service) => service.exec("sbx-missing", ["true"]))),
     ).toMatchObject({ value: { reason: "upstream" } });
   });
+  it("holds, reads and releases a keep-awake lease", async () => {
+    const layer = sprites("sbx-", platform.sdk({ sprites: [{ name: "sbx-one", labels: [] }] }));
+    const before = Date.now();
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          const held = yield* service.keepAwake("sbx-one", "2 minutes");
+          const read = yield* service.getKeepAwake("sbx-one");
+          const released = yield* service.releaseKeepAwake("sbx-one");
+          const tooLong = yield* Effect.result(service.keepAwake("sbx-one", "2 hours"));
+
+          return { held, read, released, tooLong };
+        }),
+      ),
+    );
+
+    expect(result.held.until).toBeGreaterThanOrEqual(before + 120_000);
+    expect(result.read.until).toBe(result.held.until);
+    expect(result.held.maxMs).toBe(3_600_000);
+    expect(result.released.until).toBeNull();
+    expect(Result.getFailure(result.tooLong)).toMatchObject({
+      value: { reason: "upstream", code: "invalid_keep_awake_duration" },
+    });
+  });
+
+  it("replaces labels and starts and stops Sprites", async () => {
+    const layer = sprites(
+      "sbx-",
+      platform.sdk({ sprites: [{ name: "sbx-one", labels: ["old", "keep"] }] }),
+    );
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          yield* service.setLabels("sbx-one", ["keep", "sandbox"]);
+          yield* service.start("sbx-one");
+          yield* service.stop("sbx-one");
+          const missing = yield* Effect.result(service.start("sbx-missing"));
+
+          return { info: yield* service.get("sbx-one"), missing };
+        }),
+      ),
+    );
+
+    expect([...result.info.labels].sort()).toEqual(["keep", "sandbox"]);
+    expect(Result.getFailure(result.missing)).toMatchObject({
+      value: { reason: "upstream", code: "not_found" },
+    });
+  });
+
+  it("creates and reads a service", async () => {
+    const layer = sprites("sbx-", platform.sdk({ sprites: [{ name: "sbx-one", labels: [] }] }));
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          yield* service.putService("sbx-one", "sshd", {
+            endpoint: { port: 2222, protocol: "tcp" },
+            process: { argv: ["/usr/sbin/sshd", "-D"] },
+          });
+
+          return {
+            info: yield* service.getService("sbx-one", "sshd"),
+            missing: yield* Effect.result(service.getService("sbx-one", "other")),
+          };
+        }),
+      ),
+    );
+
+    expect(result.info).toEqual({
+      name: "sshd",
+      running: true,
+      exposure: "internal",
+      internalUrl: "tcp://sshd--sbx-one--default.sprite.internal:2222",
+      endpoint: { port: 2222, protocol: "tcp" },
+    });
+    expect(Result.getFailure(result.missing)).toMatchObject({ value: { reason: "upstream" } });
+  });
+
+  it("checkpoints and forks, counting the fork as a creation", async () => {
+    const layer = sprites("sbx-", platform.sdk({}));
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          yield* service.create("sbx-template", ["template"]);
+          yield* service.checkpoint("sbx-template", "golden", "template");
+          const again = yield* Effect.result(service.checkpoint("sbx-template", "golden"));
+          const fork = yield* service.fork("sbx-template", "golden", "sbx-fork");
+          const unknown = yield* Effect.result(service.fork("sbx-template", "nope", "sbx-x"));
+
+          return { again, fork, unknown, self: yield* service.tokenSelf() };
+        }),
+      ),
+    );
+
+    expect(Result.getFailure(result.again)).toMatchObject({
+      value: { reason: "upstream", code: "checkpoint_already_exists" },
+    });
+    expect(result.fork).toMatchObject({ name: "sbx-fork", labels: ["template"] });
+    expect(Result.getFailure(result.unknown)).toMatchObject({ value: { reason: "upstream" } });
+    expect(result.self.spritesCreated).toBe(2);
+  });
+
+  it("mints and revokes a child token narrowed to the prefix", async () => {
+    const layer = sprites("sbx-", platform.sdk({}));
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          const child = yield* service.mintToken({
+            ttl: "1 hour",
+            namePrefix: "sbx-child-",
+            maxSprites: 2,
+            sprites: new Map([["*", ["read", "create", "exec"]]]),
+          });
+
+          const named = yield* service.mintToken({
+            ttl: "10 minutes",
+            sprites: new Map([["sbx-one", ["proxy"]]]),
+          });
+
+          yield* service.revokeToken(child.token);
+          yield* service.revokeToken(named.token);
+
+          return { child, again: yield* Effect.result(service.revokeToken(child.token)) };
+        }),
+      ),
+    );
+
+    expect(Redacted.isRedacted(result.child.token)).toBe(true);
+    expect(JSON.stringify(result.child)).not.toContain(Redacted.value(result.child.token));
+    expect(Result.getFailure(result.again)).toMatchObject({ value: { reason: "upstream" } });
+  });
+
+  it("creates, lists and deletes org- and cluster-scoped service grants", async () => {
+    const layer = sprites(
+      "sbx-",
+      platform.sdk({
+        sprites: [
+          { name: "sbx-brain", labels: [] },
+          { name: "sbx-target", labels: [] },
+        ],
+      }),
+    );
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          const org = yield* service.createGrant({
+            scope: "org",
+            id: "brain-sshd",
+            service: "sshd",
+            sourceLabels: ["brain"],
+            targetLabels: ["sandbox"],
+          });
+
+          const unknownService = yield* Effect.result(
+            service.createGrant({
+              scope: "cluster",
+              cluster: "default",
+              id: "direct",
+              service: "sshd",
+              source: "sbx-brain",
+              target: "sbx-target",
+            }),
+          );
+
+          yield* service.putService("sbx-target", "sshd", {
+            endpoint: { port: 2222, protocol: "tcp" },
+          });
+
+          const cluster = yield* service.createGrant({
+            scope: "cluster",
+            cluster: "default",
+            id: "direct",
+            service: "sshd",
+            source: "sbx-brain",
+            target: "sbx-target",
+            description: "Brain to Sandbox",
+          });
+
+          const listed = {
+            org: yield* service.listGrants({ scope: "org" }),
+            cluster: yield* service.listGrants({ scope: "cluster", cluster: "default" }),
+          };
+
+          yield* service.deleteGrant(org);
+          yield* service.deleteGrant(cluster);
+
+          return {
+            org,
+            unknownService,
+            cluster,
+            listed,
+            after: yield* service.listGrants({ scope: "cluster", cluster: "default" }),
+          };
+        }),
+      ),
+    );
+
+    expect(result.org).toMatchObject({
+      id: "brain-sshd",
+      service: "sshd",
+      scope: "org",
+      sourceLabels: ["brain"],
+      targetLabels: ["sandbox"],
+    });
+    expect(Result.getFailure(result.unknownService)).toMatchObject({
+      value: { reason: "upstream", code: "invalid_service_ref" },
+    });
+    expect(result.cluster).toMatchObject({
+      id: "direct",
+      scope: "cluster",
+      cluster: "default",
+      source: "sbx-brain",
+      target: "sbx-target",
+      description: "Brain to Sandbox",
+    });
+    expect(result.listed.org.map((grant) => grant.id)).toEqual(["brain-sshd"]);
+    expect(result.listed.cluster).toEqual([result.cluster]);
+    expect(result.after).toEqual([]);
+  });
 });
 
 describe("SpritesSdk.layer against an offline REST API", () => {
@@ -291,6 +527,49 @@ describe("SpritesSdk.layer against an offline REST API", () => {
     ).toMatchObject({
       value: { reason: "prefix" },
     });
+  });
+
+  it("sends the pinned beta header, the Bearer token and the mint request", async () => {
+    const requests = fakeApi();
+
+    value(
+      await run(production("sbx-", "fixture-sbx"), (service) =>
+        service.mintToken({
+          ttl: "90 minutes",
+          namePrefix: "sbx-child-",
+          maxSprites: 3,
+          sprites: new Map([["*", ["read", "exec"]]]),
+        }),
+      ),
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.headers.get("Authorization")).toBe("Bearer fixture-sbx");
+    expect(requests[0]!.headers.get("Sprites-Api-Beta")).toBe(SPRITES_API_VERSION);
+    expect(await requests[0]!.json()).toEqual({
+      ttl: 5400,
+      name_prefix: "sbx-child-",
+      max_sprites: 3,
+      sprites: { "*": ["read", "exec"] },
+    });
+  });
+
+  it("reports only the code of a failed mutation, never its message or token", async () => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        { error: { code: "sprite_action_not_allowed", message: "Bearer secret-fixture" } },
+        { status: 403 },
+      ),
+    );
+
+    const result = await run(production("sbx-", "secret-fixture"), (service) =>
+      service.stop("sbx-one"),
+    );
+
+    expect(Result.getFailure(result)).toMatchObject({
+      value: { reason: "upstream", code: "sprite_action_not_allowed" },
+    });
+    expect(JSON.stringify(result)).not.toContain("secret-fixture");
   });
 
   it("never includes upstream messages or credentials in errors", async () => {

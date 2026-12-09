@@ -12,6 +12,12 @@ export const EFFECT_SOURCES = [
   "contracts/src",
 ];
 
+/**
+ * effect-boundary: generated Hey API client code (Promise-based `fetch` calls) that `Sprites`
+ * wraps call by call with `Effect.tryPromise`. Regenerated, never edited; excluded from the scan.
+ */
+export const GENERATED_SOURCES = ["sprites/src/generated"];
+
 const CONFIG = "tooling/ast-grep/sgconfig.yml";
 
 /**
@@ -49,7 +55,14 @@ if (import.meta.main) {
     );
 
   const tests = run(root, ["test", "-c", CONFIG, "--skip-snapshot-tests"]);
-  const scan = run(root, ["scan", "-c", CONFIG, ...EFFECT_SOURCES]);
+
+  const scan = run(root, [
+    "scan",
+    "-c",
+    CONFIG,
+    ...GENERATED_SOURCES.map((directory) => `--globs=!${directory}/**`),
+    ...EFFECT_SOURCES,
+  ]);
 
   process.exitCode = suppressions.length > 0 || tests !== 0 || scan !== 0 ? 1 : 0;
 }

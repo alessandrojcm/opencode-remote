@@ -14,10 +14,15 @@
     "build": "vp pack",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vp test run",
-    "test:live": "node test/live-smoke.ts"
+    "test:live": "node test/live-smoke.ts",
+    "generate:api": "node scripts/generate-api.ts"
   },
   "dependencies": {
     "@fly/sprites": "0.2.3",
     "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "6.0.3"
   }
 }
