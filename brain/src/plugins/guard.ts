@@ -2,7 +2,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Host } from "@opencode/plugin/host";
 import { Context, Effect, FileSystem, Layer, Option, Ref } from "effect";
-import ts from "typescript";
+// TypeScript 7 ships no JS compiler API until 7.1; Microsoft's side-by-side package keeps the 6.0
+// parser available while `tsc` is 7. Move back to `typescript` once 7.x exposes a parser.
+import ts from "@typescript/typescript6";
 
 export interface Finding {
   readonly file: string;
