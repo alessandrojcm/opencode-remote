@@ -386,6 +386,27 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
           return sprites.has_more && Option.isSome(next) ? yield* list(prefix, next, all) : all;
         });
 
+      /** Every grant in `scope`, following `next_page_token` across pages. */
+      const grants = (
+        scope: GrantScope,
+        page: Option.Option<string>,
+        found: readonly ServiceGrant[],
+      ) =>
+        Effect.gen(function* (): Effect.fn.Return<readonly ServiceGrant[], SpritesError> {
+          const params = { page_token: Option.getOrUndefined(page) };
+
+          const listed = yield* call(
+            scope.scope === "org"
+              ? api.listServiceGrants({ params })
+              : api.listClusterServiceGrants(scope.cluster, { params }),
+          );
+
+          const all = [...found, ...listed.data.map(serviceGrant)];
+          const next = Option.fromNullishOr(listed.pagination?.next_page_token);
+
+          return Option.isSome(next) ? yield* grants(scope, next, all) : all;
+        });
+
       const encoder = new TextEncoder();
 
       return SpritesSdk.of({
@@ -542,11 +563,7 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
             Effect.flatMap(decodeLast(SpritesApi.ServiceGrantEvent)),
             Effect.map(serviceGrant),
           ),
-        listGrants: (scope) =>
-          (scope.scope === "org"
-            ? call(api.listServiceGrants(undefined))
-            : call(api.listClusterServiceGrants(scope.cluster, undefined))
-          ).pipe(Effect.map((page) => page.data.map(serviceGrant))),
+        listGrants: (scope) => grants(scope, Option.none(), []),
         deleteGrant: (grant) =>
           (grant.scope === "org"
             ? streamed(api.deleteServiceGrant(grant.service, grant.id, undefined))

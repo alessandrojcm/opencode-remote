@@ -160,7 +160,18 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
       const [service, id] = root === "clusters" ? [parts[3], parts[4]] : [name, action];
       const scoped = grants.filter((grant) => grant.cluster_id === cluster);
 
-      if (request.method === "GET") return Response.json({ data: scoped });
+      // One grant per page, so a client that ignores `next_page_token` sees only the first.
+      if (request.method === "GET") {
+        const at = Number(url.searchParams.get("page_token") ?? "0");
+
+        return Response.json({
+          data: scoped.slice(at, at + 1),
+          pagination: {
+            next_page_token: at + 1 < scoped.length ? String(at + 1) : null,
+            page_size: 1,
+          },
+        });
+      }
 
       if (request.method === "DELETE") {
         const index = grants.findIndex(

@@ -509,6 +509,27 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
     expect(result.after).toEqual([]);
   });
 
+  it("lists every grant in a scope, across pages", async () => {
+    const listed = value(
+      await run(sprites("sbx-", platform.sdk({})), (service) =>
+        Effect.gen(function* () {
+          for (const id of ["one", "two", "three"])
+            yield* service.createGrant({
+              scope: "org",
+              id,
+              service: "sshd",
+              sourceLabels: ["brain"],
+              targetLabels: ["sandbox"],
+            });
+
+          return yield* service.listGrants({ scope: "org" });
+        }),
+      ),
+    );
+
+    expect(listed.map((grant) => grant.id)).toEqual(["one", "two", "three"]);
+  });
+
   it("hides and refuses to delete cluster grants outside the prefix", async () => {
     const result = value(
       await Effect.runPromise(
