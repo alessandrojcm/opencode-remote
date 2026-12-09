@@ -249,11 +249,7 @@ export const TEMPLATE_CHECKPOINT_PREFIX = "ro-";
  * checkpoint, so the next Sandbox creation rebuilds the template.
  */
 export function templateCheckpoint(fsAgent: FsAgentPackage) {
-  const digest = createHash("sha256")
-    .update(templateSetup(fsAgent))
-    .update("\0")
-    .update(fsAgent.version)
-    .digest("hex");
+  const digest = createHash("sha256").update(templateSetup(fsAgent)).digest("hex");
 
   return `${TEMPLATE_CHECKPOINT_PREFIX}${digest.slice(0, 16)}`;
 }
@@ -482,8 +478,9 @@ export class SandboxProvisioner extends Context.Service<
    *   and checkpointing it through Sprites exec when not, and pruning old ones to
    *   `keepCheckpoints`), then forks it. It refuses a fork without `sandboxLabel`.
    * - `connect` is the fork's first boot: it refuses a Sandbox without the label, writes sshd's
-   *   config and a host key of its own (`infraSetup("internal")`), checks the fs agent is the
-   *   pinned version, registers sshd through the API and pins the host key.
+   *   config and a host key of its own (`infraSetup("internal")`), registers sshd through the API
+   *   and pins the host key. The fs agent is not checked again: the checkpoint id names its
+   *   version, the template build checked it, and base setup installs the pin anyway.
    *
    * No credential is installed on the Sandbox or the template, and none is on the transport path.
    */
@@ -675,7 +672,6 @@ export class SandboxProvisioner extends Context.Service<
 
               const report = yield* setup(name, "internal");
 
-              yield* checkAgent(name);
               yield* register(name, report);
               yield* pin(name, report.hostKey).pipe(
                 Effect.mapError(() => failed(name, "The Sandbox's host key could not be pinned")),

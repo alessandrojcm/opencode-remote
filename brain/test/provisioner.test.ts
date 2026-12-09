@@ -38,7 +38,7 @@ const hostKey = (name: string) =>
     ? `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRekeyed${++rekeys} root@sbx`
     : HOST_KEY;
 
-/** The fs agent version each Sandbox reports; `sbx-stale` has an older one. */
+/** The fs agent the Brain pins, whose version the template build checks. */
 const AGENT: FsAgentPackage = { spec: "fs-agent@1.2.3", version: "1.2.3" };
 
 const answer = (name: string, argv: readonly string[]): ExecResult => {
@@ -47,7 +47,7 @@ const answer = (name: string, argv: readonly string[]): ExecResult => {
   // The version the check script asks about, as if that install were present.
   if (argv[2]?.includes("node -p"))
     return {
-      stdout: `${name === "sbx-stale" ? "1.0.0" : (/fs-agent\/'([^']+)'/.exec(argv[2])?.[1] ?? "")}\n`,
+      stdout: `${/fs-agent\/'([^']+)'/.exec(argv[2])?.[1] ?? ""}\n`,
       stderr: "",
       exitCode: 0,
     };
@@ -113,7 +113,6 @@ const internal = (
       "sbx-two",
       "sbx-rekeyed",
       "sbx-broken",
-      "sbx-stale",
       ...(options.template === false ? [] : ["sbx-template"]),
     ].map((name) => ({
       id: name,
@@ -397,15 +396,6 @@ describe("SandboxProvisioner.layerInternal", () => {
 
     expect(missing.result.reason).toContain("The Sandbox template sbx-template is missing");
     expect(unlabelled.result.reason).toContain("lacks the ro-sandbox label");
-  });
-
-  test("refuses a Sandbox whose fs agent is not the Brain's pin, pinning nothing", async () => {
-    const { directory, result } = await withInternal(
-      Effect.flatMap(SandboxProvisioner, (p) => p.connect("sbx-stale")).pipe(Effect.flip),
-    );
-
-    expect(result.reason).toBe("The fs agent is 1.0.0, not the Brain's pin 1.2.3");
-    expect(existsSync(path.join(directory, "known_hosts", "sbx-stale"))).toBe(false);
   });
 
   test("refuses a Sandbox without the Sandbox label, before any setup", async () => {

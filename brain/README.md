@@ -305,9 +305,11 @@ never interrupts one.
       label. Fork depth stays 1: the template is never itself a fork.
     - `connect` is the fork's first boot: it refuses a Sandbox without the label, runs
       `infraSetup("internal")` (sshd on `0.0.0.0`, a host key of its own; no `.bashrc` guard, since
-      the Sprites 2 image has no `bind` lines), checks the installed fs agent is the Brain's pin,
-      registers sshd through the API (`PUT /v1/sprites/<name>/services/sshd`, TCP 2222,
-      `restart: always`), checks the endpoint and pins the host key in `known_hosts/<name>`.
+      the Sprites 2 image has no `bind` lines), registers sshd through the API
+      (`PUT /v1/sprites/<name>/services/sshd`, TCP 2222, `restart: always`), checks the endpoint
+      and pins the host key in `known_hosts/<name>`. It does not check the fs agent again: the
+      checkpoint id names its version, the template build checked it, and base setup installs the
+      pin anyway.
     - Base setup, Blueprint installation and the Project script then run over ssh as on Sprites 1;
       base setup finds the fs agent and fnox already there. Blueprints customise after the fork,
       never the template.

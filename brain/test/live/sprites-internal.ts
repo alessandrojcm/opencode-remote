@@ -205,17 +205,6 @@ try {
     }),
   );
   await timed("createSandbox", () => run(sdk.create(sandbox, ["remote-opencode", labels.sandbox])));
-  // As a template fork has it: the pinned fs agent, which `connect` checks.
-  await bash(
-    sandbox,
-    [
-      "set -euo pipefail",
-      'export PATH="$HOME/.local/bin:/.sprite/bin:/usr/local/share/mise/shims:$PATH"',
-      `d="$HOME/.local/lib/remote-opencode/fs-agent/${pinnedFsAgent.version}"`,
-      '[ -d "$d" ] || npm install --prefix "$d" --no-audit --no-fund --loglevel=error ' +
-        shq(pinnedFsAgent.spec),
-    ].join("\n"),
-  );
   await timed("connect", () => run(provisioner.connect(sandbox)));
 
   const [info, service, grants] = await Promise.all([
