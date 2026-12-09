@@ -44,13 +44,17 @@ const AGENT: FsAgentPackage = { spec: "fs-agent@1.2.3", version: "1.2.3" };
 const answer = (name: string, argv: readonly string[]): ExecResult => {
   execs.push({ name, argv });
 
-  // The version the check script asks about, as if that install were present.
-  if (argv[2]?.includes("node -p"))
+  // The version the check script asks about, as if that install were present; a `-stale` pin
+  // reads back as 1.0.0, as when the install did not take.
+  if (argv[2]?.includes("node -p")) {
+    const asked = /fs-agent\/'([^']+)'/.exec(argv[2])?.[1] ?? "";
+
     return {
-      stdout: `${/fs-agent\/'([^']+)'/.exec(argv[2])?.[1] ?? ""}\n`,
+      stdout: `${asked.endsWith("-stale") ? "1.0.0" : asked}\n`,
       stderr: "",
       exitCode: 0,
     };
+  }
 
   if (argv[2]?.includes("REMOTE_OPENCODE_BASE_SETUP"))
     return { stdout: "", stderr: "", exitCode: 0 };
@@ -380,6 +384,23 @@ describe("SandboxProvisioner.layerInternal", () => {
     expect(result.afterSecond).toEqual(["v1", first, second]);
     // Two of this Brain's kept, the current one included; the foreign one untouched.
     expect(result.afterThird).toEqual(["v1", second, third]);
+  });
+
+  test("refuses a template build whose fs agent is not the Brain's pin, checkpointing nothing", async () => {
+    const stale: FsAgentPackage = { spec: "fs-agent@1.2.3-stale", version: "1.2.3-stale" };
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const error = yield* (yield* SandboxProvisioner).create("sbx-new", []).pipe(Effect.flip);
+
+        return { error, checkpoints: yield* (yield* SpritesSdk).listCheckpoints("sbx-template") };
+      }),
+      ["ro-sandbox"],
+      { fsAgent: stale },
+    );
+
+    expect(result.error.reason).toBe("The fs agent is 1.0.0, not the Brain's pin 1.2.3-stale");
+    expect(result.checkpoints).toEqual([]);
   });
 
   test("refuses to create without the labelled template", async () => {

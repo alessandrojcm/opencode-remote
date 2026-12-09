@@ -50,9 +50,9 @@ The root setup (`node tooling/sprites-tokens.ts setup`) creates or labels the te
 
 **Design** (`SandboxProvisioner.layerInternal`, `brain/src/lifecycle/provisioner.ts`):
 - **Template contents.** `templateSetup(fsAgent)` installs the base packages (openssh-server, rsync, git, curl, gnupg), the pinned fs agent through the fs agent's own install lines (`fsAgentInstallLines`, now exported), and `BASE_SETUP` (fnox, the Connector provider, login-shell activation). It adds no key, sshd config or service. The Brain runs it with its child token through Sprites exec.
-- **Checkpoint identity.** The checkpoint id is `ro-<sha256 of the script and fs agent version, 16 hex>`. So a new fs agent pin, a new spec (tarball) or a change to the base tools or base setup gives a new id, and the next `create` rebuilds the template.
+- **Checkpoint identity.** The checkpoint id is `ro-<sha256 of the script, 16 hex>`; the script embeds the fs agent's spec and version. So a new fs agent pin, a new spec (tarball) or a change to the base tools or base setup gives a new id, and the next `create` rebuilds the template.
 - **`create`.** It is serialised by a semaphore. It checks that the template exists and carries the label, then lists its checkpoints and builds the current one when it is missing. A build is: exec `templateSetup`, check the fs agent version, checkpoint, then prune the Brain's own oldest `ro-*` checkpoints down to `keepCheckpoints` (3). Foreign checkpoints are never pruned, and a failed delete is only logged. `create` then forks the template and refuses a fork without the label. Fork depth is always 1.
-- **`connect`** is the fork's first boot. It requires the label, then runs `infraSetup("internal")`, which writes sshd's config, generates the fork's own host key (the template has none) and authorizes the Brain key. It checks that the installed fs agent's `package.json` version equals the pin, registers the sshd service and pins the host key.
+- **`connect`** is the fork's first boot. It requires the label, then runs `infraSetup("internal")`, which writes sshd's config, generates the fork's own host key (the template has none) and authorizes the Brain key. It registers the sshd service and pins the host key. It does not check the fs agent again: the checkpoint id names its version, the template build checked it, and base setup installs the pin anyway (Entire review, 2026-12-09).
 - **`.bashrc` guard.** It now runs only on `loopback` (Sprites 1), and `internal` exec scripts add the mise shims to PATH.
 - **Sprites.** `listCheckpoints` and `deleteCheckpoint` were added to `SpritesSdk`, `Sprites`, `layerTest` and the fake API.
 - **Config and lifecycle.** New `BRAIN_SANDBOX_TEMPLATE` (default `sbx-template`); `server.ts` passes the template and `config.fsAgent`. `LifecycleOptions.sandboxPrefix` (default `sbx-`) is for live suites.
@@ -62,7 +62,7 @@ The root setup (`node tooling/sprites-tokens.ts setup`) creates or labels the te
 - the template built once for two concurrent creates;
 - a rebuild on a pin change, with pruning that keeps the foreign `v1`;
 - a missing or unlabelled template;
-- an fs agent version mismatch, which pins nothing;
+- a template build whose fs agent is not the pin, which checkpoints nothing;
 - no `.bashrc` guard on `internal`;
 - a template with no key, config or service;
 - `prunableCheckpoints`, and all scripts passing `bash -n`.
