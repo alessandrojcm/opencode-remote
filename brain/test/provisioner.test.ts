@@ -7,15 +7,14 @@ import { Sprites, SpritesSdk, type ExecResult } from "@remote-opencode/sprites";
 import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import type { FsAgentPackage } from "../src/files/sandbox-fs-agent.ts";
+import { sandboxSshConfig } from "../src/routing/sprites-transport.ts";
 import {
-  INFRA_SETUP,
   fsAgentCheck,
   infraSetup,
   prunableCheckpoints,
   SSHD_CONFIG,
   SSHD_START,
   SandboxProvisioner,
-  sandboxSshConfig,
   templateCheckpoint,
   templateSetup,
 } from "../src/lifecycle/provisioner.ts";
@@ -463,7 +462,7 @@ describe("SandboxProvisioner.layerInternal", () => {
 
 describe("infrastructure setup script", () => {
   test("is valid bash", () => {
-    expect(() => execFileSync("bash", ["-n"], { input: INFRA_SETUP })).not.toThrow();
+    expect(() => execFileSync("bash", ["-n"], { input: infraSetup("loopback") })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: templateSetup(AGENT) })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: fsAgentCheck(AGENT) })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: infraSetup("internal") })).not.toThrow();
@@ -471,7 +470,7 @@ describe("infrastructure setup script", () => {
   });
 
   test("guards .bashrc bind lines only on Sprites 1, whose image has them", () => {
-    expect(INFRA_SETUP).toContain("bind /");
+    expect(infraSetup("loopback")).toContain("bind /");
     expect(infraSetup("internal")).not.toContain(".bashrc");
   });
 

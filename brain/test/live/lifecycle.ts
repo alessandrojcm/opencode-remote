@@ -17,10 +17,14 @@ import { Blueprints } from "../../src/lifecycle/blueprints.ts";
 import { GitHubRepositories } from "../../src/lifecycle/github.ts";
 import { ProjectLifecycle } from "../../src/lifecycle/lifecycle.ts";
 import { ProjectStore } from "../../src/lifecycle/project-store.ts";
-import { SandboxProvisioner, sandboxSshConfig } from "../../src/lifecycle/provisioner.ts";
+import { SandboxProvisioner } from "../../src/lifecycle/provisioner.ts";
 import { ProjectRouteStore, SandboxRouter } from "../../src/routing/router.ts";
 import { BrainSpawner } from "../../src/routing/spawner.ts";
-import { SPRITE_PROXY_PATH, spriteTransports } from "../../src/routing/sprites-transport.ts";
+import {
+  SPRITE_PROXY_PATH,
+  sandboxSshConfig,
+  spriteTransports,
+} from "../../src/routing/sprites-transport.ts";
 import { SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
 

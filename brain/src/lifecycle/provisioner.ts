@@ -19,8 +19,6 @@ import {
 } from "../files/sandbox-fs-agent.ts";
 import { BASE_SETUP } from "./base-setup.ts";
 
-export { sandboxSshConfig } from "../routing/sprites-transport.ts";
-
 /** A Sandbox could not be created or made reachable. Credential-safe. */
 export class ProvisionError extends Schema.TaggedError<ProvisionError>()("ProvisionError", {
   sandbox: Schema.String,
@@ -218,9 +216,6 @@ export const infraSetup = (network: SshdNetwork) =>
     "printf '%s\\n' \"$config_dir\"",
     'cat "$host_key.pub"',
   ].join("\n");
-
-/** The Sprites 1 (`loopback`) setup, as `SandboxProvisioner.layer` runs it. */
-export const INFRA_SETUP = infraSetup("loopback");
 
 /**
  * The Sandbox template's contents, run through Sprites exec on the template before it is
