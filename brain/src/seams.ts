@@ -8,6 +8,7 @@ import { PluginGuard, type PluginWarnings } from "./plugins/guard.ts";
 import { PluginMirror } from "./plugins/mirror.ts";
 import { routedPluginSourceReplacement } from "./plugins/source.ts";
 import { SandboxFileBackend, type SandboxFiles } from "./files/sandbox-files.ts";
+import { realtimeFlockReplacement } from "./flock.ts";
 import { SandboxFsAgent, type SandboxFsAgentInterface } from "./files/sandbox-fs-agent.ts";
 import { routedEnvironmentReplacement } from "./routing/environment.ts";
 import { routedProjectReplacement } from "./routing/project.ts";
@@ -167,6 +168,7 @@ export class Seams extends Context.Service<Seams, RoutedSeams>()("@remote-openco
             yield* routedPtyReplacement,
             yield* routedPersistentPtyReplacement,
             yield* routedPluginSourceReplacement,
+            realtimeFlockReplacement,
           ],
         });
       }),
