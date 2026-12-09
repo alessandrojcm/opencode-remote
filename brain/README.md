@@ -278,7 +278,9 @@ never interrupts one.
   of sshd/rsync/git/curl/gnupg, authorize the Brain's own key and write the sshd config. The sshd
   config is kept equal to `tooling/dogfood/setup-sshd.sh` by its test. The token file is read before
   every Sprites API call (`SpritesSdk.layerReloading`), so a rotated token applies from the next call
-  without a restart. `layerLocal` serves shared-disk fixtures.
+  without a restart. Exec uses `ExecSocket.layerWebSocket` over `NodeSocket.layerWebSocketConstructor`
+  (Node's global WebSocket, with the token as a handshake header;
+  [Sprites](../sprites/README.md#exec)). `layerLocal` serves shared-disk fixtures.
   - `layer` (`sprite-proxy`): creates the Sprite with `remote-opencode` labels (plus
     `remote-opencode-secrets` only when the User selects the Secrets Connector for the Project);
     `infraSetup` also guards the Sprites 1 image's `.bashrc` `bind` lines. sshd listens on loopback,

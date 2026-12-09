@@ -1,10 +1,17 @@
-import { Effect, Redacted, Result } from "effect";
+import { NodeSocket } from "@effect/platform-node";
+import { Effect, Layer, Redacted, Result } from "effect";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import { buildSpritesFixture } from "../../tooling/test/sprites-fixture.ts";
-import { Sprites, SpritesError, type ServiceGrant, type SpritesInterface } from "../src/index.ts";
+import {
+  ExecSocket,
+  Sprites,
+  SpritesError,
+  type ServiceGrant,
+  type SpritesInterface,
+} from "../src/index.ts";
 
 const token = process.env.SPRITE_TOKEN;
 
@@ -14,8 +21,23 @@ const id = crypto.randomUUID().slice(0, 8);
 const name = `sbx-ticket65-${id}`;
 const fork = `${name}-fork`;
 
+/**
+ * Node exec: Node's global (undici) WebSocket, given the Bearer token as a handshake header. Not
+ * tooling's `nodeExec`: importing tooling here makes this package's declaration build emit
+ * `.d.ts` files into `tooling/`.
+ */
+const nodeExec = ExecSocket.layerWebSocket.pipe(
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+
 const connect = (secret: Redacted.Redacted<string>) =>
-  Effect.runPromise(Sprites.pipe(Effect.provide(Sprites.layer({ prefix: "sbx-", token: secret }))));
+  Effect.runPromise(
+    Sprites.pipe(
+      Effect.provide(
+        Sprites.layer({ prefix: "sbx-", token: secret }).pipe(Layer.provide(nodeExec)),
+      ),
+    ),
+  );
 
 const sprites = await connect(Redacted.make(token));
 
@@ -202,7 +224,21 @@ try {
   const info = await run("get", sprites.get(name));
   const result = await run("exec", sprites.exec(name, ["printf", "ticket65-ok"]));
 
-  if (info.name !== name || result.stdout !== "ticket65-ok" || result.exitCode !== 0)
+  const stdin = await run(
+    "exec(stdin)",
+    sprites.exec(name, ["sh", "-c", "cat; echo err >&2; exit 3"], {
+      input: Redacted.make(`stdin-${id}`),
+    }),
+  );
+
+  if (
+    info.name !== name ||
+    result.stdout !== "ticket65-ok" ||
+    result.exitCode !== 0 ||
+    stdin.stdout !== `stdin-${id}` ||
+    stdin.stderr !== "err\n" ||
+    stdin.exitCode !== 3
+  )
     throw new Error("Live transport result mismatch");
 
   console.log("LIVE_SMOKE_NODE=passed");

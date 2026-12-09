@@ -1,8 +1,10 @@
 // effect-boundary: operator and CI admin entrypoint (root Sprites token), outside the product runtime.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { NodeSocket } from "@effect/platform-node";
 import { SandboxNetwork } from "@remote-opencode/contracts";
 import {
+  ExecSocket,
   SpritesSdk,
   type SpritesError,
   type TokenInfo,
@@ -197,12 +199,17 @@ export interface TokenSlot {
   readonly install: (token: Redacted.Redacted<string>) => Effect.Effect<void, AdminError>;
 }
 
+/** Exec over Node's global WebSocket, which takes the token as a handshake header. */
+export const nodeExec = ExecSocket.layerWebSocket.pipe(
+  Layer.provide(NodeSocket.layerWebSocketConstructor),
+);
+
 /** `tokens/self` as `token`: what its holder sees, and whether it is still accepted. */
 export type Inspect = (token: Redacted.Redacted<string>) => Effect.Effect<TokenInfo, SpritesError>;
 
 export const inspectWithPlatform: Inspect = (token) =>
   Effect.flatMap(SpritesSdk, (sdk) => sdk.tokenSelf()).pipe(
-    Effect.provide(SpritesSdk.layer(token).pipe(Layer.provide(FetchHttpClient.layer))),
+    Effect.provide(SpritesSdk.layer(token).pipe(Layer.provide(nodeExec))),
   );
 
 /** A rotation's outcome; ids and dates only. */
@@ -319,7 +326,7 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
 
 /**
  * The Brain's token file, through root exec on the Brain Sprite. The token goes in as stdin
- * (HTTP exec body), never argv; the file is replaced atomically with mode 0600.
+ * (stdin frames on the exec WebSocket), never argv; the file is replaced atomically with mode 0600.
  */
 export const brainTokenSlot = (value: Settings) =>
   Effect.gen(function* () {
@@ -624,9 +631,7 @@ if (import.meta.main) {
     const outcome = await Effect.runPromise(
       Effect.result(
         program(process.argv.slice(2), process.env).pipe(
-          Effect.provide(
-            SpritesSdk.layer(Redacted.make(root)).pipe(Layer.provide(FetchHttpClient.layer)),
-          ),
+          Effect.provide(SpritesSdk.layer(Redacted.make(root)).pipe(Layer.provide(nodeExec))),
         ),
       ),
     );

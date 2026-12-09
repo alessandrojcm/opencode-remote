@@ -10,15 +10,15 @@ test("accepts the installed dependency set", () => {
   expect(checkVersions(process.cwd())).toEqual([]);
 });
 
-test("rejects a Sprites SDK pin that drifts from its workerd metadata shim", () => {
+test("rejects an OpenAPI generator that drifts from pinned Effect", () => {
   withVersionFixture((root) => {
-    const path = resolve(root, "sprites/package.json");
+    const path = resolve(root, "sprites-api/package.json");
     const manifest = JSON.parse(readFileSync(path, "utf8"));
-    manifest.dependencies["@fly/sprites"] = "0.2.4";
+    manifest.devDependencies["@effect/openapi-generator"] = "4.2.1";
     writeFileSync(path, JSON.stringify(manifest));
 
     expect(checkVersions(root)).toContain(
-      "Sprites metadata alias must match the pinned SDK version",
+      "@effect/openapi-generator in the Sprites API client must match pinned Effect",
     );
   });
 });
@@ -87,6 +87,7 @@ function withVersionFixture(run: (root: string) => void) {
       "brain/package.json",
       "contracts/package.json",
       "sprites/package.json",
+      "sprites-api/package.json",
       "sandbox/package.json",
       "fs-agent/package.json",
       "brain/node_modules/@opencode/server/package.json",

@@ -2,6 +2,7 @@ import { Effect, Layer, Redacted, Ref, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import {
+  ExecSocket,
   Sprites,
   SpritesError,
   SpritesSdk,
@@ -11,7 +12,7 @@ import {
   type SpritesSdkTestOptions,
   SPRITES_API_VERSION,
 } from "../src/index.ts";
-import { fakeSpritesApi } from "./fake-sprites-api.ts";
+import { fakeSpritesApi, spriteList, spriteResponse } from "./fake-sprites-api.ts";
 
 type Prefix = "brain-" | "sbx-";
 
@@ -19,13 +20,11 @@ type Prefix = "brain-" | "sbx-";
 interface Platform {
   readonly name: string;
   readonly sdk: (options: SpritesSdkTestOptions) => Layer.Layer<SpritesSdk>;
-  /** False where exec needs the network (the SDK's WebSocket); the live smoke covers it. */
-  readonly exec: boolean;
 }
 
 /**
- * An offline Sprites API for both transports: `@fly/sprites` calls `globalThis.fetch`, the
- * generated client `FetchHttpClient.Fetch` (provided by `run`, delegating to the global).
+ * An offline Sprites API: the generated client sends through `FetchHttpClient.Fetch` (provided
+ * by `run`, delegating to the global this stubs).
  */
 function fakeApi(seed: Iterable<SpriteInfo> = []) {
   const api = fakeSpritesApi(seed);
@@ -39,16 +38,24 @@ const globalFetch = Layer.succeed(FetchHttpClient.Fetch, (input, init) =>
   globalThis.fetch(input, init),
 );
 
+/** In-memory exec sessions for the seeded Sprites, answered by `options.exec`. */
+function execSessions(options: SpritesSdkTestOptions) {
+  const names = new Set([...(options.sprites ?? [])].map((info) => info.name));
+
+  return ExecSocket.layerTest(({ name, command }) =>
+    names.has(name) && options.exec ? options.exec(name, command) : undefined,
+  );
+}
+
 const platforms: readonly Platform[] = [
-  { name: "SpritesSdk.layerTest", sdk: (options) => SpritesSdk.layerTest(options), exec: true },
+  { name: "SpritesSdk.layerTest", sdk: (options) => SpritesSdk.layerTest(options) },
   {
-    name: "SpritesSdk.layer over an offline REST API",
+    name: "SpritesSdk.layer over an offline REST API and in-memory exec sessions",
     sdk: (options) => {
       fakeApi(options.sprites);
 
-      return SpritesSdk.layer(Redacted.make("fixture"));
+      return SpritesSdk.layer(Redacted.make("fixture")).pipe(Layer.provide(execSessions(options)));
     },
-    exec: false,
   },
 ];
 
@@ -240,15 +247,14 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
     expect(counter.calls).toBe(0);
   });
 
-  it.runIf(platform.exec)("returns nonzero exits and binary output as results", async () => {
-    const stdout = Buffer.from("hello");
+  it("returns nonzero exits as results", async () => {
+    const stdout = "héllo ✓";
 
     const layer = sprites(
       "sbx-",
       platform.sdk({
         sprites: [{ name: "sbx-one", labels: [] }],
-        exec: (_, argv) =>
-          argv[0] === "sh" ? exitSeven : { stdout, stderr: Buffer.alloc(0), exitCode: 0 },
+        exec: (_, argv) => (argv[0] === "sh" ? exitSeven : { stdout, stderr: "", exitCode: 0 }),
       }),
     );
 
@@ -502,11 +508,100 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
     expect(result.listed.cluster).toEqual([result.cluster]);
     expect(result.after).toEqual([]);
   });
+
+  it("returns no output when asked to discard it", async () => {
+    const result = value(
+      await run(
+        sprites(
+          "sbx-",
+          platform.sdk({ sprites: [{ name: "sbx-one", labels: [] }], exec: () => exitSeven }),
+        ),
+        (service) => service.exec("sbx-one", ["true"], { discardOutput: true }),
+      ),
+    );
+
+    expect(result).toEqual({ stdout: "", stderr: "", exitCode: 7 });
+  });
+
+  it("lists every grant in a scope, across pages", async () => {
+    const listed = value(
+      await run(sprites("sbx-", platform.sdk({})), (service) =>
+        Effect.gen(function* () {
+          for (const id of ["one", "two", "three"])
+            yield* service.createGrant({
+              scope: "org",
+              id,
+              service: "sshd",
+              sourceLabels: ["brain"],
+              targetLabels: ["sandbox"],
+            });
+
+          return yield* service.listGrants({ scope: "org" });
+        }),
+      ),
+    );
+
+    expect(listed.map((grant) => grant.id)).toEqual(["one", "two", "three"]);
+  });
+
+  it("hides and refuses to delete cluster grants outside the prefix", async () => {
+    const result = value(
+      await Effect.runPromise(
+        Effect.result(
+          Effect.gen(function* () {
+            const sdk = yield* SpritesSdk;
+            const service = yield* Sprites;
+
+            yield* sdk.putService("brain-target", "sshd", {
+              endpoint: { port: 2222, protocol: "tcp" },
+            });
+
+            const foreign = yield* sdk.createGrant({
+              scope: "cluster",
+              cluster: "default",
+              id: "foreign",
+              service: "sshd",
+              source: "brain-source",
+              target: "brain-target",
+            });
+
+            return {
+              listed: yield* service.listGrants({ scope: "cluster", cluster: "default" }),
+              deleted: yield* Effect.result(service.deleteGrant(foreign)),
+              unnamed: yield* Effect.result(service.deleteGrant({ ...foreign, cluster: null })),
+              after: yield* sdk.listGrants({ scope: "cluster", cluster: "default" }),
+            };
+          }).pipe(
+            Effect.provide(
+              Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
+                Layer.provideMerge(
+                  platform.sdk({
+                    sprites: [
+                      { name: "brain-source", labels: [] },
+                      { name: "brain-target", labels: [] },
+                    ],
+                  }),
+                ),
+                Layer.provide(globalFetch),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(result.listed).toEqual([]);
+    expect(Result.getFailure(result.deleted)).toMatchObject({ value: { reason: "prefix" } });
+    expect(Result.getFailure(result.unnamed)).toMatchObject({ value: { reason: "invalid" } });
+    expect(result.after.map((grant) => grant.id)).toEqual(["foreign"]);
+  });
 });
 
 describe("SpritesSdk.layer against an offline REST API", () => {
   const production = (prefix: Prefix, token = "fixture") =>
-    Sprites.layer({ prefix, token: Redacted.make(token) });
+    Sprites.layer({ prefix, token: Redacted.make(token) }).pipe(
+      Layer.provide(ExecSocket.layerTest(() => undefined)),
+    );
 
   it("creates with private access and the restricted Bearer token", async () => {
     const requests = fakeApi();
@@ -527,7 +622,9 @@ describe("SpritesSdk.layer against an offline REST API", () => {
   });
 
   it("rejects a Sprite whose name differs from the one asked for", async () => {
-    vi.stubGlobal("fetch", async () => Response.json({ name: "brain-other", labels: [] }));
+    vi.stubGlobal("fetch", async () =>
+      Response.json(spriteResponse({ name: "brain-other", labels: [] })),
+    );
 
     expect(
       Result.getFailure(await run(production("brain-"), (service) => service.get("brain-one"))),
@@ -538,7 +635,7 @@ describe("SpritesSdk.layer against an offline REST API", () => {
 
   it("rejects list results outside its prefix", async () => {
     vi.stubGlobal("fetch", async () =>
-      Response.json({ sprites: [{ id: "one", name: "sbx-one", status: "warm", labels: [] }] }),
+      Response.json(spriteList([{ id: "one", name: "sbx-one", status: "warm", labels: [] }])),
     );
 
     expect(
@@ -630,6 +727,7 @@ describe("SpritesSdk.layer against an offline REST API", () => {
 
     const layer = Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
       Layer.provide(SpritesSdk.layerReloading(current)),
+      Layer.provide(ExecSocket.layerTest(() => undefined)),
     );
 
     value(
@@ -658,6 +756,7 @@ describe("SpritesSdk.layer against an offline REST API", () => {
       Layer.provide(
         SpritesSdk.layerReloading(Effect.fail(new SpritesError({ reason: "invalid" }))),
       ),
+      Layer.provide(ExecSocket.layerTest(() => undefined)),
     );
 
     const result = await run(layer, (service) => service.tokenSelf());

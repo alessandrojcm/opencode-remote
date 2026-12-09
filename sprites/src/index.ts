@@ -1,4 +1,4 @@
-import { ExecError, SpritesClient, type Sprite, type ExecResult } from "@fly/sprites";
+import { SPRITES_API_URL, SPRITES_API_VERSION, SpritesApi } from "@remote-opencode/sprites-api";
 import {
   Clock,
   Context,
@@ -10,16 +10,17 @@ import {
   Schema,
   SynchronizedRef,
 } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import {
   ServiceRuntime,
-  ForkEvent,
-  GrantEvent,
   caveatMaxSprites,
-  decodeErrorBody,
+  errorCodeOfText,
   keepAwakeLease,
   serviceGrant,
+  spriteInfo,
   streamOutcome,
+  type CheckpointInfo,
+  type ExecResult,
   type GrantScope,
   type KeepAwakeLease,
   type MintedToken,
@@ -28,25 +29,15 @@ import {
   type ServiceGrantRef,
   type ServiceGrantSpec,
   type ServiceInfo,
+  type SpriteInfo,
   type TokenInfo,
   type TokenMint,
 } from "./api.ts";
-import { SPRITES_API_VERSION } from "./api-version.ts";
-import { createClient, createConfig } from "./generated/client/index.ts";
-import * as api from "./generated/sdk.gen.ts";
-
-export type SpriteInfo = Pick<Sprite, "id" | "name" | "status" | "labels" | "url">;
-
-/** A Sprite checkpoint: its id (`v1`, … unless chosen), creation time and comment. */
-export interface CheckpointInfo {
-  readonly id: string;
-  readonly createTime: string | null;
-  readonly comment: string | null;
-}
-
-export type { ExecResult } from "@fly/sprites";
+import { ExecSocket, runExec } from "./exec.ts";
 
 export type {
+  CheckpointInfo,
+  ExecResult,
   GrantScope,
   KeepAwakeLease,
   MintedToken,
@@ -55,16 +46,21 @@ export type {
   ServiceGrantRef,
   ServiceGrantSpec,
   ServiceInfo,
+  SpriteInfo,
   TokenInfo,
   TokenMint,
 } from "./api.ts";
 
-export { SPRITES_API_VERSION } from "./api-version.ts";
+export {
+  ExecSocket,
+  ExecSocketError,
+  execUrl,
+  type ExecCall,
+  type ExecResponder,
+  type ExecSocketInterface,
+} from "./exec.ts";
 
-/** Project data only: Sprite handles retain their credential-bearing client. */
-function spriteInfo({ id, name, status, labels, url }: SpriteInfo): SpriteInfo {
-  return { id, name, status, labels, url };
-}
+export { SPRITES_API_VERSION } from "@remote-opencode/sprites-api";
 
 export const ExecCommand = Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[^\0]*$/)));
 
@@ -78,25 +74,31 @@ export interface ExecOptions {
   /** How long the command may run before it is abandoned (30 seconds). */
   readonly timeout?: Duration.Input | undefined;
   /**
-   * The command's whole stdin, sent as the request body over HTTP exec rather than in argv, so
-   * a credential never appears in a process list.
+   * The command's whole stdin, sent as stdin frames on the exec WebSocket session (then
+   * end-of-stdin) rather than in argv, so a credential never appears in a process list.
    */
   readonly input?: Redacted.Redacted<string> | undefined;
+  /** Read only the exit status: `stdout` and `stderr` come back empty and nothing is kept. */
+  readonly discardOutput?: boolean | undefined;
 }
 
 const DEFAULT_EXEC_TIMEOUT = "30 seconds";
-
-const SPRITES_API_URL = "https://api.sprites.dev";
 
 export interface RestrictedCredential {
   readonly prefix: "brain-" | "sbx-";
   readonly token: Redacted.Redacted<string>;
 }
 
-export function checkSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
-  return (credential.prefix === "brain-" || credential.prefix === "sbx-") &&
+function allowsSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
+  return (
+    (credential.prefix === "brain-" || credential.prefix === "sbx-") &&
     name.startsWith(credential.prefix) &&
     /^(brain|sbx)-[a-z0-9-]+$/.test(name)
+  );
+}
+
+export function checkSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
+  return allowsSpriteName(credential, name)
     ? Effect.void
     : Effect.fail(new SpritesError({ reason: "prefix" }));
 }
@@ -170,6 +172,28 @@ export interface SpritesSdkInterface {
 
 const upstream = () => new SpritesError({ reason: "upstream" });
 
+/**
+ * A failed HTTP status, read before the generated decoders: the API answers errors in several
+ * shapes (`Error`, `MessageError`, `Problem`, NDJSON error events), and only the code is kept.
+ */
+class ApiStatusError extends Schema.TaggedError<ApiStatusError>()("ApiStatusError", {
+  code: Schema.optional(Schema.String),
+}) {}
+
+/** How a generated call fails: transport, a failed status, or a body that does not decode. */
+type ApiFailure =
+  | HttpClientError.HttpClientError
+  | Schema.SchemaError
+  | ApiStatusError
+  | SpritesApi.SpritesApiError<string, unknown>;
+
+/** Redacts a generated call's failure to the API's error code, when its body names one. */
+function failure(error: ApiFailure) {
+  return error instanceof ApiStatusError
+    ? new SpritesError({ reason: "upstream", code: error.code })
+    : upstream();
+}
+
 export interface SpritesSdkTestOptions {
   /** Sprites that exist before the first call. */
   readonly sprites?: Iterable<SpriteInfo>;
@@ -177,24 +201,30 @@ export interface SpritesSdkTestOptions {
   readonly exec?: (name: string, argv: readonly [string, ...string[]]) => ExecResult;
 }
 
-const ProcessFields = Schema.Union([
-  Schema.Struct({ argv: Schema.Array(Schema.String) }),
-  Schema.Struct({ shell: Schema.String }),
-]);
-
-const isArgv = Schema.is(Schema.Struct({ argv: Schema.Array(Schema.String) }));
+/**
+ * `fields` without its undefined members: the generated payload types are JSON objects, whose
+ * index signature admits no `undefined`.
+ */
+function present<T extends object>(fields: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  // SAFETY: the same members, less those whose value is undefined.
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
+}
 
 function serviceBody(definition: ServiceDefinition) {
   const process = definition.process;
 
+  const body: { readonly argv: readonly string[] } | { readonly shell: string } | null =
+    process === undefined
+      ? null
+      : "argv" in process
+        ? { argv: [...process.argv] }
+        : { shell: process.shell };
+
   return {
     endpoint: definition.endpoint ?? null,
-    process:
-      process && Schema.is(ProcessFields)(process)
-        ? isArgv(process)
-          ? { argv: [...process.argv] }
-          : { shell: process.shell }
-        : null,
+    process: body,
     restart: definition.restart ?? "always",
     needs: definition.needs ? [...definition.needs] : null,
     description: definition.description ?? null,
@@ -205,8 +235,9 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
   "@remote-opencode/SpritesSdk",
 ) {
   /**
-   * The Sprites API with this token: `@fly/sprites` for Sprite CRUD and exec (Node WebSocket
-   * transport), and the generated beta client, over `FetchHttpClient.Fetch`, for the rest.
+   * The Sprites API with this token: REST through the generated Effect client over
+   * `FetchHttpClient` (the `FetchHttpClient.Fetch` in context when the layer is built), and exec
+   * over the `ExecSocket` in context.
    */
   static readonly layer = (token: Redacted.Redacted<string>) =>
     Layer.effect(SpritesSdk, SpritesSdk.platform(token));
@@ -223,6 +254,7 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
       SpritesSdk,
       Effect.gen(function* () {
         const fetch = yield* FetchHttpClient.Fetch;
+        const sockets = yield* ExecSocket;
 
         const cached = yield* SynchronizedRef.make<
           Option.Option<{ readonly token: string; readonly sdk: SpritesSdkInterface }>
@@ -235,6 +267,7 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 ? Effect.succeed([entry.value.sdk, entry] as const)
                 : SpritesSdk.platform(next).pipe(
                     Effect.provideService(FetchHttpClient.Fetch, fetch),
+                    Effect.provideService(ExecSocket, sockets),
                     Effect.map(
                       (sdk) => [sdk, Option.some({ token: Redacted.value(next), sdk })] as const,
                     ),
@@ -283,41 +316,48 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
   private static readonly platform = (token: Redacted.Redacted<string>) =>
     Effect.gen(function* () {
       const fetch = yield* FetchHttpClient.Fetch;
-      const client = new SpritesClient(Redacted.value(token));
+      const sockets = yield* ExecSocket;
+      const platform = yield* HttpClient.HttpClient.pipe(Effect.provide(FetchHttpClient.layer));
 
-      // effect-boundary: the generated Hey API client takes its transport as a `fetch` option.
-      const http = createClient(
-        createConfig({
-          baseUrl: SPRITES_API_URL,
-          fetch,
-          auth: () => Redacted.value(token),
-          headers: { "Sprites-Api-Beta": SPRITES_API_VERSION },
-        }),
+      const http = platform.pipe(
+        HttpClient.mapRequest((request) =>
+          request.pipe(
+            HttpClientRequest.prependUrl(SPRITES_API_URL),
+            HttpClientRequest.bearerToken(token),
+            HttpClientRequest.setHeader("Sprites-Api-Beta", SPRITES_API_VERSION),
+          ),
+        ),
+        HttpClient.transformResponse(
+          Effect.flatMap((response) =>
+            response.status < 400
+              ? Effect.succeed(response)
+              : response.text.pipe(
+                  Effect.orElseSucceed(() => ""),
+                  Effect.flatMap((text) =>
+                    Effect.fail(new ApiStatusError({ code: errorCodeOfText(text) })),
+                  ),
+                ),
+          ),
+        ),
+        // The layer's `fetch`, not whichever one the calling fiber happens to carry.
+        HttpClient.transform((effect) =>
+          Effect.provideService(effect, FetchHttpClient.Fetch, fetch),
+        ),
       );
 
-      /** A generated call (with `throwOnError`): its typed data, or its error code. */
-      const call = <A>(send: (signal: AbortSignal) => Promise<{ readonly data: A }>) =>
-        Effect.tryPromise({
-          try: send,
-          catch: (error) =>
-            new SpritesError({
-              reason: "upstream",
-              code: Option.getOrUndefined(decodeErrorBody(error))?.error.code,
-            }),
-        }).pipe(Effect.map((result) => result.data));
+      const api = SpritesApi.make(http);
+
+      /** A generated call: its decoded result, or a redacted failure carrying the API's code. */
+      const call = <A>(effect: Effect.Effect<A, ApiFailure>) => Effect.mapError(effect, failure);
 
       /**
-       * A streamed mutation read as text: HTTP 200 even on failure, so its last NDJSON event
-       * decides. The generated types describe the events, not the text body.
+       * A streamed mutation, whose body the client returns as bytes: HTTP 200 even on failure,
+       * so its last NDJSON event decides.
        */
-      const streamed = <A>(send: (signal: AbortSignal) => Promise<{ readonly data: A }>) =>
-        call(send).pipe(
-          Effect.flatMap((data) => {
-            const body = Schema.decodeUnknownOption(Schema.String)(data);
-
-            if (Option.isNone(body)) return Effect.fail(upstream());
-
-            const outcome = streamOutcome(body.value);
+      const streamed = (effect: Effect.Effect<Uint8Array, ApiFailure>) =>
+        call(effect).pipe(
+          Effect.flatMap((bytes) => {
+            const outcome = streamOutcome(new TextDecoder().decode(bytes));
 
             return outcome.ok
               ? Effect.succeed(outcome.last ?? "")
@@ -325,119 +365,97 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
           }),
         );
 
-      const path = (name: string) => ({ name });
+      const decodeLast =
+        <S extends Schema.Decoder<unknown>>(schema: S) =>
+        (last: string) =>
+          Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(last).pipe(
+            Effect.mapError(() => new SpritesError({ reason: "invalid" })),
+          );
+
+      const list = (prefix: string, page: Option.Option<string>, found: readonly SpriteInfo[]) =>
+        Effect.gen(function* (): Effect.fn.Return<readonly SpriteInfo[], SpritesError> {
+          const sprites = yield* call(
+            api.listSprites({
+              params: { prefix, continuation_token: Option.getOrUndefined(page) },
+            }),
+          );
+
+          const all = [...found, ...sprites.sprites.map(spriteInfo)];
+          const next = Option.fromNullishOr(sprites.next_continuation_token);
+
+          return sprites.has_more && Option.isSome(next) ? yield* list(prefix, next, all) : all;
+        });
+
+      /** Every grant in `scope`, following `next_page_token` across pages. */
+      const grants = (
+        scope: GrantScope,
+        page: Option.Option<string>,
+        found: readonly ServiceGrant[],
+      ) =>
+        Effect.gen(function* (): Effect.fn.Return<readonly ServiceGrant[], SpritesError> {
+          const params = { page_token: Option.getOrUndefined(page) };
+
+          const listed = yield* call(
+            scope.scope === "org"
+              ? api.listServiceGrants({ params })
+              : api.listClusterServiceGrants(scope.cluster, { params }),
+          );
+
+          const all = [...found, ...listed.data.map(serviceGrant)];
+          const next = Option.fromNullishOr(listed.pagination?.next_page_token);
+
+          return Option.isSome(next) ? yield* grants(scope, next, all) : all;
+        });
+
+      const encoder = new TextEncoder();
 
       return SpritesSdk.of({
-        get: (name) => Effect.tryPromise({ try: () => client.getSprite(name), catch: upstream }),
+        get: (name) => call(api.getSprite(name, undefined)).pipe(Effect.map(spriteInfo)),
         create: (name, labels) =>
-          Effect.tryPromise({
-            try: () =>
-              client.createSprite(name, {
+          call(
+            api.createSprite({
+              payload: {
+                name,
                 labels: [...labels],
-                urlSettings: { auth: "sprite", privateAccess: "admins" },
+                url_settings: { auth: "sprite", private_access: "admins" },
+              },
+            }),
+          ).pipe(Effect.map(spriteInfo)),
+        destroy: (name) => call(api.deleteSprite(name, undefined)),
+        list: (prefix) => list(prefix, Option.none(), []),
+        exec: (name, command, options) =>
+          sockets.connect({ name, command }, token).pipe(
+            Effect.flatMap((socket) =>
+              runExec(socket, {
+                timeout: options?.timeout ?? DEFAULT_EXEC_TIMEOUT,
+                stdin: Option.map(Option.fromNullishOr(options?.input), (input) =>
+                  encoder.encode(Redacted.value(input)),
+                ),
+                discardOutput: options?.discardOutput ?? false,
               }),
-            catch: upstream,
-          }),
-        destroy: (name) =>
-          Effect.tryPromise({ try: () => client.deleteSprite(name), catch: upstream }),
-        list: (prefix) =>
-          Effect.tryPromise({ try: () => client.listAllSprites(prefix), catch: upstream }),
-        exec: (name, [file, ...args], options) =>
-          Effect.tryPromise({
-            try: (signal) => {
-              const sprite = client.sprite(name);
-
-              const timeout = Duration.toMillis(
-                Duration.fromInputUnsafe(options?.timeout ?? DEFAULT_EXEC_TIMEOUT),
-              );
-
-              return (
-                options?.input
-                  ? sprite.execFileHTTP(file, args, {
-                      signal,
-                      timeout,
-                      input: Redacted.value(options.input),
-                    })
-                  : sprite.execFile(file, args, { signal, timeout })
-              ).catch((error) => {
-                if (error instanceof ExecError) return error.result;
-
-                throw error;
-              });
-            },
-            catch: upstream,
-          }),
+            ),
+            Effect.mapError(() => new SpritesError({ reason: "upstream" })),
+          ),
         setLabels: (name, labels) =>
-          streamed((signal) =>
-            api.updateSprite({
-              client: http,
-              throwOnError: true,
-              signal,
-              parseAs: "text",
-              path: path(name),
-              body: { labels: [...labels] },
-            }),
-          ).pipe(Effect.asVoid),
-        start: (name) =>
-          streamed((signal) =>
-            api.startSprite({
-              client: http,
-              throwOnError: true,
-              signal,
-              parseAs: "text",
-              path: path(name),
-              body: {},
-            }),
-          ).pipe(Effect.asVoid),
-        stop: (name) =>
-          streamed((signal) =>
-            api.stopSprite({
-              client: http,
-              throwOnError: true,
-              signal,
-              parseAs: "text",
-              path: path(name),
-              body: {},
-            }),
-          ).pipe(Effect.asVoid),
+          call(api.updateSprite(name, { payload: { labels: [...labels] } })).pipe(Effect.asVoid),
+        start: (name) => streamed(api.startSprite(name, { payload: {} })).pipe(Effect.asVoid),
+        stop: (name) => streamed(api.stopSprite(name, { payload: {} })).pipe(Effect.asVoid),
         keepAwake: (name, duration) =>
-          call((signal) =>
-            api.keepAwake({
-              client: http,
-              throwOnError: true,
-              signal,
-              path: path(name),
-              body: { duration_ms: Duration.toMillis(Duration.fromInputUnsafe(duration)) },
+          call(
+            api.keepAwake(name, {
+              payload: { duration_ms: Duration.toMillis(Duration.fromInputUnsafe(duration)) },
             }),
           ).pipe(Effect.map(keepAwakeLease)),
         getKeepAwake: (name) =>
-          call((signal) =>
-            api.getKeepAwake({ client: http, throwOnError: true, signal, path: path(name) }),
-          ).pipe(Effect.map(keepAwakeLease)),
+          call(api.getKeepAwake(name, undefined)).pipe(Effect.map(keepAwakeLease)),
         releaseKeepAwake: (name) =>
-          call((signal) =>
-            api.releaseKeepAwake({ client: http, throwOnError: true, signal, path: path(name) }),
-          ).pipe(Effect.map(keepAwakeLease)),
+          call(api.releaseKeepAwake(name, undefined)).pipe(Effect.map(keepAwakeLease)),
         putService: (name, service, definition) =>
-          streamed((signal) =>
-            api.createService({
-              client: http,
-              throwOnError: true,
-              signal,
-              parseAs: "text",
-              path: { name, service_name: service },
-              body: serviceBody(definition),
-            }),
-          ).pipe(Effect.asVoid),
+          streamed(api.createService(name, service, { payload: serviceBody(definition) })).pipe(
+            Effect.asVoid,
+          ),
         getService: (name, service) =>
-          call((signal) =>
-            api.getService({
-              client: http,
-              throwOnError: true,
-              signal,
-              path: { name, service_name: service },
-            }),
-          ).pipe(
+          call(api.getService(name, service, undefined)).pipe(
             Effect.map(({ data }): ServiceInfo => ({
               name: service,
               running: Option.match(Schema.decodeUnknownOption(ServiceRuntime)(data.runtime), {
@@ -453,20 +471,13 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
             })),
           ),
         checkpoint: (name, id, comment) =>
-          streamed((signal) =>
-            api.createCheckpoint({
-              client: http,
-              throwOnError: true,
-              signal,
-              parseAs: "text",
-              path: path(name),
-              body: comment === undefined ? { id } : { id, comment },
+          streamed(
+            api.createCheckpoint(name, {
+              payload: comment === undefined ? { id } : { id, comment },
             }),
           ).pipe(Effect.asVoid),
         listCheckpoints: (name) =>
-          call((signal) =>
-            api.listCheckpoints({ client: http, throwOnError: true, signal, path: path(name) }),
-          ).pipe(
+          call(api.listCheckpoints(name, undefined)).pipe(
             Effect.map((checkpoints) =>
               checkpoints.map((checkpoint): CheckpointInfo => ({
                 id: checkpoint.id,
@@ -475,46 +486,22 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
               })),
             ),
           ),
-        deleteCheckpoint: (name, id) =>
-          call((signal) =>
-            api.deleteCheckpoint({
-              client: http,
-              throwOnError: true,
-              signal,
-              path: { name, checkpoint_id: id },
-            }),
-          ).pipe(Effect.asVoid),
+        deleteCheckpoint: (name, id) => call(api.deleteCheckpoint(name, id, undefined)),
         fork: (name, checkpoint, newName) =>
-          streamed((signal) =>
-            api.forkSprite({
-              client: http,
-              throwOnError: true,
-              signal,
-              parseAs: "text",
-              path: path(name),
-              body: { id: checkpoint, new_sprite_name: newName },
-            }),
+          streamed(
+            api.forkSprite(name, { payload: { id: checkpoint, new_sprite_name: newName } }),
           ).pipe(
-            Effect.flatMap((last) =>
-              Schema.decodeUnknownEffect(ForkEvent)(last).pipe(
-                Effect.mapError(() => new SpritesError({ reason: "invalid" })),
-              ),
+            Effect.flatMap(decodeLast(SpritesApi.ForkEvent)),
+            Effect.flatMap(({ sprite }) =>
+              sprite
+                ? Effect.succeed(spriteInfo(sprite))
+                : Effect.fail(new SpritesError({ reason: "invalid" })),
             ),
-            Effect.map(({ sprite }): SpriteInfo => ({
-              id: sprite.id,
-              name: sprite.name,
-              status: sprite.status,
-              labels: [...(sprite.labels ?? [])],
-              url: sprite.url,
-            })),
           ),
         mintToken: (mint) =>
-          call((signal) =>
+          call(
             api.createToken({
-              client: http,
-              throwOnError: true,
-              signal,
-              body: {
+              payload: present({
                 ttl: Math.ceil(Duration.toSeconds(Duration.fromInputUnsafe(mint.ttl))),
                 description: mint.description,
                 name_prefix: mint.namePrefix,
@@ -526,7 +513,7 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                   : undefined,
                 labels: mint.labels ? [...mint.labels] : undefined,
                 ssh_key: mint.sshKey,
-              },
+              }),
             }),
           ).pipe(
             Effect.map((created): MintedToken => ({
@@ -536,16 +523,9 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
             })),
           ),
         revokeToken: (token) =>
-          call((signal) =>
-            api.revokeChildToken({
-              client: http,
-              throwOnError: true,
-              signal,
-              body: { token: Redacted.value(token) },
-            }),
-          ).pipe(Effect.asVoid),
+          call(api.revokeChildToken({ payload: { token: Redacted.value(token) } })),
         tokenSelf: () =>
-          call((signal) => api.getTokenSelf({ client: http, throwOnError: true, signal })).pipe(
+          call(api.getTokenSelf(undefined)).pipe(
             Effect.map((self): TokenInfo => ({
               id: self.id,
               format: self.format,
@@ -557,81 +537,41 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
           ),
         createGrant: (grant) =>
           (grant.scope === "org"
-            ? streamed((signal) =>
+            ? streamed(
                 api.createServiceGrant({
-                  client: http,
-                  throwOnError: true,
-                  signal,
-                  parseAs: "text",
-                  body: {
+                  payload: {
+                    ...present({ description: grant.description }),
                     id: grant.id,
                     service_name: grant.service,
                     source: { labels_all: [...grant.sourceLabels] },
                     target: { labels_all: [...grant.targetLabels] },
-                    description: grant.description,
                   },
                 }),
               )
-            : streamed((signal) =>
-                api.createClusterServiceGrant({
-                  client: http,
-                  throwOnError: true,
-                  signal,
-                  parseAs: "text",
-                  path: { cluster: grant.cluster },
-                  body: {
+            : streamed(
+                api.createClusterServiceGrant(grant.cluster, {
+                  payload: {
+                    ...present({ description: grant.description }),
                     id: grant.id,
                     service_name: grant.service,
                     source_ref: grant.source,
                     target_ref: `${grant.target}/${grant.service}`,
-                    description: grant.description,
                   },
                 }),
               )
           ).pipe(
-            Effect.flatMap((last) =>
-              Schema.decodeUnknownEffect(GrantEvent)(last).pipe(
-                Effect.map(serviceGrant),
-                Effect.mapError(() => new SpritesError({ reason: "invalid" })),
-              ),
-            ),
+            Effect.flatMap(decodeLast(SpritesApi.ServiceGrantEvent)),
+            Effect.map(serviceGrant),
           ),
-        listGrants: (scope) =>
-          (scope.scope === "org"
-            ? call((signal) => api.listServiceGrants({ client: http, throwOnError: true, signal }))
-            : call((signal) =>
-                api.listClusterServiceGrants({
-                  client: http,
-                  throwOnError: true,
-                  signal,
-                  path: { cluster: scope.cluster },
-                }),
-              )
-          ).pipe(Effect.map((page) => page.data.map(serviceGrant))),
+        listGrants: (scope) => grants(scope, Option.none(), []),
         deleteGrant: (grant) =>
-          (grant.scope === "org" || grant.cluster === null
-            ? streamed((signal) =>
-                api.deleteServiceGrant({
-                  client: http,
-                  throwOnError: true,
-                  signal,
-                  parseAs: "text",
-                  path: { service_name: grant.service, id: grant.id },
-                }),
-              )
-            : streamed((signal) =>
-                api.deleteClusterServiceGrant({
-                  client: http,
-                  throwOnError: true,
-                  signal,
-                  parseAs: "text",
-                  path: {
-                    cluster: grant.cluster ?? "",
-                    service_name: grant.service,
-                    id: grant.id,
-                  },
-                }),
-              )
+          (grant.scope === "org"
+            ? streamed(api.deleteServiceGrant(grant.service, grant.id, undefined))
+            : grant.cluster === null
+              ? Effect.fail(new SpritesError({ reason: "invalid" }))
+              : streamed(
+                  api.deleteClusterServiceGrant(grant.cluster, grant.service, grant.id, undefined),
+                )
           ).pipe(Effect.asVoid),
       });
     });
@@ -717,10 +657,13 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 Object.values(org.sprites).filter((info) => info.name.startsWith(prefix)),
               ),
             ),
-          exec: (name, argv) =>
+          exec: (name, argv, execOptions) =>
             existing(name).pipe(
               Effect.flatMap(() =>
                 options.exec ? Effect.succeed(options.exec(name, argv)) : Effect.fail(upstream()),
+              ),
+              Effect.map((result) =>
+                execOptions?.discardOutput ? { ...result, stdout: "", stderr: "" } : result,
               ),
             ),
           setLabels: (name, labels) =>
@@ -1038,6 +981,13 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
         const named = <A>(name: string, run: Effect.Effect<A, SpritesError>) =>
           guard(name).pipe(Effect.andThen(run));
 
+        /** A cluster grant this credential may see: both its Sprites inside the prefix. */
+        const ownsGrant = (grant: ServiceGrant) =>
+          grant.source !== null &&
+          grant.target !== null &&
+          allowsSpriteName(policy, grant.source) &&
+          allowsSpriteName(policy, grant.target);
+
         /** A child must stay inside the prefix: by its name prefix, or by naming each Sprite. */
         const guardMint = (mint: TokenMint) =>
           Effect.gen(function* () {
@@ -1110,8 +1060,27 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
               ? guard(grant.source).pipe(Effect.andThen(guard(grant.target)))
               : Effect.void
             ).pipe(Effect.andThen(sdk.createGrant(grant))),
-          listGrants: sdk.listGrants,
-          deleteGrant: sdk.deleteGrant,
+          listGrants: (scope) =>
+            scope.scope === "org"
+              ? sdk.listGrants(scope)
+              : sdk.listGrants(scope).pipe(Effect.map((grants) => grants.filter(ownsGrant))),
+          deleteGrant: (grant) =>
+            Effect.gen(function* () {
+              if (grant.scope === "cluster") {
+                if (grant.cluster === null) return yield* new SpritesError({ reason: "invalid" });
+
+                const listed = yield* sdk.listGrants({ scope: "cluster", cluster: grant.cluster });
+
+                const found = listed.find(
+                  (each) => each.id === grant.id && each.service === grant.service,
+                );
+
+                if (found === undefined || !ownsGrant(found))
+                  return yield* new SpritesError({ reason: "prefix" });
+              }
+
+              yield* sdk.deleteGrant(grant);
+            }),
         });
       }),
     );

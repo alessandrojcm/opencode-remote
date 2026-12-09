@@ -1,5 +1,48 @@
 import type { SpriteInfo } from "../src/index.ts";
 
+/** A Sprite as the API answers it: every field the spec requires, around `info`. */
+export function spriteResponse(info: SpriteInfo) {
+  return {
+    id: info.id ?? `api-${info.name}`,
+    name: info.name,
+    status: info.status ?? "cold",
+    labels: [...info.labels],
+    url: info.url ?? null,
+    created_at: "2026-12-08T00:00:00Z",
+    updated_at: "2026-12-08T00:00:00Z",
+    environment_version: null,
+    last_running_at: null,
+    last_warming_at: null,
+    organization: "fixture",
+    ref: `default/${info.name}`,
+    secret_env_names: [],
+    services: {},
+    url_settings: { auth: "sprite", private_access: "admins" },
+    version: null,
+  };
+}
+
+/** A one-page Sprite list as the API answers it. */
+export function spriteList(sprites: readonly SpriteInfo[]) {
+  const data = sprites.map(spriteResponse);
+
+  return {
+    sprites: data,
+    data,
+    has_more: false,
+    next_continuation_token: null,
+    name: null,
+    org: { name: "fixture", running_limit: null, warm_limit: null },
+    pagination: { next_page_token: null, page_size: 50 },
+    cold: 0,
+    warm: 0,
+    running: 0,
+    suspended: 0,
+    running_limit: null,
+    warm_limit: null,
+  };
+}
+
 /** A lease the fake answers with; `until` is null when none is held. */
 function lease(until: number | null) {
   return {
@@ -46,11 +89,14 @@ const jsonError = (status: number, code: string) =>
   );
 
 /**
- * An offline Sprites API behind `fetch`: the REST calls `@fly/sprites` makes and the generated
- * beta client's, with Sprites 2's NDJSON mutations (HTTP 200 even on failure).
+ * An offline Sprites API behind `fetch`: the generated client's REST calls, answered with bodies
+ * its Schemas accept, and Sprites 2's NDJSON mutations (HTTP 200 even on failure).
  */
 export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
-  const sprites = new Map([...seed].map((info) => [info.name, { ...info }]));
+  const sprites = new Map<string, { -readonly [K in keyof SpriteInfo]: SpriteInfo[K] }>(
+    [...seed].map((info) => [info.name, { ...info }]),
+  );
+
   const leases = new Map<string, number>();
   const services = new Map<string, Service>();
   const checkpoints = new Set<string>();
@@ -114,7 +160,18 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
       const [service, id] = root === "clusters" ? [parts[3], parts[4]] : [name, action];
       const scoped = grants.filter((grant) => grant.cluster_id === cluster);
 
-      if (request.method === "GET") return Response.json({ data: scoped });
+      // One grant per page, so a client that ignores `next_page_token` sees only the first.
+      if (request.method === "GET") {
+        const at = Number(url.searchParams.get("page_token") ?? "0");
+
+        return Response.json({
+          data: scoped.slice(at, at + 1),
+          pagination: {
+            next_page_token: at + 1 < scoped.length ? String(at + 1) : null,
+            page_size: 1,
+          },
+        });
+      }
 
       if (request.method === "DELETE") {
         const index = grants.findIndex(
@@ -162,16 +219,15 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
     if (!name && request.method === "GET") {
       const prefix = url.searchParams.get("prefix") ?? "";
 
-      return Response.json({
-        sprites: [...sprites.values()].filter((info) => info.name.startsWith(prefix)),
-        has_more: false,
-      });
+      return Response.json(
+        spriteList([...sprites.values()].filter((info) => info.name.startsWith(prefix))),
+      );
     }
 
     if (!name && request.method === "POST") {
       const sprite = await body<{ name: string; labels: string[] }>(request);
 
-      if (sprites.has(sprite.name)) return new Response("exists", { status: 409 });
+      if (sprites.has(sprite.name)) return jsonError(409, "already_exists");
 
       const info = {
         id: `api-${sprite.name}`,
@@ -183,7 +239,7 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
       sprites.set(sprite.name, info);
       created++;
 
-      return Response.json(info, { status: 201 });
+      return Response.json(spriteResponse(info), { status: 201 });
     }
 
     const info = sprites.get(name ?? "");
@@ -209,10 +265,10 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
 
         info.labels = change.labels;
 
-        return Response.json(info);
+        return Response.json(spriteResponse(info));
       }
 
-      return Response.json(info);
+      return Response.json(spriteResponse(info));
     }
 
     switch (action) {

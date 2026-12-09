@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { NodeServices } from "@effect/platform-node";
 import {
   ExecCommand,
@@ -13,7 +11,6 @@ import {
   type SpritesSdkInterface,
 } from "@remote-opencode/sprites";
 import { type Duration, Effect, Layer, Redacted, Result, Schema } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { pinnedFsAgent } from "../../src/files/sandbox-fs-agent.ts";
 import { SandboxProvisioner, SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
 import {
@@ -23,6 +20,8 @@ import {
   spritesInternalTarget,
 } from "../../src/routing/sprites-transport.ts";
 import { shq } from "../../src/routing/transport.ts";
+import { writeBytes } from "./sprite-files.ts";
+import { nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in, resource-creating live driver for ticket 63, run from a developer machine with a
@@ -54,7 +53,7 @@ const directory = path.join(local, "sandbox-ssh");
 const remoteSsh = "/home/sprite/t63-ssh";
 const repo = path.resolve(import.meta.dirname, "../../..");
 
-const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(FetchHttpClient.layer));
+const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(nodeExec));
 
 const sdk: SpritesSdkInterface = await Effect.runPromise(SpritesSdk.pipe(Effect.provide(sdkLayer)));
 
@@ -121,32 +120,6 @@ const bash = async (name: string, script: string, timeout: Duration.Input = "20 
   return stdout;
 };
 
-/**
- * `@fly/sprites`, the Sprites package's own dependency, for its file write (the Sprites package
- * exposes no file API, and exec arguments travel in a URL, too small for the workspace).
- */
-interface FlyFiles {
-  readonly SpritesClient: new (token: string) => {
-    sprite(name: string): {
-      filesystem(): { writeFile(file: string, data: Buffer): Promise<void> };
-    };
-  };
-}
-
-// effect-boundary: a test driver loading the SDK the Sprites package wraps, by its own resolution.
-const fly: FlyFiles = await import(
-  pathToFileURL(createRequire(path.join(repo, "sprites", "package.json")).resolve("@fly/sprites"))
-    .href
-);
-
-const files = new fly.SpritesClient(token);
-
-/** Writes `bytes` to `file` on `name`, owned by the Sprite's user (the API writes as root). */
-const upload = async (name: string, file: string, bytes: Buffer) => {
-  await files.sprite(name).filesystem().writeFile(file, bytes);
-  await bash(name, `sudo chown sprite:sprite ${shq(file)}`);
-};
-
 /** The workspace packages and root files `pnpm install --frozen-lockfile` needs; no state. */
 const bundle = () =>
   execFileSync(
@@ -169,6 +142,7 @@ const bundle = () =>
       "fs-agent",
       "sandbox",
       "sprites",
+      "sprites-api",
       "worker",
       "tooling",
     ],
@@ -221,7 +195,7 @@ try {
   );
 
   // The Brain: this checkout, pnpm, and the Brain-owned ssh state `connect` wrote.
-  await timed("upload", () => upload(brain, "/tmp/t63.tgz", bundle()));
+  await timed("upload", () => writeBytes(sdk, brain, "/tmp/t63.tgz", bundle()));
   await bash(
     brain,
     [
@@ -230,8 +204,9 @@ try {
       "rm -rf ~/t63 && mkdir ~/t63 && tar xzf /tmp/t63.tgz -C ~/t63",
     ].join("\n"),
   );
-  await upload(brain, `${remoteSsh}/id_ed25519`, readFileSync(sandboxSshKey(directory)));
-  await upload(
+  await writeBytes(sdk, brain, `${remoteSsh}/id_ed25519`, readFileSync(sandboxSshKey(directory)));
+  await writeBytes(
+    sdk,
     brain,
     sandboxKnownHosts(remoteSsh, sandbox),
     readFileSync(sandboxKnownHosts(directory, sandbox)),

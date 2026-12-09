@@ -10,12 +10,12 @@ import {
   type TokenInfo,
 } from "@remote-opencode/sprites";
 import { Effect, Fiber, Layer, Option, Redacted, Ref, Result, Schedule } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { readSpritesToken } from "../../brain/src/lifecycle/token-expiry.ts";
 import {
   brainMint,
   brainTokenSlot,
   inspectWithPlatform,
+  nodeExec,
   relayMint,
   rotate,
   setup,
@@ -66,7 +66,7 @@ const value: Settings = {
 const minted: Redacted.Redacted<string>[] = [];
 
 const platform = (token: Redacted.Redacted<string>) =>
-  SpritesSdk.layer(token).pipe(Layer.provide(FetchHttpClient.layer));
+  SpritesSdk.layer(token).pipe(Layer.provide(nodeExec));
 
 /** The root platform, remembering every token it mints so cleanup can revoke them all. */
 const rootLayer = Layer.effect(
@@ -321,7 +321,7 @@ try {
       Effect.provide(
         SpritesSdk.layerReloading(
           readSpritesToken(tokenFile).pipe(Effect.provide(NodeFileSystem.layer)),
-        ).pipe(Layer.provide(FetchHttpClient.layer)),
+        ).pipe(Layer.provide(nodeExec)),
       ),
     ),
   );

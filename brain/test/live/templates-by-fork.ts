@@ -1,11 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { createRequire } from "node:module";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
 import { SpritesSdk, type SpritesError, type SpritesSdkInterface } from "@remote-opencode/sprites";
 import { type Duration, Effect, Layer, Redacted, Result } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
+import { writeBytes } from "./sprite-files.ts";
+import { BRAIN_ACTIONS, nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in, resource-creating live driver for ticket 66, run from a developer machine with a
@@ -35,22 +34,7 @@ const labels = { brain: `${prefix}-b`, sandbox: `${prefix}-s` };
 const grant = `${prefix}-sshd`;
 const repo = path.resolve(import.meta.dirname, "../../..");
 
-/** Ticket 64's Brain token actions (`tooling/sprites-tokens.ts` `BRAIN_ACTIONS`). */
-const BRAIN_ACTIONS = [
-  "read",
-  "create",
-  "fork",
-  "checkpoint",
-  "exec",
-  "fs",
-  "services",
-  "start",
-  "stop",
-  "update",
-  "destroy",
-];
-
-const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(FetchHttpClient.layer));
+const sdkLayer = SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(nodeExec));
 
 const sdk: SpritesSdkInterface = await Effect.runPromise(SpritesSdk.pipe(Effect.provide(sdkLayer)));
 
@@ -83,22 +67,6 @@ const bash = async (name: string, script: string, timeout: Duration.Input = "20 
   return stdout;
 };
 
-interface FlyFiles {
-  readonly SpritesClient: new (token: string) => {
-    sprite(name: string): {
-      filesystem(): { writeFile(file: string, data: Buffer): Promise<void> };
-    };
-  };
-}
-
-// effect-boundary: a test driver loading the SDK the Sprites package wraps, for its file write.
-const fly: FlyFiles = await import(
-  pathToFileURL(createRequire(path.join(repo, "sprites", "package.json")).resolve("@fly/sprites"))
-    .href
-);
-
-const files = new fly.SpritesClient(token);
-
 /** The workspace packages and root files `pnpm install --frozen-lockfile` needs; no state. */
 const bundle = () =>
   execFileSync(
@@ -121,6 +89,7 @@ const bundle = () =>
       "fs-agent",
       "sandbox",
       "sprites",
+      "sprites-api",
       "worker",
       "tooling",
     ],
@@ -168,8 +137,7 @@ try {
 
   // The Brain: this checkout and pnpm; the child token through the exec body, never argv.
   await timed("upload", async () => {
-    await files.sprite(brain).filesystem().writeFile("/tmp/t66.tgz", bundle());
-    await bash(brain, "sudo chown sprite:sprite /tmp/t66.tgz");
+    await writeBytes(sdk, brain, "/tmp/t66.tgz", bundle());
   });
   await bash(brain, "rm -rf ~/t66 && mkdir ~/t66 && tar xzf /tmp/t66.tgz -C ~/t66");
 
@@ -282,7 +250,7 @@ try {
       Effect.result(
         SpritesSdk.pipe(
           Effect.flatMap((childSdk) => childSdk.tokenSelf()),
-          Effect.provide(SpritesSdk.layer(child).pipe(Layer.provide(FetchHttpClient.layer))),
+          Effect.provide(SpritesSdk.layer(child).pipe(Layer.provide(nodeExec))),
         ),
       ),
     );

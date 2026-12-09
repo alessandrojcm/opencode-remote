@@ -5,7 +5,6 @@ import path from "node:path";
 import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { ExecCommand, Sprites, SpritesSdk } from "@remote-opencode/sprites";
 import { Effect, Layer, Redacted, Schema, Stream } from "effect";
-import { FetchHttpClient } from "effect/http";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../../src/config-repos/config-repos.ts";
 import { agentFileBackend } from "../../src/files/agent.ts";
@@ -27,6 +26,7 @@ import {
 } from "../../src/routing/sprites-transport.ts";
 import { SandboxTransports, shq } from "../../src/routing/transport.ts";
 import { TestBrainProcess } from "../files.ts";
+import { nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
  * Opt-in and resource-creating: the real create pipeline, standing in for the Brain, against new
@@ -107,13 +107,11 @@ const unguarded = Layer.effect(
         ),
     }),
   ),
-).pipe(
-  Layer.provide(SpritesSdk.layer(Redacted.make(token)).pipe(Layer.provide(FetchHttpClient.layer))),
-);
+).pipe(Layer.provide(SpritesSdk.layer(Redacted.make(token))));
 
-const sprites = internal
-  ? unguarded
-  : Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) });
+const sprites = (
+  internal ? unguarded : Sprites.layer({ prefix: "sbx-", token: Redacted.make(token) })
+).pipe(Layer.provide(nodeExec));
 
 const withSprites = <A, E>(effect: Effect.Effect<A, E, Sprites>) =>
   Effect.runPromise(effect.pipe(Effect.provide(sprites)));

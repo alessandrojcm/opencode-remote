@@ -1,5 +1,46 @@
-import { Option, Schema, type Duration, type Redacted } from "effect";
-import type { KeepAwakeLease as GeneratedLease, TokenCaveat } from "./generated/types.gen.ts";
+import type { SpritesApi } from "@remote-opencode/sprites-api";
+import { Option, Schema, type Duration, type Redacted, type Types } from "effect";
+
+export type { ExecResult } from "./exec.ts";
+
+/** A Sprite's identity and state: its data, never a client handle. */
+export interface SpriteInfo {
+  readonly name: string;
+  readonly id?: string;
+  readonly status?: string;
+  readonly labels: readonly string[];
+  /** Its URL; absent when it has none. */
+  readonly url?: string;
+}
+
+/** The fields `SpriteInfo` keeps from a Sprite in any API response. */
+export function spriteInfo(sprite: {
+  readonly name: string;
+  readonly id?: string | undefined;
+  readonly status?: string | undefined;
+  readonly labels?: readonly string[] | undefined;
+  readonly url?: string | null | undefined;
+}): SpriteInfo {
+  const info: Types.Mutable<SpriteInfo> = {
+    name: sprite.name,
+    labels: [...(sprite.labels ?? [])],
+  };
+
+  if (sprite.id !== undefined) info.id = sprite.id;
+
+  if (sprite.status !== undefined) info.status = sprite.status;
+
+  if (sprite.url !== undefined && sprite.url !== null) info.url = sprite.url;
+
+  return info;
+}
+
+/** A Sprite checkpoint: its id (`v1`, … unless chosen), creation time and comment. */
+export interface CheckpointInfo {
+  readonly id: string;
+  readonly createTime: string | null;
+  readonly comment: string | null;
+}
 
 /** A Sprite's keep-awake lease and idle policy. */
 export interface KeepAwakeLease {
@@ -11,7 +52,7 @@ export interface KeepAwakeLease {
   readonly maxMs: number;
 }
 
-export function keepAwakeLease(lease: GeneratedLease): KeepAwakeLease {
+export function keepAwakeLease(lease: SpritesApi.KeepAwakeLease): KeepAwakeLease {
   return {
     until: lease.keep_awake_until_ms,
     autoIdle: lease.auto_idle,
@@ -64,7 +105,9 @@ const CreateLimits = Schema.Struct({
  * The lowest `max_sprites` among a token's `CreateLimits` caveats; null when none limits
  * creation. A caveat body is untyped JSON, so it is decoded here; an unreadable one is skipped.
  */
-export function caveatMaxSprites(caveats: readonly TokenCaveat[] | undefined): number | null {
+export function caveatMaxSprites(
+  caveats: readonly SpritesApi.TokenCaveat[] | undefined,
+): number | null {
   const limits = (caveats ?? []).flatMap((caveat) =>
     caveat.type === "CreateLimits"
       ? Option.toArray(Schema.decodeUnknownOption(CreateLimits)(caveat.body))
@@ -119,17 +162,18 @@ export interface ServiceGrant {
 export type ServiceGrantRef = Pick<ServiceGrant, "id" | "service" | "scope" | "cluster">;
 
 /** Fields the grant endpoints return, in the list and event shapes alike. */
-interface GrantFields {
-  readonly id?: string;
-  readonly service_name?: string;
-  readonly scope?: "org" | "cluster";
-  readonly cluster_id?: string | null;
-  readonly source?: { readonly labels_all?: readonly string[] };
-  readonly target?: { readonly labels_all?: readonly string[] };
-  readonly source_ref?: string | null;
-  readonly target_ref?: string | null;
-  readonly description?: string | null;
-}
+type GrantFields = Pick<
+  SpritesApi.ServiceGrant,
+  | "id"
+  | "service_name"
+  | "scope"
+  | "cluster_id"
+  | "source"
+  | "target"
+  | "source_ref"
+  | "target_ref"
+  | "description"
+>;
 
 /** A cluster grant's `target_ref` is `<sprite>/<service>`. */
 function targetSprite(ref: string | null | undefined, service: string) {
@@ -177,40 +221,6 @@ export interface ServiceInfo {
 /** The runtime object is untyped in the spec; only `running` is read. */
 export const ServiceRuntime = Schema.Struct({ running: Schema.Boolean });
 
-/** Fork's final event: the fields `SpriteInfo` reads from the new Sprite. */
-export const ForkEvent = Schema.fromJsonString(
-  Schema.Struct({
-    type: Schema.Literal("fork"),
-    sprite: Schema.Struct({
-      id: Schema.optionalKey(Schema.String),
-      name: Schema.String,
-      status: Schema.optionalKey(Schema.String),
-      labels: Schema.optionalKey(Schema.Array(Schema.String)),
-      url: Schema.optionalKey(Schema.String),
-    }),
-  }),
-);
-
-const LabelSelector = Schema.Struct({
-  labels_all: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-
-/** A grant mutation's final event. */
-export const GrantEvent = Schema.fromJsonString(
-  Schema.Struct({
-    type: Schema.Literal("service_grant"),
-    id: Schema.optionalKey(Schema.String),
-    service_name: Schema.optionalKey(Schema.String),
-    scope: Schema.optionalKey(Schema.Literals(["org", "cluster"])),
-    cluster_id: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    source: Schema.optionalKey(LabelSelector),
-    target: Schema.optionalKey(LabelSelector),
-    source_ref: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    target_ref: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    description: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  }),
-);
-
 /**
  * One NDJSON line. Mutations answer HTTP 200 even when they fail, ending with an error event:
  * `{"type":"error","error":{"code":…}}`, or `code` at the top level for checkpoint create.
@@ -253,9 +263,25 @@ export function streamOutcome(body: string): StreamOutcome {
   return { ok: true, type, last };
 }
 
-const ErrorBody = Schema.Struct({
-  error: Schema.Struct({ code: Schema.String }),
-});
+/**
+ * The machine-readable code of a failed response's body: `{"error":{"code":…}}` (the API's
+ * `Error` and NDJSON `ErrorEvent`) or a top-level `code` (`MessageError`, `Problem`). Only the
+ * code is ever read; messages and details stay behind.
+ */
+const ErrorCode = Schema.Union([
+  Schema.Struct({ error: Schema.Struct({ code: Schema.String }) }),
+  Schema.Struct({ code: Schema.String }),
+]);
 
-/** A failed JSON response's body; only its machine-readable code is ever read. */
-export const decodeErrorBody = Schema.decodeUnknownOption(ErrorBody);
+const decodeErrorText = Schema.decodeUnknownOption(Schema.fromJsonString(ErrorCode));
+
+/**
+ * The API's machine-readable error code from a failed response's JSON text (`{error: {code}}` or
+ * `{code}`), or undefined when the text is not one of those shapes.
+ */
+export function errorCodeOfText(text: string): string | undefined {
+  return Option.match(decodeErrorText(text), {
+    onNone: () => undefined,
+    onSome: (decoded) => ("error" in decoded ? decoded.error.code : decoded.code),
+  });
+}
