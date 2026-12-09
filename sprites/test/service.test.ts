@@ -508,6 +508,58 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
     expect(result.listed.cluster).toEqual([result.cluster]);
     expect(result.after).toEqual([]);
   });
+
+  it("hides and refuses to delete cluster grants outside the prefix", async () => {
+    const result = value(
+      await Effect.runPromise(
+        Effect.result(
+          Effect.gen(function* () {
+            const sdk = yield* SpritesSdk;
+            const service = yield* Sprites;
+
+            yield* sdk.putService("brain-target", "sshd", {
+              endpoint: { port: 2222, protocol: "tcp" },
+            });
+
+            const foreign = yield* sdk.createGrant({
+              scope: "cluster",
+              cluster: "default",
+              id: "foreign",
+              service: "sshd",
+              source: "brain-source",
+              target: "brain-target",
+            });
+
+            return {
+              listed: yield* service.listGrants({ scope: "cluster", cluster: "default" }),
+              deleted: yield* Effect.result(service.deleteGrant(foreign)),
+              unnamed: yield* Effect.result(service.deleteGrant({ ...foreign, cluster: null })),
+              after: yield* sdk.listGrants({ scope: "cluster", cluster: "default" }),
+            };
+          }).pipe(
+            Effect.provide(
+              Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
+                Layer.provideMerge(
+                  platform.sdk({
+                    sprites: [
+                      { name: "brain-source", labels: [] },
+                      { name: "brain-target", labels: [] },
+                    ],
+                  }),
+                ),
+                Layer.provide(globalFetch),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(result.listed).toEqual([]);
+    expect(Result.getFailure(result.deleted)).toMatchObject({ value: { reason: "prefix" } });
+    expect(Result.getFailure(result.unnamed)).toMatchObject({ value: { reason: "invalid" } });
+    expect(result.after.map((grant) => grant.id)).toEqual(["foreign"]);
+  });
 });
 
 describe("SpritesSdk.layer against an offline REST API", () => {

@@ -89,10 +89,16 @@ export interface RestrictedCredential {
   readonly token: Redacted.Redacted<string>;
 }
 
-export function checkSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
-  return (credential.prefix === "brain-" || credential.prefix === "sbx-") &&
+function allowsSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
+  return (
+    (credential.prefix === "brain-" || credential.prefix === "sbx-") &&
     name.startsWith(credential.prefix) &&
     /^(brain|sbx)-[a-z0-9-]+$/.test(name)
+  );
+}
+
+export function checkSpriteName(credential: Pick<RestrictedCredential, "prefix">, name: string) {
+  return allowsSpriteName(credential, name)
     ? Effect.void
     : Effect.fail(new SpritesError({ reason: "prefix" }));
 }
@@ -195,13 +201,6 @@ export interface SpritesSdkTestOptions {
   readonly exec?: (name: string, argv: readonly [string, ...string[]]) => ExecResult;
 }
 
-const ProcessFields = Schema.Union([
-  Schema.Struct({ argv: Schema.Array(Schema.String) }),
-  Schema.Struct({ shell: Schema.String }),
-]);
-
-const isArgv = Schema.is(Schema.Struct({ argv: Schema.Array(Schema.String) }));
-
 /**
  * `fields` without its undefined members: the generated payload types are JSON objects, whose
  * index signature admits no `undefined`.
@@ -217,11 +216,11 @@ function serviceBody(definition: ServiceDefinition) {
   const process = definition.process;
 
   const body: { readonly argv: readonly string[] } | { readonly shell: string } | null =
-    process && Schema.is(ProcessFields)(process)
-      ? isArgv(process)
+    process === undefined
+      ? null
+      : "argv" in process
         ? { argv: [...process.argv] }
-        : { shell: process.shell }
-      : null;
+        : { shell: process.shell };
 
   return {
     endpoint: definition.endpoint ?? null,
@@ -549,11 +548,13 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
             : call(api.listClusterServiceGrants(scope.cluster, undefined))
           ).pipe(Effect.map((page) => page.data.map(serviceGrant))),
         deleteGrant: (grant) =>
-          (grant.scope === "org" || grant.cluster === null
+          (grant.scope === "org"
             ? streamed(api.deleteServiceGrant(grant.service, grant.id, undefined))
-            : streamed(
-                api.deleteClusterServiceGrant(grant.cluster, grant.service, grant.id, undefined),
-              )
+            : grant.cluster === null
+              ? Effect.fail(new SpritesError({ reason: "invalid" }))
+              : streamed(
+                  api.deleteClusterServiceGrant(grant.cluster, grant.service, grant.id, undefined),
+                )
           ).pipe(Effect.asVoid),
       });
     });
@@ -960,6 +961,13 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
         const named = <A>(name: string, run: Effect.Effect<A, SpritesError>) =>
           guard(name).pipe(Effect.andThen(run));
 
+        /** A cluster grant this credential may see: both its Sprites inside the prefix. */
+        const ownsGrant = (grant: ServiceGrant) =>
+          grant.source !== null &&
+          grant.target !== null &&
+          allowsSpriteName(policy, grant.source) &&
+          allowsSpriteName(policy, grant.target);
+
         /** A child must stay inside the prefix: by its name prefix, or by naming each Sprite. */
         const guardMint = (mint: TokenMint) =>
           Effect.gen(function* () {
@@ -1032,8 +1040,27 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
               ? guard(grant.source).pipe(Effect.andThen(guard(grant.target)))
               : Effect.void
             ).pipe(Effect.andThen(sdk.createGrant(grant))),
-          listGrants: sdk.listGrants,
-          deleteGrant: sdk.deleteGrant,
+          listGrants: (scope) =>
+            scope.scope === "org"
+              ? sdk.listGrants(scope)
+              : sdk.listGrants(scope).pipe(Effect.map((grants) => grants.filter(ownsGrant))),
+          deleteGrant: (grant) =>
+            Effect.gen(function* () {
+              if (grant.scope === "cluster") {
+                if (grant.cluster === null) return yield* new SpritesError({ reason: "invalid" });
+
+                const listed = yield* sdk.listGrants({ scope: "cluster", cluster: grant.cluster });
+
+                const found = listed.find(
+                  (each) => each.id === grant.id && each.service === grant.service,
+                );
+
+                if (found === undefined || !ownsGrant(found))
+                  return yield* new SpritesError({ reason: "prefix" });
+              }
+
+              yield* sdk.deleteGrant(grant);
+            }),
         });
       }),
     );

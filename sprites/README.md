@@ -17,7 +17,9 @@ Provide `Sprites.layer({ prefix: "sbx-", token: Redacted.make(secret) })` on the
 Brain, and `brain-` for Worker Brain-management operations, with an `ExecSocket`
 layer (below). These prefixes are also checked locally before named operations
 (fork checks the source and the new name); list rejects cross-prefix results.
-Cluster grants may only join Sprites inside the prefix. A minted child must stay
+Cluster grants may only join Sprites inside the prefix: creating one checks both
+names, listing a cluster returns only such grants, and deleting one first finds
+it in that list (a cluster grant without its cluster is invalid). A minted child must stay
 inside it too: a `namePrefix` under the policy prefix, or a `sprites` map naming
 only Sprites under it (`*` needs the `namePrefix`). Org grants select by label and
 are not prefix-checked. These local checks do not prove Fly's enforcement. There is
