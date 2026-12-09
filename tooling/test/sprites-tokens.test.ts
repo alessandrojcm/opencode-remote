@@ -316,4 +316,18 @@ describe("rotation workflow", () => {
     expect(withRoot[0]?.if).toBeUndefined();
     expect(JSON.stringify(workflow)).not.toContain("rotate relay");
   });
+
+  test("builds every workspace package the tool imports, with its dependencies", () => {
+    const runs: string[] = workflow.jobs.rotate.steps
+      .map((step: { run?: string }) => step.run)
+      .filter((run: string | undefined) => run?.includes(" build"));
+
+    const tool = readFileSync("tooling/sprites-tokens.ts", "utf8");
+    const imported = [...new Set(tool.match(/@remote-opencode\/[a-z-]+/g))];
+
+    expect(imported.length).toBeGreaterThan(0);
+
+    // `<pkg>...` selects the package and its dependencies, so a new one (sprites-api) is built too.
+    for (const name of imported) expect(runs.join(" ")).toContain(`"${name}..."`);
+  });
 });

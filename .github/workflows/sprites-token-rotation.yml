@@ -43,7 +43,8 @@ jobs:
           version: 2026.10.13 # as check.yml
           install_args: node pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @remote-opencode/contracts --filter @remote-opencode/sprites build
+      # The tool's workspace packages and everything they depend on (sprites-api, …), in order.
+      - run: pnpm --filter "@remote-opencode/contracts..." --filter "@remote-opencode/sprites..." build
       - name: Rotate the Brain token
         env:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}

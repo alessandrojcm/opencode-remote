@@ -179,7 +179,7 @@ Children live 90 days (`SPRITES_TOKEN_TTL_DAYS`) and die with their parent.
 `node tooling/sprites-tokens.ts` (also `pnpm run sprites:tokens`) is the admin tool.
 It needs `SPRITES_BRAIN` (the Brain Sprite) and, locally, the root token through fnox;
 it never prints a token. Build its dependencies first
-(`mise exec -- pnpm --filter @remote-opencode/contracts --filter @remote-opencode/sprites build`).
+(`mise exec -- pnpm --filter "@remote-opencode/contracts..." --filter "@remote-opencode/sprites..." build`).
 
 ```sh
 # One-time and idempotent: the org sshd grant (Brain label → Sandbox label), the Brain's
