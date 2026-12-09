@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SandboxNetwork } from "@remote-opencode/contracts";
 import {
@@ -13,6 +14,7 @@ import {
   AdminError,
   BRAIN_ACTIONS,
   brainMint,
+  brainTokenSlot,
   relayMint,
   relaySlot,
   rotate,
@@ -257,10 +259,75 @@ describe("rotate", () => {
 
     // The test platform's previous token is unknown to tokens/self, so its id reads "unknown".
     expect(Result.isFailure(result) && result.failure.reason).toContain(
-      "revoke the previous relay token by id (unknown)",
+      "previous id unknown: once you know which one the holder uses, revoke the other",
     );
     expect(revoked.size).toBe(0);
   });
+
+  /**
+   * The Brain's token file behind root exec, whose install answer is lost: `write` says whether
+   * the lost write still committed, `readable` whether the read-back exec answers.
+   */
+  const lostWrite = (base: Layer.Layer<SpritesSdk>, write: boolean, readable: boolean) =>
+    Layer.effect(
+      SpritesSdk,
+      Effect.map(SpritesSdk, (sdk) => {
+        let file = "token-on-disk-before";
+
+        return SpritesSdk.of({
+          ...sdk,
+          exec: (_name, argv, options) =>
+            Effect.suspend(() => {
+              if (argv[3] === "install-token") {
+                if (write && options?.input) file = Redacted.value(options.input);
+
+                return Effect.fail(new SpritesError({ reason: "upstream" }));
+              }
+
+              if (argv[3] === "check-token")
+                return readable
+                  ? Effect.succeed({
+                      stdout: `${createHash("sha256").update(file).digest("hex")}  -\n600\n`,
+                      stderr: "",
+                      exitCode: 0,
+                    })
+                  : Effect.fail(new SpritesError({ reason: "upstream" }));
+
+              return Effect.succeed({ stdout: "", stderr: "", exitCode: 1 });
+            }),
+        });
+      }),
+    ).pipe(Layer.provide(base));
+
+  test.each([
+    { write: true, readable: true, outcome: "installed", revokedCount: 0 },
+    { write: false, readable: true, outcome: "not installed", revokedCount: 1 },
+    { write: true, readable: false, outcome: "unknown", revokedCount: 0 },
+  ])(
+    "a lost token-file write response is read back: $outcome",
+    async ({ write, readable, outcome, revokedCount }) => {
+      const { layer, inspect, revoked } = organisation([]);
+      const settingsValue = await value();
+
+      const result = await Effect.runPromise(
+        Effect.result(
+          Effect.flatMap(brainTokenSlot(settingsValue), (slot) =>
+            rotate(brainMint(settingsValue), slot, inspect, undefined, "0 millis"),
+          ),
+        ).pipe(Effect.provide(lostWrite(layer, write, readable))),
+      );
+
+      expect(revoked.size).toBe(revokedCount);
+
+      if (outcome === "installed") expect(Result.isSuccess(result)).toBe(true);
+      else if (outcome === "not installed")
+        expect(Result.isFailure(result) && result.failure.installed).toBeFalsy();
+      else {
+        expect(Result.isFailure(result) && result.failure.installed).toBe(true);
+        expect(Result.isFailure(result) && result.failure.reason).toContain("New brain token id");
+      }
+    },
+  );
 
   test("a child without its creation limit is not installed", async () => {
     const { layer, revoked } = organisation([]);

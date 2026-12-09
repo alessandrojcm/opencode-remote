@@ -256,27 +256,28 @@ export const rotate = Effect.fn("SpritesTokens.rotate")(function* (
     Effect.tapError((error) =>
       error.installed ? Effect.void : sdk.revokeToken(minted.token).pipe(Effect.ignore),
     ),
-    // A partial install leaves the previous token where the later slot failed, and a rerun
-    // revokes only the new one (now `previous`): name the old one so it can be revoked by id.
+    // A partial or unknown install may leave either token in use, so neither was revoked: name
+    // both by id so the one the holder does not use can be revoked by hand.
     Effect.catchIf(
       (error) => error.installed === true,
       (error) =>
         Option.match(previous, {
-          onNone: () => Effect.fail(error),
+          onNone: () => Effect.succeed("none"),
           onSome: (old) =>
             inspect(old).pipe(
               Effect.map((info) => info.id),
               Effect.orElseSucceed(() => "unknown"),
-              Effect.flatMap((id) =>
-                Effect.fail(
-                  new AdminError({
-                    reason: `${error.reason}. After the rerun succeeds, revoke the previous ${slot.name} token by id (${id}) with DELETE /v1/tokens/{id}`,
-                    installed: true,
-                  }),
-                ),
-              ),
             ),
-        }),
+        }).pipe(
+          Effect.flatMap((id) =>
+            Effect.fail(
+              new AdminError({
+                reason: `${error.reason}. New ${slot.name} token id ${minted.id ?? "unknown"}, previous id ${id}: once you know which one the holder uses, revoke the other with DELETE /v1/tokens/{id}`,
+                installed: true,
+              }),
+            ),
+          ),
+        ),
     ),
   );
 
@@ -335,59 +336,77 @@ export const brainTokenSlot = (value: Settings) =>
       }),
     );
 
-    const install = (token: Redacted.Redacted<string>) =>
-      Effect.gen(function* () {
-        const written = yield* sdk.exec(
-          value.brain,
-          [
-            "sh",
-            "-c",
-            'umask 077 && mkdir -p "$(dirname "$1")" && cat > "$1.pending" && mv "$1.pending" "$1"',
-            "install-token",
-            value.tokenFile,
-          ],
-          { input: token },
-        );
-
-        if (written.exitCode !== 0)
-          return yield* new AdminError({
-            reason: `The Brain's token file could not be written (exit ${written.exitCode})`,
-          });
-
-        const check = yield* sdk
-          .exec(value.brain, [
-            "sh",
-            "-c",
-            'tr -d "\\n" < "$1" | sha256sum && stat -c %a "$1"',
-            "check-token",
-            value.tokenFile,
-          ])
-          .pipe(
-            Effect.mapError(
-              () =>
-                new AdminError({
-                  reason:
-                    "The Brain's token file could not be checked; the new token was not revoked, since the file may hold it",
-                  installed: true,
-                }),
-            ),
-          );
-
+    /** The token file's sha256 (newlines stripped) and mode, as `sha256sum` and `stat` print. */
+    const readBack = Effect.suspend(() =>
+      sdk.exec(value.brain, [
+        "sh",
+        "-c",
+        'tr -d "\\n" < "$1" | sha256sum && stat -c %a "$1"',
+        "check-token",
+        value.tokenFile,
+      ]),
+    ).pipe(
+      Effect.map((check) => {
         const [digest = "", mode = ""] = String(check.stdout)
           .trim()
           .split(/\s+-?\s*/);
 
-        if (digest !== sha256(Redacted.value(token)) || mode !== "600")
+        return { digest, mode };
+      }),
+    );
+
+    const install = (token: Redacted.Redacted<string>) =>
+      Effect.gen(function* () {
+        // A lost response (None) leaves the write's outcome unknown: the mv may have committed.
+        const written = yield* sdk
+          .exec(
+            value.brain,
+            [
+              "sh",
+              "-c",
+              'umask 077 && mkdir -p "$(dirname "$1")" && cat > "$1.pending" && mv "$1.pending" "$1"',
+              "install-token",
+              value.tokenFile,
+            ],
+            { input: token },
+          )
+          .pipe(Effect.option);
+
+        if (Option.isSome(written) && written.value.exitCode !== 0)
+          return yield* new AdminError({
+            reason: `The Brain's token file could not be written (exit ${written.value.exitCode})`,
+          });
+
+        const unknown = Option.isNone(written);
+
+        const check = yield* readBack.pipe(
+          Effect.mapError(
+            () =>
+              new AdminError({
+                reason: unknown
+                  ? "The Brain's token file write did not answer and the file could not be read back, so which token it holds is unknown; neither token was revoked"
+                  : "The Brain's token file could not be checked; the new token was not revoked, since the file may hold it",
+                installed: true,
+              }),
+          ),
+        );
+
+        const holdsNew = check.digest === sha256(Redacted.value(token));
+
+        // Read back after a lost response: the file provably does not hold the new token.
+        if (unknown && !holdsNew)
+          return yield* new AdminError({
+            reason:
+              "The Brain's token file write did not answer and the file does not hold the new token",
+          });
+
+        if (!holdsNew || check.mode !== "600")
           return yield* new AdminError({
             reason:
               "The Brain's token file does not hold the new token as expected; the new token was not revoked, since the file may hold it",
             installed: true,
           });
-      }).pipe(
-        Effect.catchTag("SpritesError", (error) =>
-          Effect.fail(failed("The Brain's token file could not be written")(error)),
-        ),
-      );
+      });
 
     return { name: "brain", current, install } satisfies TokenSlot;
   });
