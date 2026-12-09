@@ -12,7 +12,8 @@ On 2026-12-06 the OpenCode mobile app connected to `brain-dogfood` through the s
 ## Acceptance
 
 - [x] Root cause identified with evidence.
-- [x] A regression test fires the app's connect burst at an unbooted routed Project with a Project plugin, then a prompt, and passes within a bound. (Met through the credential-refresh path that prompt admission waits on, not a burst; see the 2026-12-08 comment.)
+- [x] A regression test plants a stale `credential-refresh` lock and shows OpenCode's `Credential.refresh`, which prompt admission waits on, completes within a bound (`brain/test/flock.test.ts`; see the 2026-12-08 comment).
+- [ ] Not done: a regression test that fires the app's connect burst at an unbooted routed Project with a Project plugin, then a prompt. The burst repro never failed locally, and a full emitted-Brain prompt test needs an OAuth integration plugin wired to the fake model.
 - [ ] Fix verified against `brain-dogfood` from the mobile app.
 
 ## Comments
