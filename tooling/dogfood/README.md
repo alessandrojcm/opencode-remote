@@ -163,7 +163,9 @@ To undo a bad agents-config push, revert it in agents-config and resync (`dogfoo
 the next deploy). There is no Config recovery checkpoint: "Roll back config" was dropped on
 2026-12-10 ([spec §5](../../.scratch/remote-opencode/spec.md)). On the Brain, the sync:
 
-1. Clones `~/.agents` the first time, or fetches and fast-forwards it to the default branch. It
+1. Clones `~/.agents` the first time, or fetches and fast-forwards it to the default branch,
+   first restoring `agents.lock` (dotagents rewrites it on every install for skills without a
+   pinned ref; any other local change still blocks a conflicting fast-forward). It
    refuses a `~/.agents` that isn't a checkout of that repository, and a nonempty real
    `~/.config/opencode` (an empty one is replaced in the next step).
 2. Once the checkout exists, links `~/.config/opencode` to `~/.agents/opencode`, as the repo's

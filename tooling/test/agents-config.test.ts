@@ -81,7 +81,8 @@ function brainHome() {
       `echo "$*" >> ${quote(path.join(root, "mise.log"))}`,
       `if [ -e ${quote(path.join(root, "fail"))} ] && [ "$*" = "$(cat ${quote(path.join(root, "fail"))})" ]; then exit 1; fi`,
       'case "$*" in',
-      '  "exec -- dotagents install") mkdir -p opencode/agents && printf -- "---\\ndescription: personal agent\\nmode: subagent\\n---\\nHello\\n" > opencode/agents/personal.md ;;',
+      // Like dotagents, it also re-resolves skills and rewrites the committed lock.
+      '  "exec -- dotagents install") mkdir -p opencode/agents && printf -- "---\\ndescription: personal agent\\nmode: subagent\\n---\\nHello\\n" > opencode/agents/personal.md && echo refreshed >> agents.lock ;;',
       '  "exec -- bun install --frozen-lockfile") mkdir -p node_modules ;;',
       "esac",
       "",
@@ -103,6 +104,7 @@ function brainHome() {
   mkdirSync(upstream);
   git("init", "--quiet", "--initial-branch=main");
   write("mise.toml", '[tools]\nbun = "latest"\n');
+  write("agents.lock", "# lock\n");
   write(
     "opencode/opencode.jsonc",
     JSON.stringify({
@@ -231,6 +233,27 @@ test("the first sync clones, runs the headless bootstrap and wires the config be
   expect(JSON.parse(readFileSync(path.join(brain.brainConfig, "opencode.json"), "utf8"))).toEqual(
     JSON.parse(JSON.stringify(brainOpencodeConfig()).replaceAll(home, brain.root)),
   );
+});
+
+test("dotagents' agents.lock rewrite never blocks the next fast-forward; other local edits still do", () => {
+  const brain = brainHome();
+  const lock = path.join(brain.checkout, "agents.lock");
+  expect(brain.sync().status).toBe(0);
+  expect(readFileSync(lock, "utf8")).toBe("# lock\nrefreshed\n");
+
+  // Upstream changes the lock too, which the dirty copy would otherwise refuse to fast-forward.
+  const next = brain.commit(() => brain.write("agents.lock", "# lock v2\n"));
+  const result = brain.sync();
+  expect(result.status, result.stderr).toBe(0);
+  expect(brain.head()).toBe(next);
+  expect(readFileSync(lock, "utf8")).toBe("# lock v2\nrefreshed\n");
+
+  // A User edit to another tracked file that upstream also changes still blocks the sync.
+  writeFileSync(path.join(brain.checkout, "mise.toml"), "# local edit\n");
+  brain.commit(() => brain.write("mise.toml", '[tools]\nbun = "1"\n'));
+  expect(brain.sync().status).not.toBe(0);
+  expect(brain.head()).toBe(next);
+  expect(readFileSync(path.join(brain.checkout, "mise.toml"), "utf8")).toBe("# local edit\n");
 });
 
 test("a resync fast-forwards, links new entries, drops links to removed ones and keeps the Brain's", () => {

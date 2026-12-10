@@ -52,6 +52,13 @@ export const previousRuntime = `${runtimeDirectory}.previous`;
 
 export const projectDirectory = "/projects/remote-opencode";
 
+/**
+ * Removes the link earlier releases made for Config recovery's fixed command (removed on
+ * 2026-12-10). Idempotent; only ever a symlink, never a real directory at that path.
+ */
+export const removeRecoveryLink = (root = home) =>
+  `if [ -L ${quote(`${root}/remote-opencode`)} ]; then rm ${quote(`${root}/remote-opencode`)}; fi`;
+
 const workspaces = [
   "brain",
   "contracts",
@@ -508,6 +515,7 @@ export function activateRuntime(
       `if [ -n "$active" ] && [ "$active" != ${release} ]; then ln -sfn "$active" ${previousRuntime}.next; mv -Tf ${previousRuntime}.next ${previousRuntime}; fi`,
       `ln -sfn ${release} ${runtimeDirectory}.next`,
       `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
+      removeRecoveryLink(),
       `chmod 700 ${uploadDirectory}/start-brain.sh`,
       ...brainService(),
       `rm ${uploadDirectory}/runtime.tar.gz`,

@@ -111,6 +111,10 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
     "else",
     `  [ -d ${repo}/.git ] || { echo '~/.agents exists but is not a Git checkout; not syncing' >&2; exit 1; }`,
     `  [ "$(git -C ${repo} remote get-url origin)" = ${quote(repository)} ] || { echo '~/.agents tracks another repository; not syncing' >&2; exit 1; }`,
+    // dotagents re-resolves skills without a pinned ref to their upstream heads on every install
+    // and rewrites the committed `agents.lock`; that rewrite is its output, not a local edit, so
+    // it never blocks the fast-forward. Every other local change still does.
+    `  git -C ${repo} diff --quiet HEAD -- agents.lock 2>/dev/null || git -C ${repo} checkout --quiet HEAD -- agents.lock`,
     `  git -C ${repo} fetch --quiet origin`,
     `  git -C ${repo} remote set-head origin --auto >/dev/null`,
     "fi",
