@@ -13,6 +13,7 @@ import {
   RcMap,
   Ref,
   Schedule,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -378,6 +379,12 @@ function reconnectChanges(
 interface Watch {
   readonly target: WatchTarget;
   readonly pending: Ref.Ref<Pending>;
+  /**
+   * Orders a session's catch-up report (offering the difference, then clearing `pending`) against
+   * `pause` reading `pending` and interrupting it: `pause` sees either the state before the report
+   * or after it, never between.
+   */
+  readonly catchUp: Semaphore.Semaphore;
   readonly out: Queue.Queue<WatchChange, PlatformError.PlatformError | Cause.Done>;
 }
 
@@ -405,8 +412,14 @@ const follow = (watch: Watch, agent: LiveAgent) => {
 
       const now = yield* Effect.option(snapshotWatch(files, watch.target));
 
-      yield* Queue.offerAll(watch.out, reconnectChanges(watch.target, missed, now));
-      yield* Ref.set(watch.pending, Pending.CaughtUp());
+      yield* watch.catchUp.withPermit(
+        Effect.uninterruptible(
+          Effect.andThen(
+            Queue.offerAll(watch.out, reconnectChanges(watch.target, missed, now)),
+            Ref.set(watch.pending, Pending.CaughtUp()),
+          ),
+        ),
+      );
     }
 
     yield* Stream.fromQueue(changes).pipe(
@@ -426,27 +439,30 @@ const follow = (watch: Watch, agent: LiveAgent) => {
 /**
  * Snapshots the tree while the watch is still subscribed (so a change after the snapshot is
  * either reported live or found by the next diff), then detaches. A watch that has not yet
- * reported its last snapshot's changes keeps that one.
+ * reported its last snapshot's changes keeps that one. Deciding and interrupting hold
+ * `catchUp`, so a session cannot report (and clear) that snapshot in between.
  */
 const pause = (watch: Watch, agent: LiveAgent, session: Fiber.Fiber<void, unknown>) =>
-  Effect.gen(function* () {
-    if (Pending.$is("CaughtUp")(yield* Ref.get(watch.pending))) {
-      const snapshot = yield* snapshotWatch(
-        rpcSandboxFiles(Effect.succeed(agent.client)),
-        watch.target,
-      ).pipe(Effect.interruptible, Effect.timeout(WATCH_SNAPSHOT_TIMEOUT), Effect.option);
+  watch.catchUp.withPermit(
+    Effect.gen(function* () {
+      if (Pending.$is("CaughtUp")(yield* Ref.get(watch.pending))) {
+        const snapshot = yield* snapshotWatch(
+          rpcSandboxFiles(Effect.succeed(agent.client)),
+          watch.target,
+        ).pipe(Effect.interruptible, Effect.timeout(WATCH_SNAPSHOT_TIMEOUT), Effect.option);
 
-      yield* Ref.set(
-        watch.pending,
-        Option.match(snapshot, {
-          onNone: () => Pending.Unknown(),
-          onSome: (value) => Pending.Since({ snapshot: value }),
-        }),
-      );
-    }
+        yield* Ref.set(
+          watch.pending,
+          Option.match(snapshot, {
+            onNone: () => Pending.Unknown(),
+            onSome: (value) => Pending.Since({ snapshot: value }),
+          }),
+        );
+      }
 
-    yield* Fiber.interrupt(session);
-  });
+      yield* Fiber.interrupt(session);
+    }),
+  );
 
 /** Joins `agent`'s attached watches, unless it is closing; leaves them with the scope. */
 const join = (agent: LiveAgent, attached: AttachedWatch) =>
@@ -548,8 +564,14 @@ export const agentFileBackendWith = (options: {
               yield* connect(sandbox);
 
               const pending = yield* Ref.make<Pending>(Pending.CaughtUp());
+              const catchUp = yield* Semaphore.make(1);
 
-              return yield* followConnections({ target, pending, out }, live, sandbox, undefined);
+              return yield* followConnections(
+                { target, pending, catchUp, out },
+                live,
+                sandbox,
+                undefined,
+              );
             }),
           );
 

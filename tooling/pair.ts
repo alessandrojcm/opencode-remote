@@ -21,6 +21,7 @@ import {
   remote,
   run,
   settings,
+  type Settings,
 } from "./dogfood/bootstrap.ts";
 
 const PairingCode = Schema.Struct({ code: Schema.String, expires_in: Schema.Number });
@@ -29,17 +30,34 @@ const PairingCode = Schema.Struct({ code: Schema.String, expires_in: Schema.Numb
 export const pairingLink = (relayOrigin: string, code: string) =>
   new URL(`/auth/connect/${encodeURIComponent(code)}`, relayOrigin).href;
 
+/**
+ * The token the `sprite` CLI children and the pairing request present: for Sprites 2 the root
+ * token (CI's `SPRITES2_ROOT_TOKEN`, else fnox's `SPRITES2_TOKEN`, as `dogfood.ts` selects it),
+ * never fnox's Sprites 1 `SPRITE_TOKEN`; otherwise `SPRITE_TOKEN`. Blank is `undefined`.
+ */
+export function pairingToken(
+  transport: Settings["transport"],
+  environment: NodeJS.ProcessEnv,
+): string | undefined {
+  const token =
+    transport === "sprites-internal"
+      ? environment.SPRITES2_ROOT_TOKEN || environment.SPRITES2_TOKEN
+      : environment.SPRITE_TOKEN;
+
+  return token?.trim() || undefined;
+}
+
 async function main() {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const selected = settings(process.env);
   const state = loadState(path.join(localDirectory(root, selected), "state.json"), selected, false);
-
-  // The `sprite` CLI children read SPRITE_TOKEN; fnox's is the Sprites 1 one.
-  if (selected.transport === "sprites-internal")
-    process.env.SPRITE_TOKEN = process.env.SPRITES2_TOKEN;
-  const token = process.env.SPRITE_TOKEN?.trim();
+  const token = pairingToken(selected.transport, process.env);
 
   if (!token) throw new Error("The Sprites token is empty; run through `fnox exec`.");
+
+  // The `sprite` CLI children read SPRITE_TOKEN. Assigning only a real value: `process.env`
+  // stringifies, so assigning `undefined` would store "undefined".
+  process.env.SPRITE_TOKEN = token;
 
   const origin = /https:\/\/[^\s"'<>]+\.sprites\.app/.exec(
     run("sprite", ["-o", state.organization, "-s", state.brain, "url"]),

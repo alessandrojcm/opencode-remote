@@ -41,8 +41,8 @@ with pnpm; no global Bun installation was removed.
 | SvelteKit / Svelte / adapter-static | 3.1.0 / 5.57.2 / 4.0.0 |
 | Cloudflare Vite / Vitest plugins | 1.64.0 / 1.4.4 |
 | Wrangler | 4.151.1 |
-| OpenCode (`@opencode/*`) | 2.5.0 (2026-12-09; was 2.1.2) |
-| Effect / platform-node | 4.1.0 / 4.1.0 (was 4.0.1) |
+| OpenCode (`@opencode/*`) | 2.5.0 (2026-12-09; was 2.4.3) |
+| Effect / platform-node | 4.1.0 / 4.1.0 |
 | Alchemy | 2.0.0-beta.83 |
 | TypeScript | 7.0.2 (was 6.0.3; see [TypeScript 7](#typescript-7)) |
 
