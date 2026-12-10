@@ -1,5 +1,11 @@
 # @alessandrojcm/remote-opencode-fs-agent
 
+## 0.3.1
+
+### Patch Changes
+
+- e221d28: Rebuild with TypeScript 7.0.2: the packed type declarations and manifest changed, with no runtime or protocol change.
+
 ## 0.3.0
 
 ### Minor Changes
