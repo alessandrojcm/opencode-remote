@@ -163,3 +163,46 @@ Sandbox reserved, every hour).
 - The app when backgrounded holds the Brain until the OS drops its event stream; measure on the
   phone.
 - Background jobs that outlive their session need ticket 41's explicit Sandbox hold.
+
+### 2026-12-10: review fixes (Entire trail 52)
+
+Three findings on the first fix, all in `brain/src/files/agent.ts`:
+- **Descendants lost after an idle close** (`01M9G02AW9KH`): resubscribing reported only the
+  watched root (`.opencode`), which OpenCode's command observer drops (it wants paths under
+  `command`/`commands`: `@opencode/core` 2.5.0 `dist/chunks/snapshot-23dz9ren.js` and
+  `snapshot-5axv40g8.js` `isDirectorySource2`). Now, before the client closes, each attached watch
+  snapshots what it watches through the agent's `readDirectoryEntries`/`lstat` (type, plus mtime,
+  size and inode for non-directories; `ignore` applied as the agent applies it, by path prefix).
+  On the next connection it reports the difference as concrete `create`/`update`/`delete`
+  changes. Bound: `WATCH_SNAPSHOT_LIMIT` 2000 entries, 10 s per snapshot. Over it, or on failure,
+  the watch reports every rescanned path as `update`, or `resubscribeChanges` if the rescan also
+  overflows. OpenCode's routed watches are `.opencode`-style config directories (with
+  `node_modules`, `.git` and so on ignored at the top), skills and local plugin directories, a few
+  config files and git `HEAD`.
+- **Synthetic changes raced the new watch** (`01M9FZZ5690Z`): a watch now subscribes first and
+  waits one round trip on the same client (queued behind the watch request) before it rescans and
+  reports. The agent has no install acknowledgement (Effect's watch `onReady` is not on the wire);
+  a protocol version with one would turn this barrier into a confirmation.
+- **Close did not wait for watches** (`01M9FZZ56DF4`): watches are no longer a `switchMap` over the
+  live connection. Each runs as a session fiber registered on its connection. The close finalizer
+  stops new attachments, runs every watch's pause (snapshot, then interrupt and await the session,
+  which writes the agent its Interrupt), then makes one more round trip so the agent reads those
+  Interrupts before its stdin ends. Without that, the process was torn down with the Interrupts
+  still queued (the agent exits on EOF anyway).
+
+Tests (`brain/test/agent-idle.test.ts`, fake time, real agent): a commands file edited, one created
+and one deleted while closed are reported as `update`/`create`/`delete` (an ignored `node_modules`
+change is not); the watch request precedes the rescan, and an edit made right after the rescan
+read a file arrives through the live watch; close order is snapshot `lstat`, Interrupt, barrier,
+stdin end; the snapshot bound and ignore rules.
+
+**Live, dogfood pair (Sprites 2).** `dogfood:deploy` passed `verify` and failed again at
+`fs-agent:check-published` (only `index.d.mts` and `devDependencies.typescript` differ;
+`fs-agent.mjs` and `index.mjs` are byte-identical to the published 0.3.0), so only
+`node tooling/dogfood.ts deploy` ran: runtime `ec0eba0d7362…` at 1796910508. On the Sandbox,
+while the agent connection was closed (Brain log), `.opencode/commands/idle-probe.md` was created,
+then edited, then deleted. Each time, `GET /api/command` still showed the old state until one
+routed read reconnected the agent; 3 s later it showed the new one (`probe v1`, then `probe v2
+edited while closed`, then absent). The probe is removed. Sleep: last file call ~1796910736, both
+`warm` by 1796910867 (metadata polling only). Wake: a routed read through the Brain at 1796911041
+returned in 893 ms, then 73 ms; both `running`.

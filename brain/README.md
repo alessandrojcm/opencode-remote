@@ -233,9 +233,19 @@ connection wakes a Sandbox in 2–4 s (ticket 61). So the Brain's ssh connection
 may sleep:
 
 - The fs agent connection (`agentFileBackend`) closes `AGENT_IDLE_TIME_TO_LIVE` (30 s) after the
-  last file call and reopens on the next one. Routed watches do not hold it: they follow
-  whichever connection is open, park while none is, and on resubscribing report every watched path
-  as `update` (`resubscribeChanges`), so their consumers re-read what may have changed meanwhile.
+  last file call and reopens on the next one. Routed watches do not hold it: they attach to
+  whichever connection is open and park while none is. Before the client closes, each attached
+  watch snapshots what it watches through the agent's `readDirectoryEntries`/`lstat` (type, plus
+  mtime, size and inode for non-directories; `ignore` applied as the agent applies it), then
+  detaches; one more round trip makes the agent read those Interrupts before its stdin ends. On
+  the next connection a watch subscribes first, waits one round trip, rescans, and reports the
+  difference as concrete `create`/`update`/`delete` changes, so consumers that filter by path
+  (OpenCode's command observer wants paths under `.opencode/command(s)`) see them. The agent has
+  no install acknowledgement, so the round trip is an ordering barrier, not a confirmation. A tree
+  past `WATCH_SNAPSHOT_LIMIT` (2000 entries) or a snapshot that fails (10 s limit) falls back to
+  reporting every rescanned path as `update`, or, if the rescan also overflows or fails, the
+  watched paths or root (`resubscribeChanges`). OpenCode's routed watches are config directories,
+  a few files and git `HEAD`, far below the limit.
 - `ControlPersist 60`: an idle master closes 60 s after its last session. With both, a Sandbox and
   an otherwise idle Brain sleep about two minutes (30 + 60 + 30 s) after the Brain last used the
   Sandbox. Bursts within that time reuse the agent and the master.
