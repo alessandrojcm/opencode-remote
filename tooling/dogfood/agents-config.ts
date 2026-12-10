@@ -24,6 +24,12 @@ export const brainOpencodeDirectory = `${configDirectory}/opencode`;
 export const agentsRevisionFile = `${configDirectory}/agents-config-revision`;
 
 /**
+ * The Brain's Config repo state (`$BRAIN_DIRECTORY/config-state`, `BRAIN_DIRECTORY=/srv/brain` in
+ * `start-brain.sh`): Config recovery's lock and pins (brain/README.md, "Config repos and recovery").
+ */
+export const brainConfigState = "/srv/brain/config-state";
+
+/**
  * Entries of the Brain's config directory the sync never links over: the Brain's own machine-only
  * config, and what the Brain itself writes there (Blueprints).
  */
@@ -66,14 +72,20 @@ export function brainOpencodeConfig() {
  * restores the previous checkout (or removes a fresh clone), so the Brain keeps the previous
  * synced config; the links and the record change only after every step succeeded.
  *
+ * `~/.agents` and the Brain's config directory are also the Brain's Config repos. The sync holds
+ * Config recovery's own lock (`config-state/recovery.lock`), so it never runs beside a recovery and
+ * a Brain that restarts meanwhile waits before its startup sync touches Git. It refuses while
+ * recovery has pinned either repo: only the User's explicit Sync resumes updates after a recovery.
+ *
  * `bootstrap.sh` itself is not run: it links the repo's `mise.toml` (with `latest` tools) into the
  * global mise config, which every shell on the Brain would then pick up, and installs mise with
  * `curl | sh` when missing. The steps here keep its order and scope the tools to the checkout.
  */
-export function agentsSyncScript(repository: string) {
+export function agentsSyncScript(repository: string, state = brainConfigState) {
   const repo = quote(agentsDirectory);
   const brainConfig = quote(brainOpencodeDirectory);
   const brainConfigJson = `${JSON.stringify(brainOpencodeConfig(), null, 2)}\n`;
+  const recoveryLock = quote(`${state}/recovery.lock`);
 
   return [
     "set -Eeuo pipefail",
@@ -81,6 +93,14 @@ export function agentsSyncScript(repository: string) {
     `mkdir -p ${home}/.cache/remote-opencode-dogfood ${brainConfig} ${home}/.config`,
     `exec 9>${home}/.cache/remote-opencode-dogfood/agents-sync.lock`,
     "flock -n 9 || { echo 'Another agents-config sync is running' >&2; exit 1; }",
+    // `mkdir` is atomic: recovery takes the lock the same way and refuses while it exists.
+    `mkdir -p ${quote(state)}`,
+    `recovery_lock=${recoveryLock}`,
+    `mkdir "$recovery_lock" 2>/dev/null || { echo 'Config recovery holds its lock; not syncing' >&2; exit 1; }`,
+    `trap 'rmdir "$recovery_lock" 2>/dev/null || true' EXIT`,
+    "for kind in skills opencode; do",
+    `  [ ! -e ${quote(`${state}/recovery-pins`)}/"$kind".json ] || { echo "Config recovery pinned the $kind Config repo; not syncing until the User syncs it" >&2; exit 1; }`,
+    "done",
     // dotagents writes the agents into ~/.config/opencode, and the personal config reads
     // `{env:HOME}/.config/opencode/...`: both need the link `bootstrap.sh` makes. An empty
     // directory is replaced; anything else is left alone.

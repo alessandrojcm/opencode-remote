@@ -50,6 +50,10 @@ everything the Brain needs keeps working.
   A failed step resets the checkout (`git reset --keep`) and reruns `dotagents install`, or
   removes a fresh clone, so the previous synced config stays. It refuses a `~/.agents` that isn't
   that repository's checkout and a nonempty real `~/.config/opencode`. `flock` serializes syncs.
+  It holds Config recovery's `config-state/recovery.lock` throughout (refusing while recovery holds
+  it), and refuses while either Config repo is recovery-pinned, so it neither races a recovery nor
+  undoes one; only the User's explicit Sync resumes updates. The links make the Brain's config
+  directory nonempty, so attaching a separate OpenCode Config repo there is refused.
 - **`bootstrap.sh` is not run.** It is headless, but it links `mise.toml` (`latest` node, bun, uv,
   ast-grep) into `~/.config/mise/conf.d`, changing every shell's tools on the Brain, and falls back
   to `curl https://mise.run | sh`. The steps are reproduced instead; the tools come from that

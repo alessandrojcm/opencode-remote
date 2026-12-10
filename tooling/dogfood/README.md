@@ -150,7 +150,16 @@ mise exec -- fnox --no-daemon exec -- pnpm run dogfood:agents-sync
 ```
 
 It takes the same inputs as `deploy` (`.dogfood/sprites-2/state.json` or `DOGFOOD_OWNER`, and
-`SPRITES_DEPLOY_TOKEN_FILE` in CI) and fails loudly. On the Brain, the sync:
+`SPRITES_DEPLOY_TOKEN_FILE` in CI) and fails loudly.
+
+`~/.agents` and the Brain's config directory are also the Brain's Config repos. The sync holds
+Config recovery's lock (`/srv/brain/config-state/recovery.lock`, the directory
+`brain-recover.mjs` creates) throughout, so it never runs beside a recovery and a Brain restarting
+meanwhile waits before its startup sync touches Git. It refuses while that lock is held, and while
+recovery has pinned either Config repo (`config-state/recovery-pins/{skills,opencode}.json`):
+after a recovery only the User's explicit Config repo Sync resumes updates, so a deploy only warns.
+Its links make the config directory nonempty, so attaching a separate OpenCode Config repo there
+is refused, by design. On the Brain, the sync:
 
 1. Clones `~/.agents` the first time, or fetches and fast-forwards it to the default branch. It
    refuses a `~/.agents` that isn't a checkout of that repository, and a nonempty real
