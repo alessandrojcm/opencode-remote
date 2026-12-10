@@ -165,10 +165,10 @@ function brainHome() {
     return git("rev-parse", "HEAD");
   };
 
-  /** Runs the sync script as the Brain would, with the fake home in place of the Sprite's. */
   /** The Brain's Config repo state (`/srv/brain/config-state` on the Brain). */
   const configState = path.join(root, "config-state");
 
+  /** Runs the sync script as the Brain would, with the fake home in place of the Sprite's. */
   const sync = () =>
     spawnSync("bash", ["-c", agentsSyncScript(upstream, configState).replaceAll(home, root)], {
       encoding: "utf8",

@@ -238,7 +238,17 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
     return "";
   };
 
-  const result = provision(command, selected, state, runtimeFixture(), "private-token");
+  // The agents-config sync runs here: after host setup, before activation restarts the Brain.
+  let beforeActivation = -1;
+
+  const result = provision(command, selected, state, runtimeFixture(), "private-token", () => {
+    beforeActivation = calls.length;
+  });
+
+  const callIndex = (text: string) => calls.findIndex((call) => call.args.at(-1)?.includes(text));
+  expect(callIndex("setup-host.sh brain")).toBeGreaterThanOrEqual(0);
+  expect(callIndex("setup-host.sh brain")).toBeLessThan(beforeActivation);
+  expect(callIndex(`mv -Tf ${runtimeDirectory}.next`)).toBeGreaterThanOrEqual(beforeActivation);
   expect(result.digest).toMatch(/^[a-f0-9]{64}$/);
   expect(JSON.stringify(calls.map((call) => call.args))).not.toContain("private-token");
   const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");

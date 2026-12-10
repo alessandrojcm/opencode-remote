@@ -75,9 +75,14 @@ try {
     case "apply": {
       if (!process.env.SPRITE_TOKEN) throw new Error("SPRITES2_TOKEN is required");
       const owned = loadState(state, selected);
-      const result = provision(run, selected, owned, root, process.env.SPRITE_TOKEN);
+      const repository = agentsRepository(process.env);
+
+      // Before activation, as in `deploy`: the restarted Brain's startup pull must not race it.
+      const result = provision(run, selected, owned, root, process.env.SPRITE_TOKEN, () =>
+        reportAgentsSync(trySyncAgentsConfig(run, selected, owned, repository)),
+      );
+
       prepareOperator(run, selected, root);
-      reportAgentsSync(trySyncAgentsConfig(run, selected, owned, agentsRepository(process.env)));
       console.log(
         `Provisioned ${selected.brain} and ${selected.sandbox}; source ${result.revision}, runtime ${result.digest}`,
       );
@@ -91,6 +96,7 @@ try {
     case "deploy": {
       const owned = ownedState(state, selected, process.env);
       const repository = agentsRepository(process.env);
+
       // Before activation, so the restarted Brain's own startup pull of ~/.agents cannot race it.
       reportAgentsSync(trySyncAgentsConfig(run, selected, owned, repository));
       const digest = deployRuntime(run, selected, owned, root);

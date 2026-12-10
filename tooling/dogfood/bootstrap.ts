@@ -654,12 +654,18 @@ export function rollbackScript(selected: Settings, failed?: string) {
 /** Prints `present` when the Brain's Sprites token file is non-empty. */
 const brainTokenCheck = `test -s ${configDirectory}/sandbox-token && echo present || echo absent`;
 
+/**
+ * Creates or reruns setup of the owned pair and activates the runtime. `beforeActivation` runs
+ * once both hosts are set up and the old Brain (if any) still runs, as a deploy's agents-config
+ * sync does: activation restarts the Brain, whose startup pull of `~/.agents` must not race it.
+ */
 export function provision(
   command: Command,
   selected: Settings,
   state: State,
   root: string,
   token: string,
+  beforeActivation: () => void = () => {},
 ) {
   if (!token.trim())
     throw new Error("SPRITES2_TOKEN (or CI's root token) is required; no resources were changed");
@@ -753,6 +759,7 @@ export function provision(
       }),
     );
     push(command, selected, selected.brain, routes, `${configDirectory}/routes.json`);
+    beforeActivation();
     activateRuntime(command, selected, release, archiveDigest);
 
     return { revision, digest };
