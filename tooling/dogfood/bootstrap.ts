@@ -547,7 +547,12 @@ export function deployRuntime(command: Command, selected: Settings, state: State
   }
 }
 
-function requireOwnedBrain(command: Command, selected: Settings, state: State, verb: string) {
+export function requireOwnedBrain(
+  command: Command,
+  selected: Settings,
+  state: State,
+  verb: string,
+) {
   const owner = remote(
     command,
     selected,

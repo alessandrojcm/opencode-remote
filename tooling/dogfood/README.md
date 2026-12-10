@@ -137,6 +137,56 @@ Keep the TUI on the repository's pinned server version. Its `/update` suggestion
 is not a coordinated Brain release; do not update the client independently while
 testing compatibility with this runtime.
 
+### Personal OpenCode config (agents-config)
+
+Since [ticket 72](../../.scratch/remote-opencode/issues/72-brain-personal-config.md), the Brain's
+OpenCode uses the User's public [agents-config](https://github.com/alessandrojcm/agents-config)
+(override with `DOGFOOD_AGENTS_REPOSITORY`, a credential-free GitHub HTTPS URL). `deploy` and
+`apply` sync it **before** activating the release; a sync failure prints a warning (a `::warning::`
+annotation in CI) and never fails or rolls back the deploy. To resync without a deploy:
+
+```sh
+mise exec -- fnox --no-daemon exec -- pnpm run dogfood:agents-sync
+```
+
+It takes the same inputs as `deploy` (`.dogfood/sprites-2/state.json` or `DOGFOOD_OWNER`, and
+`SPRITES_DEPLOY_TOKEN_FILE` in CI) and fails loudly. On the Brain, the sync:
+
+1. Clones `~/.agents` the first time, or fetches and fast-forwards it to the default branch. It
+   refuses a `~/.agents` that isn't a checkout of that repository, and a nonempty real
+   `~/.config/opencode` (an empty one is replaced).
+2. Links `~/.config/opencode` to `~/.agents/opencode`, as the repo's `bootstrap.sh` does: dotagents
+   writes the agents there, and the personal config reads `{env:HOME}/.config/opencode/...`.
+3. Runs the headless part of `bootstrap.sh` in `~/.agents`: `mise install` (tools scoped to that
+   directory, not linked into the global mise config), `dotagents install`, and
+   `bun install --frozen-lockfile` in `opencode/`. `bootstrap.sh` itself is not run (it links
+   `latest` tools into every shell's mise config).
+4. Only after all of that succeeds: links each entry of `~/.agents/opencode` into the Brain's
+   config directory (`~/.config/remote-opencode-dogfood/opencode`, `$XDG_CONFIG_HOME/opencode`),
+   never over a real file or directory the Brain owns there (`blueprints/`), drops links to
+   removed entries, writes the Brain's `opencode.json`, and records the commit in
+   `~/.config/remote-opencode-dogfood/agents-config-revision`.
+
+A failed step resets the checkout to the previous commit (`git reset --keep`, so local edits stay)
+and reruns `dotagents install`, or removes a clone this run made, so the Brain keeps the previous
+synced config. Skills come from `~/.agents/skills` through OpenCode's `~/.agents` compatibility
+root, so they appear as soon as the checkout exists.
+
+The Brain's `opencode.json` is the Brain's machine-only config. It denies, through
+`experimental.policies`, the Mac-only `browse` MCP server and the personal `astgrep`,
+`session-retro` and `git-guardian` plugins: the first two call Bun APIs that the Brain's Node
+runtime lacks, and `git-guardian` imports `./policy` without an extension, which Node's ESM
+resolver refuses. The plugin denials name the personal copies' paths, so a Project's own plugin of
+the same name (this repo has a `.opencode/plugins/git-guardian.ts`) still loads. Policies are used
+because `opencode.jsonc` outranks `opencode.json` in one directory and MCP servers are replaced, not
+merged, per document, so a `disabled` entry would lose; the lowest-priority authored policy wins,
+so these hold over the personal and any Project config. Guarded Brain plugins can't be removed by
+config either way.
+
+The Brain also pulls `~/.agents` at every boot as its skills Config repo (`brain.config`), so a
+restart can move the checkout past the recorded commit without rerunning `dotagents install`; the
+next sync catches up.
+
 ### Explicit provider auth transfer
 
 V2 supports `opencode auth export` and `opencode auth import --server
