@@ -19,17 +19,14 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const selected = settings(process.env);
 const action = process.argv[2] ?? "plan";
-const state = path.join(localDirectory(root, selected), "state.json");
+const state = path.join(localDirectory(root), "state.json");
 
 /**
- * Sprites 2: the `sprite` CLI acts with CI's short-lived deploy token (a file), else the root
- * token (fnox `SPRITES2_TOKEN`); it never reaches a Sprite. fnox also exports the Sprites 1
- * `SPRITE_TOKEN`, which must not be used here. Only actions that reach a Sprite select it, so
- * the local `plan` and `digest` neither need nor read a token.
+ * The `sprite` CLI (which reads `SPRITE_TOKEN`) acts with CI's short-lived deploy token (a file),
+ * else the root token (fnox `SPRITES2_TOKEN`); it never reaches a Sprite. Only actions that reach
+ * a Sprite select it, so the local `plan` and `digest` neither need nor read a token.
  */
 function selectSpriteToken() {
-  if (selected.transport !== "sprites-internal") return;
-
   const token = spriteToken(process.env);
 
   if (token) process.env.SPRITE_TOKEN = token;
@@ -59,12 +56,7 @@ try {
       );
       break;
     case "apply": {
-      if (!process.env.SPRITE_TOKEN)
-        throw new Error(
-          selected.transport === "sprites-internal"
-            ? "SPRITES2_TOKEN is required"
-            : "SPRITE_TOKEN is required",
-        );
+      if (!process.env.SPRITE_TOKEN) throw new Error("SPRITES2_TOKEN is required");
       const owned = loadState(state, selected);
       const result = provision(run, selected, owned, root, process.env.SPRITE_TOKEN);
       prepareOperator(run, selected, root);
@@ -73,9 +65,7 @@ try {
       );
       console.log(verify(run, selected));
       console.log(
-        selected.transport === "sprites-internal"
-          ? `Connect: sprite console -o ${selected.organization} -s ${selected.brain}, then run dogfood`
-          : `Connect: ssh -F .dogfood/ssh-config -t ${selected.brain} /home/sprite/.local/bin/dogfood`,
+        `Connect: sprite console -o ${selected.organization} -s ${selected.brain}, then run dogfood`,
       );
       break;
     }
@@ -125,7 +115,7 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Dogfood bootstrap failed");
   console.error(
-    "No automatic cleanup or destruction is performed. Retain .dogfood/state.json and rerun after correcting the failure.",
+    "No automatic cleanup or destruction is performed. Retain .dogfood/sprites-2/state.json and rerun after correcting the failure.",
   );
   process.exitCode = 1;
 }

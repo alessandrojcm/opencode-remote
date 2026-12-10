@@ -14,21 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { SandboxNetwork } from "@remote-opencode/contracts";
 import { Schema } from "effect";
-
-/**
- * How the Brain reaches the Sandbox, as `BRAIN_SANDBOX_TRANSPORT` names it:
- *
- * - `sprite-proxy` (Sprites 1, the default): sshd on loopback, reached through a `sprite proxy`
- *   ProxyCommand holding the Brain's broad token.
- * - `sprites-internal` (Sprites 2): sshd as a TCP Sprite service, reached over the internal
- *   network through the org label grant. The bootstrap labels both Sprites at creation, the
- *   Brain's file holds its `sbx-` child token (never the root), and the Brain is the default
- *   `http` service, the only one the Sprite URL routes to. `sprite proxy` does not work on
- *   Sprites 2 (bad handshake), so there is no operator SSH: use `sprite console`.
- */
-const Transport = Schema.Literals(["sprite-proxy", "sprites-internal"]);
-
-export type Transport = typeof Transport.Type;
+import { rootToken } from "../sprites-root-token.ts";
 
 // effect-boundary: operator-only Node provisioning entrypoint, outside the product runtime.
 const Settings = Schema.Struct({
@@ -38,7 +24,6 @@ const Settings = Schema.Struct({
   repository: Schema.String,
   ref: Schema.String,
   directory: Schema.String,
-  transport: Transport,
 });
 
 export type Settings = typeof Settings.Type;
@@ -91,9 +76,17 @@ export const runtimeInstallArgs = [
 export const runtimeImportCheck =
   'await import("./fs-agent/dist/index.mjs"); await import("./brain/dist/sandbox-module.mjs");';
 
+/**
+ * The dogfood pair in the Sprites organisation (`DOGFOOD_ORG`). The Brain reaches the Sandbox's
+ * sshd, a TCP Sprite service, over the internal network through the org label grant. The
+ * bootstrap labels both Sprites at creation, the Brain's file holds its `sbx-` child token (never
+ * the root), and the Brain is the default `http` service, the only one the Sprite URL routes to.
+ * `sprite proxy` does not work there (bad handshake), so there is no operator SSH: use
+ * `sprite console`.
+ */
 export function settings(environment: NodeJS.ProcessEnv): Settings {
   const value = Schema.decodeUnknownSync(Settings)({
-    organization: environment.DOGFOOD_ORG ?? "alessandro-cuppari",
+    organization: environment.DOGFOOD_ORG ?? "alessandro-cuppari-sprites-2",
     brain: environment.DOGFOOD_BRAIN ?? "brain-dogfood",
     sandbox: environment.DOGFOOD_SANDBOX ?? "sbx-dogfood",
     repository:
@@ -101,7 +94,6 @@ export function settings(environment: NodeJS.ProcessEnv): Settings {
       "https://github.com/alessandrojcm/opencode-durable-objects.git",
     ref: environment.DOGFOOD_REF ?? "HEAD",
     directory: projectDirectory,
-    transport: environment.DOGFOOD_TRANSPORT ?? "sprite-proxy",
   });
 
   for (const name of [value.organization, value.brain, value.sandbox])
@@ -205,7 +197,7 @@ export function spriteToken(environment: NodeJS.ProcessEnv): string | undefined 
     return token;
   }
 
-  return environment.SPRITES2_ROOT_TOKEN || environment.SPRITES2_TOKEN || undefined;
+  return rootToken(environment);
 }
 
 /** The digest `deploy` would activate for the local emitted build (its release directory name). */
@@ -296,16 +288,18 @@ export function ensureSprite(
     return;
   }
 
-  // Sprites 2: only the root token may label, and the org grant joins these labels.
-  const labels =
-    selected.transport === "sprites-internal"
-      ? [
-          "--label",
-          host === selected.brain ? SandboxNetwork.brainLabel : SandboxNetwork.sandboxLabel,
-        ]
-      : [];
+  // Only the root token may label, and the org grant joins these labels.
+  const label = host === selected.brain ? SandboxNetwork.brainLabel : SandboxNetwork.sandboxLabel;
 
-  command("sprite", ["create", "-o", selected.organization, "--skip-console", ...labels, host]);
+  command("sprite", [
+    "create",
+    "-o",
+    selected.organization,
+    "--skip-console",
+    "--label",
+    label,
+    host,
+  ]);
   remote(
     command,
     selected,
@@ -314,11 +308,9 @@ export function ensureSprite(
   );
 }
 
-/** Where this target's local ownership state and operator files live (ignored `.dogfood/`). */
-export function localDirectory(root: string, selected: Settings) {
-  return selected.transport === "sprites-internal"
-    ? path.join(root, ".dogfood", "sprites-2")
-    : path.join(root, ".dogfood");
+/** Where the local ownership state and operator files live (ignored `.dogfood/sprites-2/`). */
+export function localDirectory(root: string) {
+  return path.join(root, ".dogfood", "sprites-2");
 }
 
 function push(
@@ -340,20 +332,17 @@ function push(
     destination,
   ]);
 
-  // Sprites 2 writes pushed files as root; the Sprite user must own (and chmod) them.
-  if (selected.transport === "sprites-internal")
-    remote(command, selected, host, `sudo chown sprite:sprite ${quote(destination)}`);
+  // Pushed files are written as root; the Sprite user must own (and chmod) them.
+  remote(command, selected, host, `sudo chown sprite:sprite ${quote(destination)}`);
 }
 
-/** The Sandbox's sshd as the Brain reaches it: `sprite proxy` (Sprites 1) or the internal network. */
+/** The Sandbox's sshd as the Brain reaches it over the internal network. */
 export function sshConfiguration(selected: Settings, publicHostKey: string) {
-  const internal = selected.transport === "sprites-internal";
-
   return {
     knownHosts: `${selected.sandbox} ${publicHostKey}\n`,
     config: [
       `Host ${selected.sandbox}`,
-      `  HostName ${internal ? `sshd--${selected.sandbox}.sprite.internal` : selected.sandbox}`,
+      `  HostName sshd--${selected.sandbox}.sprite.internal`,
       `  HostKeyAlias ${selected.sandbox}`,
       "  User sprite",
       "  Port 2222",
@@ -364,18 +353,11 @@ export function sshConfiguration(selected: Settings, publicHostKey: string) {
       "  StrictHostKeyChecking yes",
       "  ControlMaster auto",
       "  ControlPersist 60",
-      ...(internal
-        ? [
-            // `brain-service` finds leftover internal masters by this title; a cold wake takes 2-4 s.
-            "  ControlPath /tmp/ro-%C",
-            "  ConnectTimeout 30",
-            "  ServerAliveInterval 15",
-            "  ServerAliveCountMax 4",
-          ]
-        : [
-            `  ControlPath ${configDirectory}/ssh-%C`,
-            `  ProxyCommand ${uploadDirectory}/sandbox-proxy`,
-          ]),
+      // `brain-service` finds leftover masters by this title; a cold wake takes 2-4 s.
+      "  ControlPath /tmp/ro-%C",
+      "  ConnectTimeout 30",
+      "  ServerAliveInterval 15",
+      "  ServerAliveCountMax 4",
       "",
     ].join("\n"),
   };
@@ -394,12 +376,11 @@ function prepareTransport(command: Command, selected: Settings, temp: string) {
   const authorization = path.join(temp, "authorized_keys");
   writeFileSync(authorization, `${publicKey}\n`);
   push(command, selected, selected.sandbox, authorization, `${configDirectory}/authorized_keys`);
-  const network = selected.transport === "sprites-internal" ? " internal" : "";
   remote(
     command,
     selected,
     selected.sandbox,
-    `bash ${uploadDirectory}/setup-sshd.sh ${quote(configDirectory)}${network}`,
+    `bash ${uploadDirectory}/setup-sshd.sh ${quote(configDirectory)}`,
   );
 
   const hostKey = remote(
@@ -422,99 +403,21 @@ function prepareTransport(command: Command, selected: Settings, temp: string) {
     push(command, selected, selected.brain, file, `${configDirectory}/${name}`);
   }
 
-  if (selected.transport === "sprites-internal") {
-    remote(
-      command,
-      selected,
-      selected.brain,
-      `chmod 600 ${configDirectory}/ssh-config ${configDirectory}/known_hosts`,
-    );
-
-    return;
-  }
-
-  const proxy = path.join(temp, "sandbox-proxy");
-  writeFileSync(
-    proxy,
-    [
-      "#!/usr/bin/env bash",
-      "set -euo pipefail",
-      `export SPRITE_TOKEN="$(cat ${quote(`${configDirectory}/sandbox-token`)})"`,
-      `exec ${home}/.local/bin/sprite proxy -o ${quote(selected.organization)} -s ${quote(selected.sandbox)} -W :2222`,
-      "",
-    ].join("\n"),
-    { mode: 0o700 },
-  );
-  push(command, selected, selected.brain, proxy, `${uploadDirectory}/sandbox-proxy`);
   remote(
     command,
     selected,
     selected.brain,
-    `chmod 700 ${uploadDirectory}/sandbox-proxy; chmod 600 ${configDirectory}/ssh-config ${configDirectory}/known_hosts`,
+    `chmod 600 ${configDirectory}/ssh-config ${configDirectory}/known_hosts`,
   );
 }
 
 /**
- * Private local key for operator SSH; the Brain receives only its public half. Sprites 2 has no
- * `sprite proxy`, so there only the TUI launcher is installed (run it from `sprite console`).
+ * Installs the Brain's TUI launcher (run it from `sprite console`): there is no `sprite proxy`,
+ * so no operator SSH.
  */
 export function prepareOperator(command: Command, selected: Settings, root: string) {
-  const directory = localDirectory(root, selected);
+  const directory = localDirectory(root);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-
-  if (selected.transport === "sprites-internal") {
-    installLauncher(command, selected, directory);
-
-    return;
-  }
-
-  const key = path.join(directory, "operator-key");
-
-  if (!existsSync(key)) command("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
-
-  push(command, selected, selected.brain, `${key}.pub`, `${configDirectory}/authorized_keys`);
-  remote(
-    command,
-    selected,
-    selected.brain,
-    `bash ${uploadDirectory}/setup-sshd.sh ${quote(configDirectory)}`,
-  );
-
-  const hostKey = remote(
-    command,
-    selected,
-    selected.brain,
-    `cat ${configDirectory}/ssh_host_ed25519_key.pub`,
-  );
-
-  if (!/^ssh-ed25519 [A-Za-z0-9+/=]+(?: .*)?$/.test(hostKey))
-    throw new Error("Invalid Brain SSH host key");
-  const sprite = command("which", ["sprite"]);
-
-  if (!path.isAbsolute(sprite) || /\s/.test(sprite))
-    throw new Error("Sprite CLI needs a whitespace-free absolute path for SSH ProxyCommand");
-  writeFileSync(path.join(directory, "known_hosts"), `${selected.brain} ${hostKey}\n`, {
-    mode: 0o600,
-  });
-  writeFileSync(
-    path.join(directory, "ssh-config"),
-    [
-      `Host ${selected.brain}`,
-      `  HostName ${selected.brain}`,
-      `  HostKeyAlias ${selected.brain}`,
-      "  User sprite",
-      "  Port 2222",
-      "  IdentitiesOnly yes",
-      "  BatchMode yes",
-      `  IdentityFile "${key}"`,
-      `  UserKnownHostsFile "${path.join(directory, "known_hosts")}"`,
-      "  StrictHostKeyChecking yes",
-      `  ProxyCommand ${sprite} proxy -o ${selected.organization} -s ${selected.brain} -W :2222`,
-      "",
-    ].join("\n"),
-    { mode: 0o600 },
-  );
-
   installLauncher(command, selected, directory);
 }
 
@@ -570,18 +473,16 @@ function installProject(command: Command, selected: Settings, bundle: string, re
 }
 
 /**
- * The Brain's Sprite Service. On Sprites 2 the Sprite URL routes only to the default `http`
- * service, which cannot be deleted; `create` replaces its definition.
+ * The Brain's Sprite Service. The Sprite URL routes only to the default `http` service, which
+ * cannot be deleted; `create` replaces its definition.
  */
-export function brainService(selected: Settings) {
+export function brainService() {
   const start = `--cmd /bin/bash --args ${uploadDirectory}/start-brain.sh --dir ${runtimeDirectory} --http-port 4096`;
 
-  return selected.transport === "sprites-internal"
-    ? [`sprite-env services create http ${start} >/dev/null`, "sprite-env services restart http"]
-    : [
-        `sprite-env services create brain ${start} --no-stream`,
-        "sprite-env services restart brain --no-stream",
-      ];
+  return [
+    `sprite-env services create http ${start} >/dev/null`,
+    "sprite-env services restart http",
+  ];
 }
 
 export function activateRuntime(
@@ -617,7 +518,7 @@ export function activateRuntime(
       `ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`,
       `mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`,
       `chmod 700 ${uploadDirectory}/start-brain.sh`,
-      ...brainService(selected),
+      ...brainService(),
       `rm ${uploadDirectory}/runtime.tar.gz`,
     ].join("\n"),
   );
@@ -744,7 +645,7 @@ export function rollbackScript(selected: Settings, failed?: string) {
     `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
     `ln -sfn "$active" ${previousRuntime}.next`,
     `mv -Tf ${previousRuntime}.next ${previousRuntime}`,
-    ...brainService(selected).map((line) => `${line} >/dev/null`),
+    ...brainService().map((line) => `${line} >/dev/null`),
     `echo "rolled-back $active $previous"`,
   ].join("\n");
 }
@@ -759,7 +660,8 @@ export function provision(
   root: string,
   token: string,
 ) {
-  if (!token.trim()) throw new Error("SPRITE_TOKEN is required; no resources were changed");
+  if (!token.trim())
+    throw new Error("SPRITES2_TOKEN (or CI's root token) is required; no resources were changed");
   const revision = command("git", ["rev-parse", "--verify", `${selected.ref}^{commit}`]);
 
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error("Source ref did not resolve to a commit");
@@ -812,34 +714,21 @@ export function provision(
 
     const release = `${releasesDirectory}/${digest}`;
 
-    if (selected.transport === "sprites-internal") {
-      // `token` is the root here and never leaves this machine. The root setup labels and grants;
-      // the Brain's file gets its own `sbx-` child, minted once and later only rotated.
-      const tokens = (...args: string[]) =>
-        command("env", [
-          `SPRITES_BRAIN=${selected.brain}`,
-          process.execPath,
-          path.join(root, "tooling", "sprites-tokens.ts"),
-          ...args,
-        ]);
+    // `token` is the root here and never leaves this machine. The root setup labels and grants;
+    // the Brain's file gets its own `sbx-` child, minted once and later only rotated.
+    const tokens = (...args: string[]) =>
+      command("env", [
+        `SPRITES_BRAIN=${selected.brain}`,
+        process.execPath,
+        path.join(root, "tooling", "sprites-tokens.ts"),
+        ...args,
+      ]);
 
-      tokens("setup");
+    tokens("setup");
 
-      if (remote(command, selected, selected.brain, brainTokenCheck) !== "present")
-        tokens("rotate", "brain");
-    } else {
-      remote(
-        command,
-        selected,
-        selected.brain,
-        `umask 077; cat > ${configDirectory}/sandbox-token.pending; mv ${configDirectory}/sandbox-token.pending ${configDirectory}/sandbox-token`,
-        token,
-      );
-    }
+    if (remote(command, selected, selected.brain, brainTokenCheck) !== "present")
+      tokens("rotate", "brain");
 
-    const transport = path.join(temp, "sandbox-transport");
-    writeFileSync(transport, selected.transport);
-    push(command, selected, selected.brain, transport, `${configDirectory}/sandbox-transport`);
     remote(
       command,
       selected,
@@ -863,9 +752,6 @@ export function provision(
       }),
     );
     push(command, selected, selected.brain, routes, `${configDirectory}/routes.json`);
-    const organization = path.join(temp, "sprites-org");
-    writeFileSync(organization, selected.organization);
-    push(command, selected, selected.brain, organization, `${configDirectory}/sprites-org`);
     activateRuntime(command, selected, release, archiveDigest);
 
     return { revision, digest };

@@ -1,5 +1,4 @@
 import path from "node:path";
-import { Schema } from "effect";
 import {
   SandboxTransports,
   sshTarget,
@@ -9,22 +8,7 @@ import {
 } from "./transport.ts";
 
 /**
- * How the Brain reaches Sprite Sandboxes, chosen by `BRAIN_SANDBOX_TRANSPORT`:
- *
- * - `sprite-proxy` (Sprites 1, the default until the dogfood moves): ssh to a host alias that the
- *   Brain's ssh config resolves, through a `sprite proxy` ProxyCommand holding a Sprites token.
- * - `sprites-internal` (Sprites 2): plain ssh to the Sandbox's sshd TCP service at
- *   `sshd--<sandbox>.sprite.internal:2222`, allowed by an org service grant. No proxy, no token.
- */
-export const SandboxTransportKind = Schema.Literals(["sprite-proxy", "sprites-internal"]);
-
-export type SandboxTransportKind = typeof SandboxTransportKind.Type;
-
-/** Sprites 1 images keep their runtime shims, `node` and `npm` included, in `/.sprite/bin`. */
-export const SPRITE_PROXY_PATH: readonly string[] = [...USER_PATH, "/.sprite/bin"];
-
-/**
- * The Sprites 2 image's `/.sprite/bin` holds only the Sprite CLIs; `node` and `npm` are mise
+ * The Sprite image's `/.sprite/bin` holds only the Sprite CLIs; `node` and `npm` are mise
  * shims, which a non-interactive ssh shell's PATH lacks (verified 2026-12-08).
  */
 export const SPRITES_INTERNAL_PATH: readonly string[] = [
@@ -33,7 +17,7 @@ export const SPRITES_INTERNAL_PATH: readonly string[] = [
   "/usr/local/share/mise/shims",
 ];
 
-/** The port every Sandbox's sshd listens on, on either network. */
+/** The port every Sandbox's sshd listens on. */
 export const SANDBOX_SSH_PORT = 2222;
 
 /**
@@ -51,9 +35,6 @@ export const sandboxSshKey = (directory: string) => path.join(directory, "id_ed2
 
 export const sandboxKnownHosts = (directory: string, sandbox: string) =>
   path.join(directory, "known_hosts", sandbox);
-
-/** The ssh config `sprite-proxy` Sandboxes made by Project creation are reached with. */
-export const sandboxSshConfig = (directory: string) => path.join(directory, "config");
 
 /** A Sandbox's sshd as a granted Sprite reaches it over the internal network. */
 export const internalHost = (sandbox: string) => `sshd--${sandbox}.sprite.internal`;
@@ -104,34 +85,25 @@ export function spritesInternalTarget(options: SpritesInternalOptions, sandbox: 
 }
 
 export interface SpriteTransportOptions {
-  readonly kind: SandboxTransportKind;
   /** Brain-owned ssh state for Sandboxes Project creation made. */
   readonly directory: string;
-  /** Routes-file ssh settings; a listed Sandbox uses them on either network. */
+  /** Routes-file ssh settings; a listed Sandbox uses them instead. */
   readonly listed: (sandbox: string) => SshOptions | undefined;
-  /** Whether Project creation makes `sbx-*` Sandboxes (`sprite-proxy` then uses its config). */
-  readonly provisioned: boolean;
-  /** The ssh client for `sprites-internal`; `ssh` on PATH. */
+  /** The ssh client; `ssh` on PATH. */
   readonly command?: string | undefined;
 }
 
-/** The `SandboxTransports` Layer for `kind`, for the composition root. */
+/**
+ * The `SandboxTransports` Layer for the composition root: plain ssh to each Sandbox's sshd TCP
+ * service (`sshd--<sandbox>.sprite.internal:2222`) over the Sprites internal network, allowed by
+ * an org service grant. No proxy, and no token on the transport path.
+ */
 export function spriteTransports(options: SpriteTransportOptions) {
-  if (options.kind === "sprites-internal")
-    return SandboxTransports.layerSsh((sandbox) => {
-      const listed = options.listed(sandbox);
+  return SandboxTransports.layerSsh((sandbox) => {
+    const listed = options.listed(sandbox);
 
-      return listed
-        ? sshTarget(sandbox, listed, SPRITES_INTERNAL_PATH)
-        : spritesInternalTarget(options, sandbox);
-    });
-
-  return SandboxTransports.layer(
-    (sandbox) =>
-      options.listed(sandbox) ??
-      (options.provisioned && sandbox.startsWith("sbx-")
-        ? { options: ["-F", sandboxSshConfig(options.directory)] }
-        : undefined),
-    SPRITE_PROXY_PATH,
-  );
+    return listed
+      ? sshTarget(sandbox, listed, SPRITES_INTERNAL_PATH)
+      : spritesInternalTarget(options, sandbox);
+  });
 }

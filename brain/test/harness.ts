@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Schema } from "effect";
 import { createFakeSsh, type FakeSsh } from "./fake-ssh.ts";
-import { fakeTasksApi } from "./fake-tasks-api.ts";
+import { fakeKeepAwakeSocket } from "./fake-keep-awake-socket.ts";
 import { packFsAgent } from "./fs-agent-package.ts";
 
 /** Sandboxes install the workspace agent's tarball, not the registry package (tests run offline). */
@@ -27,8 +27,8 @@ export interface Harness {
   readonly brainDirectory: string;
   /** Where the fake Sandboxes' processes record their pids. */
   readonly pidDirectory: string;
-  /** The fake Sprite Tasks API the Brain holds Tasks on. */
-  readonly tasks: ReturnType<typeof fakeTasksApi>;
+  /** The fake Sprite runtime socket whose keep-awake lease the Brain holds. */
+  readonly sprite: ReturnType<typeof fakeKeepAwakeSocket>;
   /** Signals the running Brain process. */
   readonly signal: (signal: NodeJS.Signals) => void;
   /** Kills the Brain with SIGKILL (a crash) and boots it again on the same directories. */
@@ -88,11 +88,11 @@ export async function startHarness(
   const projects = { a: makeProject(root, "a"), b: makeProject(root, "b") };
   const brainDirectory = path.join(root, "srv", "brain");
   const pidDirectory = path.join(root, "pids");
-  const tasks = fakeTasksApi(path.join(root, "sprite-api.sock"));
+  const sprite = fakeKeepAwakeSocket(path.join(root, "sprite-api.sock"));
 
   fsAgentTarball ??= packFsAgent().spec;
 
-  await tasks.listen();
+  await sprite.listen();
   setup({ ...projects, root });
 
   const routes = path.join(root, "routes.json");
@@ -192,7 +192,7 @@ export async function startHarness(
     fake,
     brainDirectory,
     pidDirectory,
-    tasks,
+    sprite,
     signal: (signal) => child?.kill(signal),
     crash: async () => {
       await halt("SIGKILL");
@@ -231,7 +231,7 @@ export async function startHarness(
     },
     stop: async () => {
       await halt();
-      await tasks.close();
+      await sprite.close();
 
       if (existsSync(root)) rmSync(root, { recursive: true, force: true });
     },

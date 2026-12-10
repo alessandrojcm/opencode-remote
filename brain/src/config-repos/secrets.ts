@@ -1,16 +1,6 @@
 import path from "node:path";
 import { parse, stringify } from "smol-toml";
-import {
-  Context,
-  Effect,
-  FileSystem,
-  Layer,
-  Predicate,
-  Redacted,
-  Ref,
-  Schema,
-  Stream,
-} from "effect";
+import { Context, Effect, FileSystem, Layer, Predicate, Redacted, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { ConfigRepoLock } from "./config-repos.ts";
@@ -67,24 +57,18 @@ export interface SecretsInterface {
 }
 
 /**
- * Who writes the Brain's token file: the Config repo's `SPRITE_TOKEN` (Sprites 1), or
- * `tooling/sprites-tokens.ts rotate brain` (Sprites 2), in which case the Config repo's token is
- * never applied, so a restart cannot put an older, possibly revoked, token back.
+ * `tooling/sprites-tokens.ts rotate brain` writes the Brain's token file. A Config repo's
+ * `SPRITE_TOKEN` entry is never applied, so a restart cannot put an older, possibly revoked,
+ * token back, and the entry stays reserved rather than managed as an ordinary Secret.
  */
-export type TokenOwner = "config-repo" | "rotation";
-
 const ROTATION_OWNS_TOKEN =
-  "On Sprites 2 `tooling/sprites-tokens.ts rotate brain` owns the Brain token file; the Config repo's SPRITE_TOKEN is not applied";
+  "`tooling/sprites-tokens.ts rotate brain` owns the Brain token file; the Config repo's SPRITE_TOKEN is not applied";
 
 /** Owns only age-backed named values; never returns or logs values or child output. */
 export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
   "@remote-opencode/Secrets",
 ) {
-  static readonly layer = (
-    repo: string,
-    tokenFile?: string,
-    tokenOwner: TokenOwner = "config-repo",
-  ) =>
+  static readonly layer = (repo: string) =>
     Layer.effect(
       Secrets,
       Effect.gen(function* () {
@@ -92,7 +76,6 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
         const spawner = yield* ChildProcessSpawner;
         const fnox = yield* FnoxAge;
         const lock = yield* ConfigRepoLock;
-        const applied = yield* Ref.make<string | undefined>(undefined);
         const fail = (reason: string) => new SecretError({ reason });
         const config = path.join(repo, "fnox.toml");
 
@@ -162,47 +145,9 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
           );
         });
 
-        const applyToken = Effect.fn("Secrets.applyToken")(function* () {
-          if (!tokenFile || !path.isAbsolute(tokenFile))
-            return yield* fail("Sandbox token file is not configured");
-          const document = yield* read();
-          const entry = document.owned.secrets?.SPRITE_TOKEN;
-
-          if (!entry) return yield* fail("Brain token is not configured");
-
-          const token = yield* fnox
-            .decrypt(config, "SPRITE_TOKEN")
-            .pipe(
-              Effect.mapError(() =>
-                fail("Cannot decrypt Brain token; previous token file is unchanged"),
-              ),
-            );
-
-          if (!Redacted.value(token))
-            return yield* fail("Brain token is empty; previous token file is unchanged");
-          yield* Effect.scoped(
-            Effect.gen(function* () {
-              const temp = yield* fs.makeTempFileScoped({
-                directory: path.dirname(tokenFile),
-                prefix: ".sandbox-token-",
-              });
-
-              yield* fs.chmod(temp, 0o600);
-              yield* fs.writeFileString(temp, Redacted.value(token));
-              yield* fs.rename(temp, tokenFile);
-            }),
-          ).pipe(
-            Effect.mapError(() =>
-              fail("Cannot replace Brain token file; previous token file is unchanged"),
-            ),
-          );
-          yield* Ref.set(applied, entry.value);
-        });
-
         const mutate = Effect.fn("Secrets.mutate")(function* (
           name: string,
           value?: Redacted.Redacted<string>,
-          expiresAt?: string,
         ) {
           yield* Schema.decodeUnknownEffect(SecretName)(name).pipe(
             Effect.mapError(() => fail("Invalid Secret name")),
@@ -259,8 +204,6 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
             const entry = existing ?? {};
             Reflect.set(entry, "provider", "age");
             Reflect.set(entry, "value", ciphertext);
-
-            if (expiresAt) Reflect.set(entry, "description", `Brain token expiry: ${expiresAt}`);
             Reflect.set(entries, name, entry);
           } else {
             if (!Object.hasOwn(entries, name)) return yield* fail("Secret does not exist");
@@ -356,60 +299,18 @@ export class Secrets extends Context.Service<Secrets, SecretsInterface>()(
             );
         });
 
-        const service = Secrets.of({
+        return Secrets.of({
           names: lock.withLock(
             read().pipe(Effect.map(({ owned }) => Object.keys(owned.secrets ?? {}).sort())),
           ),
           set: (name, value) =>
             name === "SPRITE_TOKEN"
-              ? Effect.fail(fail("Use token replacement with expiry"))
+              ? Effect.fail(fail(ROTATION_OWNS_TOKEN))
               : lock.withLock(Effect.scoped(mutate(name, value))),
           remove: (name) =>
             name === "SPRITE_TOKEN"
-              ? Effect.fail(fail("Use token replacement with expiry"))
+              ? Effect.fail(fail(ROTATION_OWNS_TOKEN))
               : lock.withLock(Effect.scoped(mutate(name))),
-          tokenStatus: lock.withLock(
-            Effect.gen(function* () {
-              const { owned } = yield* read();
-              const entry = owned.secrets?.SPRITE_TOKEN;
-
-              const handoff =
-                entry && (yield* Ref.get(applied)) === entry.value
-                  ? ("restart-required" as const)
-                  : ("not-applied" as const);
-
-              const match = entry?.description?.match(
-                /^Brain token expiry: (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/,
-              );
-
-              return match?.[1]
-                ? { configured: true, expiresAt: match[1], handoff }
-                : { configured: !!entry, handoff };
-            }),
-          ),
-          applyToken: lock.withLock(applyToken()),
-          replaceToken: (value, expiresAt) =>
-            lock.withLock(
-              Effect.scoped(
-                Effect.gen(function* () {
-                  const parsed = new Date(expiresAt);
-
-                  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString() !== expiresAt)
-                    return yield* fail(
-                      "Token expiry must be an ISO UTC timestamp with milliseconds",
-                    );
-                  yield* mutate("SPRITE_TOKEN", value, expiresAt);
-                  yield* Ref.set(applied, undefined);
-                  yield* applyToken();
-                }),
-              ),
-            ),
-        });
-
-        if (tokenOwner === "config-repo") return service;
-
-        return Secrets.of({
-          ...service,
           // The live token's expiry is the `warning` the Brain adds from `tokens/self`.
           tokenStatus: Effect.succeed({ configured: true }),
           applyToken: Effect.fail(fail(ROTATION_OWNS_TOKEN)),

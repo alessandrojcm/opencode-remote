@@ -110,21 +110,6 @@ describe("brainConfig", () => {
     expect(tarball.fsAgent).toEqual({ spec: "/tmp/fs-agent.tgz", version });
   });
 
-  test("holds on the Tasks API unless BRAIN_SPRITE_HOLDS selects the keep-awake lease", async () => {
-    const tasks = await readConfig({ BRAIN_PASSWORD: "secret", BRAIN_SPRITE_API: "/s.sock" });
-
-    const lease = await readConfig({
-      BRAIN_PASSWORD: "secret",
-      BRAIN_SPRITE_API: "/s.sock",
-      BRAIN_SPRITE_HOLDS: "keep-awake",
-    });
-
-    expect([tasks.spriteHolds, lease.spriteHolds]).toEqual(["tasks", "keep-awake"]);
-    expect(
-      await configError({ BRAIN_PASSWORD: "secret", BRAIN_SPRITE_HOLDS: "lease" }),
-    ).toBeDefined();
-  });
-
   test("fails with a tagged error without a password", async () => {
     expect(await configError({})).toBeInstanceOf(BrainConfigError);
   });

@@ -19,7 +19,7 @@ import { startHarness, type Harness } from "./harness.ts";
 
 /**
  * The emitted Brain with its Brain plugins: control RPC at the Brain's RPC Location, the guard
- * against config removes, version-checked hot reload, turn holds on a (fake) Sprite Tasks API
+ * against config removes, version-checked hot reload, turn holds on a (fake) Sprite keep-awake lease
  * across reloads and crashes, and the crash sweep of Sandbox commands. Turns run against a
  * fake OpenAI-compatible model, so no provider is needed.
  */
@@ -290,20 +290,30 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
     return waitFor(async () => (await probe()) === expected);
   };
 
-  test("a running turn holds its own Sprite Task, released when it ends", async () => {
+  /** The keep-awake writes since `from`: the last must be the one release, with none before it. */
+  const releases = (from: number) => {
+    const writes = h.sprite.requests.slice(from);
+
+    return {
+      deletes: writes.filter((line) => line.startsWith("DELETE /v1/self/keep-awake")).length,
+      last: writes.at(-1),
+    };
+  };
+
+  test("a running turn holds the Sprite's keep-awake lease, released when it ends", async () => {
     const id = await newSession();
     const task = holdName({ kind: "turn", id });
 
     model.queue({ text: "hello", seconds: 3 });
     await prompt(id);
 
-    expect(await waitFor(() => h.tasks.held().includes(task))).toBe(true);
+    expect(await waitFor(() => h.sprite.held())).toBe(true);
 
     const holds = decode(Holds, (await rpc(h, "brain.task", "holds")).body);
 
     expect(holds.output.map((hold) => hold.task)).toContain(task);
     expect(await waitFor(async () => !(await active()).includes(id))).toBe(true);
-    expect(await waitFor(() => !h.tasks.held().includes(task))).toBe(true);
+    expect(await waitFor(() => !h.sprite.held())).toBe(true);
   });
 
   test("reloads keep the previous version on import or setup failure", async () => {
@@ -345,15 +355,14 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
     expect((await plugins(h, h.brainDirectory)).get("brain.task")?.status).toBe("active");
   });
 
-  test("reloading brain.task mid-turn keeps the turn's Task held throughout", async () => {
+  test("reloading brain.task mid-turn keeps the turn's hold throughout", async () => {
     const id = await newSession();
-    const task = holdName({ kind: "turn", id });
 
     model.queue({ text: "slow", seconds: 6 });
     await prompt(id);
-    expect(await waitFor(() => h.tasks.held().includes(task))).toBe(true);
+    expect(await waitFor(() => h.sprite.held())).toBe(true);
 
-    const from = h.tasks.requests.length;
+    const from = h.sprite.requests.length;
 
     // A new brain.task release: same plugin, different bytes.
     writeFileSync(
@@ -370,23 +379,16 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
       ),
     ).toBe(true);
     expect((await active()).includes(id)).toBe(true);
-    expect(h.tasks.held()).toContain(task);
+    expect(h.sprite.held()).toBe(true);
 
-    // Nothing released the turn's Task until the turn ended.
+    // Nothing released the lease until the turn ended.
     expect(await waitFor(async () => !(await active()).includes(id))).toBe(true);
-    expect(await waitFor(() => !h.tasks.held().includes(task))).toBe(true);
-
-    const deletes = h.tasks.requests
-      .slice(from)
-      .filter((line) => line.startsWith(`DELETE /v1/tasks/${task}`));
-
-    expect(deletes).toHaveLength(1);
-    expect(h.tasks.requests.slice(from).at(-1)).toBe(`DELETE /v1/tasks/${task} sprite`);
+    expect(await waitFor(() => !h.sprite.held())).toBe(true);
+    expect(releases(from)).toEqual({ deletes: 1, last: "DELETE /v1/self/keep-awake sprite" });
   });
 
   test("a crash mid-command: the restart sweeps the old command before the turn resumes", async () => {
     const id = await newSession();
-    const task = holdName({ kind: "turn", id });
     const marker = path.join(h.root, "ran-after-crash");
 
     model.queue({ tool: "shell", input: { command: `sleep 20; echo ran >> ${marker}` } });
@@ -407,7 +409,7 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
 
     const [file] = running();
     const pid = pidOf(path.join(h.pidDirectory, file ?? ""));
-    const from = h.tasks.requests.length;
+    const from = h.sprite.requests.length;
 
     await h.crash();
 
@@ -416,16 +418,10 @@ describe("Brain plugin reloads, turn holds and crashes", () => {
     expect(existsSync(path.join(h.pidDirectory, file ?? ""))).toBe(false);
     expect(h.output()).toMatch(/swept earlier boots' Sandbox processes[\s\S]*killed: 1/);
 
-    // The resumed turn ends; the Task was never released in between.
+    // The resumed turn ends; the lease was never released in between.
     expect(await waitFor(async () => !(await active()).includes(id), 30000)).toBe(true);
-    expect(await waitFor(() => !h.tasks.held().includes(task))).toBe(true);
-
-    const deletes = h.tasks.requests
-      .slice(from)
-      .filter((line) => line.startsWith(`DELETE /v1/tasks/${task}`));
-
-    expect(deletes).toHaveLength(1);
-    expect(h.tasks.requests.slice(from).at(-1)).toBe(`DELETE /v1/tasks/${task} sprite`);
+    expect(await waitFor(() => !h.sprite.held())).toBe(true);
+    expect(releases(from)).toEqual({ deletes: 1, last: "DELETE /v1/self/keep-awake sprite" });
     expect(existsSync(marker)).toBe(false);
   }, 90000);
 });

@@ -12,7 +12,7 @@ import { liveSandbox, liveSsh, liveTransports } from "./transport.ts";
 
 /**
  * Opt-in live run of the `@remote-opencode/sandbox` contract through the routed module, the
- * production agent file backend and the ssh transport (`BRAIN_LIVE_TRANSPORT`), against a real
+ * production agent file backend and the internal-network ssh transport, against a real
  * Sandbox. Run it on the Brain; see brain/README.md.
  */
 const name = liveSandbox;

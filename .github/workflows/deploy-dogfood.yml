@@ -57,7 +57,6 @@ jobs:
     env:
       DOGFOOD_ORG: ${{ vars.DOGFOOD_ORG }}
       DOGFOOD_BRAIN: ${{ vars.SPRITES_BRAIN }}
-      DOGFOOD_TRANSPORT: sprites-internal
       SPRITES_BRAIN: ${{ vars.SPRITES_BRAIN }}
     steps:
       - uses: actions/checkout@v6

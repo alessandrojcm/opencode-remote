@@ -92,9 +92,9 @@ Brain. The reviewed plan updated only `Gateway`:
 - `BRAIN_SPRITE_TOKEN` is unbound.
 - Access, the Organization and the policies are noop.
 
-The Worker version is `cf7bd092-4846-4e99-9676-e64ed27a5e25`. The previous version
-`46e7a19e-97df-4dbf-9387-781485a814fb` (the Sprites 1 Brain) is the rollback target; the commands
-are in [ticket 67](../.scratch/remote-opencode/issues/67-dogfood-on-sprites-2.md). No root `.env`
+The Worker version is `cf7bd092-4846-4e99-9676-e64ed27a5e25`. The Sprites 1 Brain the previous
+version served was destroyed on 2026-12-10, so there is no rollback to it
+([ticket 67](../.scratch/remote-opencode/issues/67-dogfood-on-sprites-2.md)). No root `.env`
 existed. The non-secret inputs came from Alchemy state:
 
 - `alchemy state cat RemoteOpenCode/production/<resource>` gives the zone, team domain and
@@ -172,16 +172,6 @@ private deployment props/state. Treat Alchemy state and detailed property
 plans as secret-bearing; do not paste `--detailed` output or publish it to CI
 logs. Brain credentials remain redacted Worker secret bindings.
 
-### Sprites 1 (the rollback Brain until ticket 67 retires it)
-
-The Sprites 1 `brain-dogfood` (`https://brain-dogfood-xmsi.sprites.app`) no longer serves the
-relay; it stays running as the rollback target. Sprites 1 has no child tokens. For the
-initial deployment the User explicitly approved reusing the broad `SPRITE_TOKEN`
-on 2026-10-22, so `BRAIN_SPRITE_TOKEN` and `SANDBOX_SPRITE_TOKEN` in `fnox.toml`
-reference that same keychain item. This is an accepted exception, not prefix
-isolation. The relay now reads `BRAIN_RELAY_TOKEN`, a separate keychain item
-(`REMOTE_OPENCODE_BRAIN_RELAY_TOKEN`), which now holds the Sprites 2 relay child. A deploy back
-to the Sprites 1 Brain must pass `BRAIN_RELAY_TOKEN` = `SPRITE_TOKEN` explicitly instead.
 The Brain reads its token from a private `0600` file, its Sprite Service metadata
 holds only file paths, and Sandboxes receive no Sprite token.
 

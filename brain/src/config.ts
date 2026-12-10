@@ -1,8 +1,7 @@
 import { SandboxNetwork, brainDirectory } from "@remote-opencode/contracts";
 import { Config, Effect, FileSystem, Option, Redacted, Schema } from "effect";
 import { pinnedFsAgent, type FsAgentPackage } from "./files/sandbox-fs-agent.ts";
-import { SPRITE_API_SOCKET, SpriteHoldsMode } from "./holds/sprite-holds.ts";
-import { SandboxTransportKind } from "./routing/sprites-transport.ts";
+import { SPRITE_API_SOCKET } from "./holds/sprite-holds.ts";
 
 const AbsolutePath = Schema.String.check(Schema.isPattern(/^\//));
 
@@ -67,18 +66,11 @@ export interface BrainConfig {
   readonly pluginDirectory: Option.Option<string>;
   /** `off` lets config remove guarded Brain plugins: a debugging escape hatch, never config. */
   readonly pluginGuard: "on" | "off";
-  /** The Sprite runtime's API socket for holds; none off a Sprite. */
+  /** The Sprite runtime's API socket, whose keep-awake lease carries holds; none off a Sprite. */
   readonly spriteApi: Option.Option<string>;
-  /** Which runtime API on that socket carries holds: Tasks (Sprites 1) or the keep-awake lease (Sprites 2). */
-  readonly spriteHolds: SpriteHoldsMode;
   /**
-   * `BRAIN_SANDBOX_TRANSPORT`: how Sandboxes are reached, `sprite-proxy` (the default) or
-   * `sprites-internal` (the Sprites 2 internal network, no token on the transport path).
-   */
-  readonly sandboxTransport: SandboxTransportKind;
-  /**
-   * The Brain's private Sprites token file: read once at boot for Project creation's Sprites API
-   * calls, and by the `sprite-proxy` ProxyCommand at each connection.
+   * The Brain's private Sprites token file, read before Project creation's Sprites API calls.
+   * Never on the transport path.
    */
   readonly sandboxTokenFile: Option.Option<string>;
   /**
@@ -100,23 +92,16 @@ export const SandboxProvisionerMode = Schema.Literals(["sprites", "local", "none
 export interface LifecycleConfig {
   /** `BRAIN_PROJECTS_ROOT`: Working copies are `<root>/<owner>/<repo>` on Sandboxes. */
   readonly projectsRoot: string;
-  /**
-   * `BRAIN_SANDBOX_PROVISIONER`; `sprites` by default when the token file is set and, for
-   * `sprite-proxy`, an organisation too.
-   */
+  /** `BRAIN_SANDBOX_PROVISIONER`; `sprites` by default when the token file is set. */
   readonly provisioner: typeof SandboxProvisionerMode.Type;
-  /** `BRAIN_SPRITES_ORG`: the organisation new Sandboxes' `sprite proxy` reaches (`sprite-proxy`). */
-  readonly organization: Option.Option<string>;
-  /** `BRAIN_SPRITE_CLI`: the `sprite` CLI the ssh ProxyCommand runs (`sprite-proxy`). */
-  readonly spriteCli: string;
   /**
-   * `sprites-internal` only: `BRAIN_SANDBOX_LABEL` (default `SandboxNetwork.sandboxLabel`), the
+   * `BRAIN_SANDBOX_LABEL` (default `SandboxNetwork.sandboxLabel`), the
    * label the org `sshd` grant targets. Sandboxes inherit it from the template; the one-time
    * setup (`tooling/sprites-tokens.ts`) labels the template and the Brain and makes the grant.
    */
   readonly sandboxLabel: string;
   /**
-   * `sprites-internal` only: `BRAIN_SANDBOX_TEMPLATE` (default `SandboxNetwork.template`), the
+   * `BRAIN_SANDBOX_TEMPLATE` (default `SandboxNetwork.template`), the
    * labelled template Sprite every Sandbox is forked from. The Brain checkpoints its contents.
    */
   readonly sandboxTemplate: string;
@@ -219,23 +204,11 @@ export const brainConfig: Effect.Effect<
     Config.schema(AbsolutePath, "BRAIN_SANDBOX_TOKEN_FILE"),
   );
 
-  const organization = yield* Config.option(Config.String("BRAIN_SPRITES_ORG"));
-
-  const sandboxTransport = yield* Config.schema(
-    SandboxTransportKind,
-    "BRAIN_SANDBOX_TRANSPORT",
-  ).pipe(Config.withDefault("sprite-proxy" as const));
-
   const provisioner = yield* Config.schema(
     SandboxProvisionerMode,
     "BRAIN_SANDBOX_PROVISIONER",
   ).pipe(
-    Config.withDefault(
-      Option.isSome(sandboxTokenFile) &&
-        (Option.isSome(organization) || sandboxTransport === "sprites-internal")
-        ? ("sprites" as const)
-        : ("none" as const),
-    ),
+    Config.withDefault(Option.isSome(sandboxTokenFile) ? ("sprites" as const) : ("none" as const)),
   );
 
   return {
@@ -247,10 +220,6 @@ export const brainConfig: Effect.Effect<
     pluginDirectory,
     pluginGuard,
     spriteApi: yield* spriteApi,
-    spriteHolds: yield* Config.schema(SpriteHoldsMode, "BRAIN_SPRITE_HOLDS").pipe(
-      Config.withDefault("tasks" as const),
-    ),
-    sandboxTransport,
     sandboxTokenFile,
     fsAgent: {
       ...pinnedFsAgent,
@@ -263,8 +232,6 @@ export const brainConfig: Effect.Effect<
         Config.withDefault("/projects"),
       ),
       provisioner,
-      organization,
-      spriteCli: yield* Config.String("BRAIN_SPRITE_CLI").pipe(Config.withDefault("sprite")),
       sandboxLabel: yield* Config.schema(SpriteLabel, "BRAIN_SANDBOX_LABEL").pipe(
         Config.withDefault(SandboxNetwork.sandboxLabel),
       ),

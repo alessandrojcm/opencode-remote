@@ -162,7 +162,6 @@ try {
   );
 
   const liveEnv = [
-    "BRAIN_LIVE_TRANSPORT=sprites-internal",
     `BRAIN_LIVE_SANDBOX_PREFIX=${sandboxPrefix}`,
     `BRAIN_LIVE_TEMPLATE=${template}`,
     `BRAIN_LIVE_SANDBOX_LABEL=${labels.sandbox}`,
