@@ -32,11 +32,17 @@ everything the Brain needs keeps working.
   statements are collected from every document and the lowest-priority authored one wins, so they
   hold over the personal and any Project config. Brain plugins are guarded (`guardOperations`), so
   config can't remove them either way.
-- **Disabled.** `mcp:browse` (needs `~/.local/bin/browse` and Chrome on a Mac), and the personal
-  plugins `astgrep` and `session-retro` (Bun APIs: `Bun.spawn`, `bun:sqlite`, `Bun.env`) and
-  `git-guardian` (an extensionless `./policy` import, which Node's ESM resolver refuses; this
-  repo's own `.opencode/plugins/git-guardian.ts` still loads). The plugin denials name the
-  personal copies' paths.
+- **Disabled.** Only `mcp:browse` (needs `~/.local/bin/browse` and Chrome on a Mac).
+- **Personal plugins.** `astgrep`, `git-guardian` and `session-retro` load on the Brain.
+  agents-config keeps them runtime-neutral (`node:sqlite`, `node:child_process`, `process.env`,
+  explicit `.ts` relative imports), because the Mac's OpenCode runs plugins under its embedded Bun
+  and the Brain under Node. A shared helper (`tools/project-process.ts`) runs `ast-grep` and the
+  `git-guardian` repository probe through `@remote-opencode/sandbox` under Node, so a Project's
+  commands run on its Sandbox; under Bun it runs them locally and never imports that (unowned npm)
+  name. `session-retro` keeps its SQLite database in the Brain's own data directory. The plugin
+  loader's "direct file or process APIs" warning for these three is expected. `setup-host.sh`
+  links ast-grep 0.51.0 into `~/.local/bin` on both hosts, the directory the Sandbox transport and
+  the Brain Service put on PATH.
 - **Sync** (`tooling/dogfood/agents-config.ts`). On the Brain: clone or fetch and fast-forward
   `~/.agents` to `origin/HEAD`; `mise install` scoped to `~/.agents` (not linked into the global
   mise config), `dotagents install`, `bun install --frozen-lockfile` in `opencode/`; then the
@@ -66,28 +72,30 @@ everything the Brain needs keeps working.
   provider (built into `@opencode/core`) needs the optional `@anthropic-ai/claude-agent-sdk` peer
   and a local Claude Code login; the Brain has neither, so these selections can't run there. Left
   unchanged for the User to decide (for example a Brain `model` override in its `opencode.json`).
-- The personal `report-issue.md` instruction tells the model to call `report_issue`, a tool from
-  the disabled `session-retro` plugin.
+- This repository's own `.opencode/plugins/git-guardian.ts` is removed: it shared the plugin ID
+  `git-guardian` with the personal plugin, so whichever loaded second failed (`Duplicate plugin
+  ID`), on the Mac as on the Brain. The personal plugin enforces GitButler in both places; a
+  contributor without agents-config no longer gets the guard, and the repo copy's linked-worktree
+  exemption is gone.
 
-## Needed in agents-config (not changed here)
+## agents-config changes
 
-- **Blocking:** `.gitignore`'s `agents/` also matches `subagents/agents/`, so the agent sources were
-  never committed and `dotagents install` fails on every fresh clone (`Local source not found:
-  ~/.agents/subagents`). Anchor it as `/agents/` and commit `subagents/agents/*.md`. Until then
-  every real sync fails and the Brain keeps its previous config.
-- `plugins/git-guardian/index.ts`: import `./policy.ts` so it loads on Node (then its denial can be
-  dropped).
-- Optional: make `session-retro`/`astgrep` runtime-neutral, and pin `latest` tools in `mise.toml`.
+[agents-config#2](https://github.com/alessandrojcm/agents-config/pull/2): anchors `.gitignore`'s
+`agents/` as `/agents/` and commits `subagents/agents/*.md` (a fresh clone now passes
+`dotagents install`), and makes the three local plugins runtime-neutral as above. The `latest`
+tools in its `mise.toml` stay unpinned.
 
 ## Acceptance
 
 - [x] Sync, resync, failure restore, first-clone cleanup and refusals run the real script against
   a local upstream (`tooling/test/agents-config.test.ts`).
 - [x] The built Brain, booted on a synced fixture, lists the personal agent, command and skill,
-  no `browse`, no personal local plugin, and its four Brain plugins active.
+  no `browse`, the fixture's runtime-neutral personal plugins and its four Brain plugins active,
+  and offers the personal `report_issue` tool to the model.
 - [x] `mise exec -- pnpm run verify` passes; `tsc -p tooling/tsconfig.json` passes.
 - [x] Live on `brain-dogfood` (see Comments).
-- [ ] agents-config commits `subagents/`, and a real sync succeeds.
+- [x] agents-config commits `subagents/`, and a real sync succeeds with every personal plugin
+  loaded on the Brain.
 
 ## References
 
@@ -118,3 +126,19 @@ everything the Brain needs keeps working.
     agent and the personal subagents) cannot run on the Brain.
   - Idle: about four minutes after the last call, the Sprites API reported both `brain-dogfood` and
     `sbx-dogfood` `warm` (asleep), as in ticket 69.
+- 2026-12-10 (later): agents-config#2 merged (`2ac1c5a0…`): agent sources committed, plugins
+  runtime-neutral, Project commands through `@remote-opencode/sandbox`.
+  - ast-grep 0.51.0 linked into `~/.local/bin` on both Sprites by running `setup-host.sh`'s two
+    new lines once (deploys don't rerun host setup; the next `apply` does the same).
+  - `pnpm run dogfood:agents-sync` (no failure allowance) synced `2ac1c5a0…`. Through the Brain
+    API (`/projects/remote-opencode`): `astgrep`, `git-guardian`, `session-retro` active from the
+    personal config; the four Brain plugins and the Project's `entire` active; personal agents,
+    commands and 76 skills listed; no `browse`. The Project's own `git-guardian` failed with
+    `Duplicate plugin ID` (as it already did on the Mac), so this branch removes it; the Sandbox
+    checkout keeps it until it moves past this branch.
+  - One turn through a temporary fake provider added to the Brain's `opencode.json` (restored, and
+    the session deleted, afterwards): `report_issue` offered as a direct tool; Code Mode `search`
+    listed the six `astgrep_*` tools; `astgrep_pattern` matched `tooling/dogfood/bootstrap.ts` in
+    the Project, a file only the Sandbox has, and `astgrep_test_pattern` matched a stdin snippet.
+  - `pnpm run dogfood:verify` passed. About two minutes after the last call both Sprites reported
+    `warm` (asleep).

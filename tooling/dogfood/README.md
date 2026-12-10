@@ -172,16 +172,20 @@ and reruns `dotagents install`, or removes a clone this run made, so the Brain k
 synced config. Skills come from `~/.agents/skills` through OpenCode's `~/.agents` compatibility
 root, so they appear as soon as the checkout exists.
 
-The Brain's `opencode.json` is the Brain's machine-only config. It denies, through
-`experimental.policies`, the Mac-only `browse` MCP server and the personal `astgrep`,
-`session-retro` and `git-guardian` plugins: the first two call Bun APIs that the Brain's Node
-runtime lacks, and `git-guardian` imports `./policy` without an extension, which Node's ESM
-resolver refuses. The plugin denials name the personal copies' paths, so a Project's own plugin of
-the same name (this repo has a `.opencode/plugins/git-guardian.ts`) still loads. Policies are used
-because `opencode.jsonc` outranks `opencode.json` in one directory and MCP servers are replaced, not
-merged, per document, so a `disabled` entry would lose; the lowest-priority authored policy wins,
-so these hold over the personal and any Project config. Guarded Brain plugins can't be removed by
-config either way.
+The Brain's `opencode.json` is the Brain's machine-only config. It denies the Mac-only `browse`
+MCP server through `experimental.policies`. A policy is used because `opencode.jsonc` outranks
+`opencode.json` in one directory and MCP servers are replaced, not merged, per document, so a
+`disabled` entry would lose; the lowest-priority authored policy wins, so it holds over the
+personal and any Project config. Guarded Brain plugins can't be removed by config either way.
+
+The personal plugins (`astgrep`, `git-guardian`, `session-retro`) load on the Brain: agents-config
+keeps them runtime-neutral (`node:` APIs, explicit `.ts` relative imports), because the Mac's
+OpenCode runs them under Bun and the Brain under Node. `astgrep` and the `git-guardian` repository
+probe run their commands through `@remote-opencode/sandbox`, so a Project's run on its Sandbox;
+`session-retro` keeps its database in the Brain's data directory. The plugin loader therefore warns
+that they import `node:` file or process APIs; for these plugins that is expected. ast-grep
+0.51.0 is linked into `~/.local/bin` on both hosts by `setup-host.sh`, the one directory on the
+Sandbox transport's and the Brain Service's PATH (neither activates mise).
 
 The Brain also pulls `~/.agents` at every boot as its skills Config repo (`brain.config`), so a
 restart can move the checkout past the recorded commit without rerunning `dotagents install`; the
@@ -282,8 +286,9 @@ Run `bash setup-host.sh brain|sandbox <node-version> <pnpm-version> <opencode-ve
 It installs a checksum-verified official Node archive under `~/.local`, a pinned
 pnpm npm package, and only a marked `PATH` region in `~/.bashrc`. It symlinks
 the pinned Node, npm and npx into `~/.local/bin` for the Sandbox transport.
-Both hosts install `fnox` through a signature-verified official mise installer;
-the Sandbox also installs repository-required `ast-grep@0.51.0`. Brain setup
+Both hosts install `fnox` and `ast-grep@0.51.0` (repository-required, and used by the personal
+`astgrep` plugin) through a signature-verified official mise installer, and link `ast-grep` into
+`~/.local/bin`. Brain setup
 installs and verifies `@opencode/cli` at the supplied version. The Brain no longer
 gets the `sprite` CLI: nothing on it calls the CLI (it uses the API).
 

@@ -29,9 +29,6 @@ export const agentsRevisionFile = `${configDirectory}/agents-config-revision`;
  */
 const brainOwned = ["opencode.json", "blueprints"];
 
-/** Personal plugins the Brain's Node runtime cannot load (see `brainOpencodeConfig`). */
-const unsupportedPlugins = ["astgrep", "git-guardian", "session-retro"];
-
 export function agentsRepository(environment: NodeJS.ProcessEnv): string {
   const repository = environment.DOGFOOD_AGENTS_REPOSITORY ?? defaultAgentsRepository;
 
@@ -43,30 +40,21 @@ export function agentsRepository(environment: NodeJS.ProcessEnv): string {
 
 /**
  * The Brain's machine-only OpenCode config, the counterpart of the Mac's gitignored
- * `opencode.json`. Policies, not overrides: OpenCode replaces an MCP server per document rather
+ * `opencode.json`. A policy, not an override: OpenCode replaces an MCP server per document rather
  * than merging it, and `opencode.jsonc` outranks `opencode.json` in one directory, so a
  * `disabled` entry here would lose to the personal definition. Policy statements are collected
- * from every document and the lowest-priority authored one wins, so these hold whatever the
+ * from every document and the lowest-priority authored one wins, so this holds whatever the
  * personal or a Project config says.
  *
- * - `browse` needs `~/.local/bin/browse` and Chrome on a Mac.
- * - The personal plugins cannot run on the Brain's Node: `astgrep` and `session-retro` call Bun
- *   APIs (`Bun.spawn`, `bun:sqlite`, `Bun.env`), and `git-guardian` imports `./policy` without an
- *   extension, which Node's ESM resolver refuses. Only these personal copies are denied (by their
- *   path in the Brain's config directory), never a Project's own plugin of the same name.
+ * `browse` needs `~/.local/bin/browse` and Chrome on a Mac. The personal plugins load on the
+ * Brain's Node (agents-config keeps them runtime-neutral), and run their Project commands on the
+ * Sandbox through `@remote-opencode/sandbox`.
  */
 export function brainOpencodeConfig() {
-  const deny = (resource: string) => ({ action: "integration.use", resource, effect: "deny" });
-
   return {
     $schema: "https://opencode.ai/config.json",
     experimental: {
-      policies: [
-        deny("mcp:browse"),
-        ...unsupportedPlugins.map((name) =>
-          deny(`plugin:${brainOpencodeDirectory}/plugins/${name}`),
-        ),
-      ],
+      policies: [{ action: "integration.use", resource: "mcp:browse", effect: "deny" }],
     },
   };
 }

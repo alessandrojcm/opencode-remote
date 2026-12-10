@@ -12,8 +12,9 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { Schema } from "effect";
+import { Option, Schema } from "effect";
 import { afterEach, expect, test } from "vite-plus/test";
+import { startFakeModel } from "../../brain/test/fake-model.ts";
 import {
   agentsDirectory,
   agentsRepository,
@@ -36,6 +37,11 @@ const Item = Schema.Struct({
 });
 
 const Listing = Schema.Struct({ data: Schema.Array(Item) });
+
+const Created = Schema.Struct({ data: Schema.Struct({ id: Schema.String }) });
+
+/** A tool as an OpenAI-compatible chat completions request offers it. */
+const OfferedTool = Schema.Struct({ function: Schema.Struct({ name: Schema.String }) });
 
 const roots: string[] = [];
 const selected = settings({});
@@ -105,16 +111,42 @@ function brainHome() {
       mcp: { servers: { browse: { type: "local", command: ["/nonexistent/browse", "mcp"] } } },
     }),
   );
-  // As the real plugin: Bun-only, so it cannot load on the Brain's Node.
+  // As the real plugins: runtime-neutral (node: APIs, explicit `.ts` relative imports), so the
+  // Brain's Node loads them. This one registers the real plugin's direct `report_issue` tool.
   write(
     "opencode/plugins/session-retro/index.ts",
-    'import { Database } from "bun:sqlite";\nexport default Database;\n',
+    [
+      'import { DatabaseSync } from "node:sqlite";',
+      'import { Plugin } from "@opencode/plugin/effect";',
+      'import { Effect, Schema } from "effect";',
+      "export default Plugin.define({",
+      '  id: "session-retro",',
+      "  effect: (ctx) =>",
+      "    Effect.gen(function* () {",
+      '      new DatabaseSync(":memory:").close();',
+      "      yield* ctx.tool.transform((draft) => {",
+      "        draft.add({",
+      '          name: "report_issue",',
+      '          description: "Report harness friction.",',
+      "          input: Schema.Struct({ what_happened: Schema.String }),",
+      "          options: { codemode: false },",
+      '          execute: () => Effect.succeed({ content: "Recorded", metadata: {} }),',
+      "        });",
+      "      });",
+      "    }),",
+      "});",
+      "",
+    ].join("\n"),
   );
-  // As the real plugin: an extensionless relative import, which Node's ESM resolver refuses.
   write("opencode/plugins/git-guardian/policy.ts", "export const policy = 1;\n");
   write(
     "opencode/plugins/git-guardian/index.ts",
-    'import { policy } from "./policy";\nexport default policy;\n',
+    [
+      'import { Plugin } from "@opencode/plugin";',
+      'import { policy } from "./policy.ts";',
+      'export default Plugin.define({ id: "git-guardian", async setup() { void policy; } });',
+      "",
+    ].join("\n"),
   );
   write("opencode/commands/personal-cmd.md", "---\ndescription: personal command\n---\nDo it\n");
   write("opencode/instructions/personal.md", "Personal instruction\n");
@@ -318,8 +350,21 @@ test("only a credential-free GitHub HTTPS agents-config repository is accepted",
     expect(() => agentsRepository({ DOGFOOD_AGENTS_REPOSITORY: value })).toThrow("GitHub");
 });
 
-test("the Brain loads the synced personal config, without browse or the Bun-only plugins", async () => {
+test("the Brain loads the synced personal config and plugins, without browse", async () => {
   const brain = brainHome();
+  const model = await startFakeModel();
+  // The personal config picks the model here, as the User's would; the Brain's own sets none.
+  brain.commit(() =>
+    brain.write(
+      "opencode/opencode.jsonc",
+      JSON.stringify({
+        ...model.config(),
+        plugins: ["./plugins/session-retro"],
+        instructions: ["{env:HOME}/.config/opencode/instructions/personal.md"],
+        mcp: { servers: { browse: { type: "local", command: ["/nonexistent/browse", "mcp"] } } },
+      }),
+    ),
+  );
   const synced = brain.sync();
   expect(synced.status, synced.stderr).toBe(0);
   expect(existsSync(path.join(brain.root, ".config/opencode/instructions/personal.md"))).toBe(true);
@@ -392,11 +437,47 @@ test("the Brain loads the synced personal config, without browse or the Bun-only
     expect((await list("mcp")).map((server) => server.name)).not.toContain("browse");
 
     const plugins = await list("plugin");
-    expect(plugins.filter((plugin) => plugin.source?.type === "local")).toEqual([]);
+    expect(
+      plugins
+        .filter((plugin) => plugin.source?.type === "local")
+        .map((plugin) => [plugin.id, plugin.state?.status])
+        .sort(([a = ""], [b = ""]) => a.localeCompare(b)),
+    ).toEqual([
+      ["git-guardian", "active"],
+      ["session-retro", "active"],
+    ]);
     expect(
       plugins.filter((plugin) => plugin.id?.startsWith("brain.")).map((plugin) => plugin.state),
     ).toEqual(Array(4).fill({ status: "active" }));
+
+    // A turn shows what the model is offered: the personal plugin's direct tool is among them.
+    const post = (resource: string, body: Schema.Json) =>
+      fetch(new URL(`api/${resource}`, url), {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(10000),
+      });
+
+    const created = await post("session", { location: { directory: project } });
+    expect(created.status).toBe(200);
+    const session = Schema.decodeUnknownSync(Created)(await created.json()).data.id;
+    expect((await post(`session/${session}/prompt`, { text: "go" })).ok).toBe(true);
+
+    const offered = () =>
+      model
+        .requests()
+        .flatMap((request) => request.tools ?? [])
+        .flatMap((tool) => Schema.decodeUnknownOption(OfferedTool)(tool).pipe(Option.toArray))
+        .map((tool) => tool.function.name);
+
+    for (let attempt = 0; attempt < 40 && !offered().length; attempt++)
+      await new Promise((r) => setTimeout(r, 500));
+
+    expect(offered()).toContain("report_issue");
   } finally {
+    await model.close();
+
     if (child.exitCode === null) {
       const exited = once(child, "exit");
       child.kill();
