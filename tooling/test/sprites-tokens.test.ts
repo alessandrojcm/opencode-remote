@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { SandboxNetwork } from "@remote-opencode/contracts";
 import {
   SpritesError,
@@ -13,7 +15,12 @@ import { parse } from "yaml";
 import {
   AdminError,
   BRAIN_ACTIONS,
+  brainHealth,
   brainMint,
+  DEPLOY_ACTIONS,
+  deployMint,
+  mintDeploy,
+  revokeDeploy,
   brainTokenSlot,
   relayMint,
   relaySlot,
@@ -396,5 +403,93 @@ describe("rotation workflow", () => {
 
     // `<pkg>...` selects the package and its dependencies, so a new one (sprites-api) is built too.
     for (const name of imported) expect(runs.join(" ")).toContain(`"${name}..."`);
+  });
+});
+
+describe("deploy token", () => {
+  const file = () => path.join(mkdtempSync(path.join(os.tmpdir(), "deploy-token-")), "token");
+
+  test("is short-lived and names only the Brain Sprite, with no create or destroy", async () => {
+    const mint = deployMint(await value(), 30);
+
+    expect(mint.ttl).toBe("30 minutes");
+    expect([...(mint.sprites ?? [])]).toEqual([["brain-one", DEPLOY_ACTIONS]]);
+    expect(DEPLOY_ACTIONS).not.toContain("create");
+    expect(DEPLOY_ACTIONS).not.toContain("destroy");
+    expect(mint.namePrefix).toBeUndefined();
+  });
+
+  test("is written only to a new private file, then revoked, refused and removed", async () => {
+    const { layer, inspect, revoked } = organisation([sprite("brain-one")]);
+    const target = file();
+
+    const mint = deployMint(await value(), 30);
+
+    // One run: the in-memory organisation lives as long as its Layer.
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const minted = yield* mintDeploy(mint, target, inspect);
+        const token = readFileSync(target, "utf8");
+        const mode = statSync(target).mode & 0o777;
+        const revokedBefore = revoked.size;
+        const first = yield* revokeDeploy(target, inspect);
+        // Revoking again (the always-run step after a failed mint) is a no-op.
+        const second = yield* revokeDeploy(target, inspect);
+
+        return { minted, token, mode, revokedBefore, first, second };
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect(JSON.stringify(outcome.minted)).not.toContain(outcome.token);
+    expect(outcome.mode).toBe(0o600);
+    expect(outcome.revokedBefore).toBe(0);
+    expect(outcome.first).toEqual({ revoked: "deploy" });
+    expect(revoked.has(outcome.token)).toBe(true);
+    expect(existsSync(target)).toBe(false);
+    expect(outcome.second).toEqual({ revoked: "none" });
+    rmSync(path.dirname(target), { recursive: true, force: true });
+  });
+
+  test("a token that cannot be written is revoked again, and an existing file is kept", async () => {
+    const { layer, inspect, revoked } = organisation([sprite("brain-one")]);
+    const target = file();
+    writeFileSync(target, "earlier");
+
+    const result = await Effect.runPromise(
+      Effect.result(
+        mintDeploy(deployMint(await value(), 30), target, inspect).pipe(Effect.provide(layer)),
+      ),
+    );
+
+    expect(Result.isFailure(result) && result.failure.reason).toContain("could not be created");
+    expect(revoked.size).toBe(1);
+    expect(readFileSync(target, "utf8")).toBe("earlier");
+    rmSync(path.dirname(target), { recursive: true, force: true });
+  });
+
+  test("health retries a cold Brain a bounded number of times", async () => {
+    const { layer } = organisation([sprite("brain-one")]);
+    let calls = 0;
+
+    const check = (succeedOn: number) =>
+      Effect.suspend(() =>
+        ++calls >= succeedOn
+          ? Effect.void
+          : Effect.fail(new AdminError({ reason: "The Brain's URL did not answer" })),
+      );
+
+    expect(
+      await Effect.runPromise(brainHealth(check(3), 5, "0 millis").pipe(Effect.provide(layer))),
+    ).toEqual({ health: "ok" });
+    expect(calls).toBe(3);
+
+    calls = 0;
+
+    const failed = await Effect.runPromise(
+      Effect.result(brainHealth(check(10), 4, "0 millis").pipe(Effect.provide(layer))),
+    );
+
+    expect(Result.isFailure(failed)).toBe(true);
+    expect(calls).toBe(4);
   });
 });

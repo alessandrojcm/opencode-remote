@@ -47,3 +47,13 @@ owns product update detection and safe browser activation after that contract.
 
 Source: [OpenCode updater findings](../research/opencode-auto-update.md).
 - 2026-12-07: Under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md) the release unit no longer includes a PWA build or browser activation.
+
+### 2026-12-10 — Interim CI deploys (ticket 70)
+
+[Ticket 70](70-ci-dogfood-deploys.md) added an interim pipeline: `deploy-dogfood.yml` deploys the
+dogfood Brain runtime after every verified push to `main`. It uses a 30-minute deploy token limited
+to the Brain Sprite, keeps the fs agent publication gate, checks health and rolls back to the
+recorded previous release. It settles none of this ticket's questions. It has no artifact
+authentication beyond the checked-out commit and no compatibility metadata. It doesn't drain
+in-flight turns, and it has no migration policy: rollback restores code only. The Brain pulls
+nothing, and recovery when the Brain itself is broken is still `sprite exec` by hand.

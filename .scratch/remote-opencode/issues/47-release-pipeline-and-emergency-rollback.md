@@ -47,3 +47,13 @@ GitHub Actions delivers compatible product releases with a recovery route indepe
 ## Comments
 
 - 2026-12-07: Was blocked by 39 (superseded by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)). Releases no longer ship a PWA; the Worker becomes the relay ([56](56-production-relay-and-pairing.md)).
+- 2026-12-10: [Ticket 70](70-ci-dogfood-deploys.md) is an interim pipeline, not this ticket.
+  `deploy-dogfood.yml` deploys the dogfood Brain runtime on each verified `main` push. It mints a
+  30-minute child token with only `read, exec, fs, proxy` on the Brain, waits for the fs agent
+  publication, verifies and checks `/healthz`, and on failure reactivates
+  `~/remote-opencode-runtime.previous` and fails the run. It doesn't cover:
+  - turn drain or the mid-tool release tests;
+  - database migrations (rollback restores code only);
+  - the Sandbox or the Worker (Worker deploys remain manual);
+  - compatibility windows;
+  - recovery when the Brain is broken.

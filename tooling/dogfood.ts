@@ -4,10 +4,14 @@ import {
   deployRuntime,
   loadState,
   localDirectory,
+  ownedState,
   prepareOperator,
   provision,
+  rollbackRuntime,
   run,
+  runtimeDigest,
   settings,
+  spriteToken,
   verify,
 } from "./dogfood/bootstrap.ts";
 
@@ -16,16 +20,17 @@ const selected = settings(process.env);
 const action = process.argv[2] ?? "plan";
 const state = path.join(localDirectory(root, selected), "state.json");
 
-// Sprites 2: the `sprite` CLI acts with the root token (fnox `SPRITES2_TOKEN`); it never reaches a
-// Sprite. fnox also exports the Sprites 1 `SPRITE_TOKEN`, which must not be used here.
-if (selected.transport === "sprites-internal") {
-  const admin = process.env.SPRITES2_ROOT_TOKEN || process.env.SPRITES2_TOKEN;
-
-  if (admin) process.env.SPRITE_TOKEN = admin;
-  else delete process.env.SPRITE_TOKEN;
-}
-
 try {
+  // Sprites 2: the `sprite` CLI acts with CI's short-lived deploy token (a file), else the root
+  // token (fnox `SPRITES2_TOKEN`); it never reaches a Sprite. fnox also exports the Sprites 1
+  // `SPRITE_TOKEN`, which must not be used here.
+  if (selected.transport === "sprites-internal") {
+    const token = spriteToken(process.env);
+
+    if (token) process.env.SPRITE_TOKEN = token;
+    else delete process.env.SPRITE_TOKEN;
+  }
+
   switch (action) {
     case "plan":
       console.log(
@@ -68,9 +73,29 @@ try {
     }
 
     case "deploy": {
-      const digest = deployRuntime(run, selected, loadState(state, selected, false), root);
+      const digest = deployRuntime(run, selected, ownedState(state, selected, process.env), root);
       console.log(`Deployed Brain runtime ${digest} to ${selected.brain}; Sandbox unchanged`);
       console.log(verify(run, selected));
+      break;
+    }
+
+    case "digest":
+      console.log(runtimeDigest(root));
+      break;
+
+    case "rollback": {
+      const result = rollbackRuntime(
+        run,
+        selected,
+        ownedState(state, selected, process.env),
+        process.argv[3],
+      );
+
+      console.log(
+        result.outcome === "rolled-back"
+          ? `Rolled ${selected.brain} back from ${result.from} to ${result.to}`
+          : `Active release ${result.active} is not the failed one; ${selected.brain} unchanged`,
+      );
       break;
     }
 
@@ -78,7 +103,9 @@ try {
       console.log(verify(run, selected));
       break;
     default:
-      throw new Error("Usage: node tooling/dogfood.ts plan|apply|deploy|verify");
+      throw new Error(
+        "Usage: node tooling/dogfood.ts plan|apply|deploy|digest|rollback [<failed digest>]|verify",
+      );
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Dogfood bootstrap failed");

@@ -60,6 +60,10 @@ export const home = "/home/sprite";
 export const configDirectory = `${home}/.config/remote-opencode-dogfood`;
 export const uploadDirectory = `${home}/remote-opencode-bootstrap`;
 export const runtimeDirectory = `${home}/remote-opencode-runtime`;
+export const releasesDirectory = `${home}/remote-opencode-releases`;
+
+/** The release the last activation replaced; `rollback` reactivates it. */
+export const previousRuntime = `${runtimeDirectory}.previous`;
 
 /** Fixed install path of the Control plane's recovery command (`worker/src/config-recovery.ts`). */
 export const recoveryInstallDirectory = `${home}/remote-opencode`;
@@ -156,9 +160,63 @@ export function loadState(file: string, selected: Settings, create = true): Stat
   for (const key of ["organization", "brain", "sandbox", "repository", "directory"] as const)
     if (state[key] !== selected[key]) throw new Error(`Dogfood state disagrees with ${key}`);
 
-  if (!/^[a-f0-9-]{36}$/.test(state.owner)) throw new Error("Invalid ownership marker");
+  if (!ownerPattern.test(state.owner)) throw new Error("Invalid ownership marker");
 
   return state;
+}
+
+const ownerPattern = /^[a-f0-9-]{36}$/;
+
+/**
+ * Ownership for `deploy` and `rollback`, which never create one: the local state file, else
+ * `DOGFOOD_OWNER` (CI has no `.dogfood/`). Either way the remote marker must still match it.
+ */
+export function ownedState(file: string, selected: Settings, environment: NodeJS.ProcessEnv) {
+  const owner = environment.DOGFOOD_OWNER?.trim();
+
+  if (existsSync(file)) {
+    const state = loadState(file, selected, false);
+
+    if (owner && owner !== state.owner)
+      throw new Error("DOGFOOD_OWNER disagrees with the local ownership state");
+
+    return state;
+  }
+
+  if (!owner) throw new Error("Existing dogfood ownership state or DOGFOOD_OWNER is required");
+
+  if (!ownerPattern.test(owner)) throw new Error("Invalid ownership marker");
+
+  return { ...selected, owner } satisfies State;
+}
+
+/**
+ * The token the `sprite` CLI uses for deploy, rollback and verify: the file a CI job wrote its
+ * short-lived child token to (`SPRITES_DEPLOY_TOKEN_FILE`), else the operator's root token.
+ */
+export function spriteToken(environment: NodeJS.ProcessEnv): string | undefined {
+  const file = environment.SPRITES_DEPLOY_TOKEN_FILE;
+
+  if (file) {
+    const token = readFileSync(file, "utf8").trim();
+
+    if (!token) throw new Error("SPRITES_DEPLOY_TOKEN_FILE is empty");
+
+    return token;
+  }
+
+  return environment.SPRITES2_ROOT_TOKEN || environment.SPRITES2_TOKEN || undefined;
+}
+
+/** The digest `deploy` would activate for the local emitted build (its release directory name). */
+export function runtimeDigest(root: string): string {
+  const temp = mkdtempSync(path.join(os.tmpdir(), "dogfood-digest-"));
+
+  try {
+    return stageRuntime(root, path.join(temp, "runtime"));
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
 }
 
 /** The Brain gets an allowlisted emitted runtime, never a Project checkout or local dependencies. */
@@ -550,6 +608,9 @@ export function activateRuntime(
       `node --input-type=module -e ${quote(runtimeImportCheck)}`,
       `touch ${release}/.ready`,
       `if [ -e ${runtimeDirectory} ] && [ ! -L ${runtimeDirectory} ]; then echo 'Refusing to overwrite a non-symlink runtime' >&2; exit 1; fi`,
+      // The release this one replaces is what `rollback` reactivates.
+      `active=$(readlink ${runtimeDirectory} || true)`,
+      `if [ -n "$active" ] && [ "$active" != ${release} ]; then ln -sfn "$active" ${previousRuntime}.next; mv -Tf ${previousRuntime}.next ${previousRuntime}; fi`,
       `ln -sfn ${release} ${runtimeDirectory}.next`,
       `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
       `if [ -e ${recoveryInstallDirectory} ] && [ ! -L ${recoveryInstallDirectory} ]; then echo 'Refusing to overwrite a non-symlink recovery install' >&2; exit 1; fi`,
@@ -564,15 +625,7 @@ export function activateRuntime(
 
 /** Update only an already-owned Brain; preserve Sandbox setup, routes, keys and credentials. */
 export function deployRuntime(command: Command, selected: Settings, state: State, root: string) {
-  const owner = remote(
-    command,
-    selected,
-    selected.brain,
-    `cat ${quote(`${configDirectory}/owner`)}`,
-  );
-
-  if (owner !== state.owner)
-    throw new Error(`Refusing to deploy to unowned Sprite ${selected.brain}`);
+  requireOwnedBrain(command, selected, state, "deploy to");
   const temp = mkdtempSync(path.join(os.tmpdir(), "dogfood-deploy-"));
 
   try {
@@ -589,12 +642,83 @@ export function deployRuntime(command: Command, selected: Settings, state: State
       path.join(root, "tooling/dogfood/start-brain.sh"),
       `${uploadDirectory}/start-brain.sh`,
     );
-    activateRuntime(command, selected, `${home}/remote-opencode-releases/${digest}`, archiveDigest);
+    activateRuntime(command, selected, `${releasesDirectory}/${digest}`, archiveDigest);
 
     return digest;
   } finally {
     rmSync(temp, { recursive: true, force: true });
   }
+}
+
+function requireOwnedBrain(command: Command, selected: Settings, state: State, verb: string) {
+  const owner = remote(
+    command,
+    selected,
+    selected.brain,
+    `cat ${quote(`${configDirectory}/owner`)}`,
+  );
+
+  if (owner !== state.owner)
+    throw new Error(`Refusing to ${verb} unowned Sprite ${selected.brain}`);
+}
+
+export type Rollback =
+  | { readonly outcome: "rolled-back"; readonly from: string; readonly to: string }
+  | { readonly outcome: "unchanged"; readonly active: string };
+
+const digestPattern = /^[a-f0-9]{64}$/;
+
+/**
+ * Reactivates the release the last activation replaced and restarts the Brain; the two then swap
+ * places, so a second rollback undoes the first. With `failed`, it acts only while that release
+ * is the active one, so a deploy that failed before activation leaves the Brain alone. It rolls
+ * back code only: the Brain's database and `start-brain.sh` are not versioned with releases.
+ */
+export function rollbackRuntime(
+  command: Command,
+  selected: Settings,
+  state: State,
+  failed?: string,
+): Rollback {
+  if (failed !== undefined && !digestPattern.test(failed))
+    throw new Error("The failed release must be a runtime digest");
+
+  requireOwnedBrain(command, selected, state, "roll back");
+
+  const output = remote(command, selected, selected.brain, rollbackScript(selected, failed));
+  const [outcome, first = "", second = ""] = output.split("\n").at(-1)?.split(" ") ?? [];
+  const from = path.basename(first);
+
+  if (outcome === "unchanged") return { outcome, active: from };
+
+  if (outcome === "rolled-back") return { outcome, from, to: path.basename(second) };
+
+  throw new Error("Rollback did not report its outcome");
+}
+
+export function rollbackScript(selected: Settings, failed?: string) {
+  return [
+    "set -euo pipefail",
+    `export PATH="${home}/.local/bin:/.sprite/bin:$PATH"`,
+    `active=$(readlink ${runtimeDirectory})`,
+    ...(failed === undefined
+      ? []
+      : [
+          `if [ "$active" != ${quote(`${releasesDirectory}/${failed}`)} ]; then echo "unchanged $active"; exit 0; fi`,
+        ]),
+    `previous=$(readlink ${previousRuntime} || true)`,
+    `if [ -z "$previous" ]; then echo 'No previous release is recorded; nothing to roll back to' >&2; exit 1; fi`,
+    `case "$previous" in ${releasesDirectory}/*) ;; *) echo 'The recorded previous release is outside the releases directory' >&2; exit 1 ;; esac`,
+    `if [ ! -f "$previous/.ready" ]; then echo 'The previous release is not ready' >&2; exit 1; fi`,
+    `cd "$previous"`,
+    `node --input-type=module -e ${quote(runtimeImportCheck)}`,
+    `ln -sfn "$previous" ${runtimeDirectory}.next`,
+    `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
+    `ln -sfn "$active" ${previousRuntime}.next`,
+    `mv -Tf ${previousRuntime}.next ${previousRuntime}`,
+    ...brainService(selected).map((line) => `${line} >/dev/null`),
+    `echo "rolled-back $active $previous"`,
+  ].join("\n");
 }
 
 /** Prints `present` when the Brain's Sprites token file is non-empty. */
@@ -658,7 +782,7 @@ export function provision(
       );
     }
 
-    const release = `${home}/remote-opencode-releases/${digest}`;
+    const release = `${releasesDirectory}/${digest}`;
 
     if (selected.transport === "sprites-internal") {
       // `token` is the root here and never leaves this machine. The root setup labels and grants;

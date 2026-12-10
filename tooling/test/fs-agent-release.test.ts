@@ -26,6 +26,7 @@ import {
   checkPublished,
   FS_AGENT_NAME,
   packFsAgent,
+  publicationWait,
   publishFsAgent,
   waitForPublication,
   type FsAgentArtifact,
@@ -731,4 +732,15 @@ test("the release artifact carries the verified build as a mode-preserving tar",
   expect(upload.with.path).toBe("fs-agent-dist.tar");
   expect(runs("verify")).toContain("tar -cf fs-agent-dist.tar -C fs-agent dist");
   expect(runs("publish")).toContain("tar -xf fs-agent-dist.tar -C fs-agent");
+});
+
+test("a CI deploy can wait a bounded time for a publication that has not appeared yet", () => {
+  expect(publicationWait({})).toBeUndefined();
+  expect(publicationWait({ FS_AGENT_PUBLISH_WAIT_MINUTES: "30" })).toEqual({
+    attempts: 60,
+    intervalMs: 30_000,
+  });
+
+  for (const invalid of ["0", "-1", "1.5", "121", "soon"])
+    expect(() => publicationWait({ FS_AGENT_PUBLISH_WAIT_MINUTES: invalid })).toThrow("minutes");
 });

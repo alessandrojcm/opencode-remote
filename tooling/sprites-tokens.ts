@@ -1,6 +1,7 @@
 // effect-boundary: operator and CI admin entrypoint (root Sprites token), outside the product runtime.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { NodeSocket } from "@effect/platform-node";
 import { SandboxNetwork } from "@remote-opencode/contracts";
 import {
@@ -10,7 +11,7 @@ import {
   type TokenInfo,
   type TokenMint,
 } from "@remote-opencode/sprites";
-import { type Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect";
+import { type Duration, Effect, Layer, Option, Redacted, Result, Schedule, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 /**
@@ -537,6 +538,90 @@ export const relaySlot = (
     ),
 });
 
+/**
+ * What a CI dogfood deploy does on the Brain Sprite, and nothing else: read it (its URL), exec
+ * (`sprite exec`), fs (`sprite file push`) and proxy (`/healthz` through its private URL). It
+ * names only the Brain, so it can neither create Sprites nor reach the Sandbox.
+ */
+export const DEPLOY_ACTIONS = ["read", "exec", "fs", "proxy"] as const;
+
+export function deployMint(value: Settings, minutes: number): TokenMint {
+  return {
+    ttl: `${minutes} minutes`,
+    description: `remote-opencode CI deploy to ${value.brain}`,
+    sprites: new Map([[value.brain, DEPLOY_ACTIONS]]),
+  };
+}
+
+/** `SPRITES_DEPLOY_TOKEN_FILE`: where the deploy token is written, read and removed. */
+export const deployTokenFile = (environment: NodeJS.ProcessEnv) =>
+  Schema.decodeUnknownEffect(AbsolutePath)(environment.SPRITES_DEPLOY_TOKEN_FILE ?? "").pipe(
+    Effect.mapError(
+      () => new AdminError({ reason: "SPRITES_DEPLOY_TOKEN_FILE must be an absolute path" }),
+    ),
+  );
+
+/**
+ * Mints the deploy token, checks `tokens/self` accepts it, and writes it to a new 0600 file (never
+ * stdout). A token that cannot be written is revoked again.
+ */
+export const mintDeploy = Effect.fn("SpritesTokens.mintDeploy")(function* (
+  mint: TokenMint,
+  file: string,
+  inspect: Inspect,
+) {
+  const sdk = yield* SpritesSdk;
+
+  const minted = yield* sdk
+    .mintToken(mint)
+    .pipe(Effect.mapError(failed("The deploy token could not be minted")));
+
+  yield* Effect.gen(function* () {
+    yield* inspect(minted.token).pipe(Effect.mapError(failed("The new deploy token is refused")));
+    yield* Effect.try({
+      try: () => writeFileSync(file, Redacted.value(minted.token), { mode: 0o600, flag: "wx" }),
+      catch: () => new AdminError({ reason: "The deploy token file could not be created" }),
+    });
+  }).pipe(Effect.tapError(() => sdk.revokeToken(minted.token).pipe(Effect.ignore)));
+
+  return { deployToken: minted.id, expiresAt: minted.expiresAt };
+});
+
+/** Revokes the token in `file`, confirms it is refused and removes the file; no file is a no-op. */
+export const revokeDeploy = Effect.fn("SpritesTokens.revokeDeploy")(function* (
+  file: string,
+  inspect: Inspect,
+) {
+  const sdk = yield* SpritesSdk;
+
+  if (!existsSync(file)) return { revoked: "none" as const };
+
+  const token = Redacted.make(readFileSync(file, "utf8").trim());
+
+  if (Redacted.value(token) !== "")
+    yield* sdk
+      .revokeToken(token)
+      .pipe(Effect.mapError(failed("The deploy token could not be revoked")));
+
+  if (Redacted.value(token) !== "" && Result.isSuccess(yield* Effect.result(inspect(token))))
+    return yield* new AdminError({ reason: "The deploy token is still accepted after revocation" });
+
+  rmSync(file, { force: true });
+
+  return { revoked: "deploy" as const };
+});
+
+/** The Brain answers 200 at its health path through its private URL; a cold wake gets retries. */
+export const brainHealth = (
+  check: Effect.Effect<void, AdminError, SpritesSdk>,
+  attempts = 12,
+  interval: Duration.Input = "10 seconds",
+) =>
+  check.pipe(
+    Effect.retry({ schedule: Schedule.spaced(interval), times: attempts - 1 }),
+    Effect.as({ health: "ok" as const }),
+  );
+
 /** Expiry and creation counts of a token, as its holder sees them. */
 const tokenReport = (name: string, info: TokenInfo) => ({
   token: name,
@@ -586,6 +671,35 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
       return Option.isNone(previous) ? { ...rotated, previous: "unknown" as const } : rotated;
     }
 
+    if (command === "mint" && target === "deploy") {
+      const minutes = Number(environment.SPRITES_DEPLOY_TOKEN_MINUTES || "30");
+
+      if (!Number.isInteger(minutes) || minutes < 5 || minutes > 120)
+        return yield* new AdminError({
+          reason: "SPRITES_DEPLOY_TOKEN_MINUTES must be a whole number from 5 to 120",
+        });
+
+      return yield* mintDeploy(
+        deployMint(value, minutes),
+        yield* deployTokenFile(environment),
+        inspectWithPlatform,
+      );
+    }
+
+    if (command === "revoke" && target === "deploy")
+      return yield* revokeDeploy(yield* deployTokenFile(environment), inspectWithPlatform);
+
+    if (command === "health") {
+      const file = yield* deployTokenFile(environment);
+
+      const token = yield* Effect.try({
+        try: () => Redacted.make(readFileSync(file, "utf8").trim()),
+        catch: () => new AdminError({ reason: "The deploy token file could not be read" }),
+      });
+
+      return yield* brainHealth(verifyRelay(value)(token));
+    }
+
     if (command === "status") {
       const slot = yield* brainTokenSlot(value);
       const brain = yield* slot.current;
@@ -617,21 +731,36 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
 
     return yield* new AdminError({
       reason:
-        "Usage: node tooling/sprites-tokens.ts setup | rotate brain | rotate relay --keychain [--worker] | status",
+        "Usage: node tooling/sprites-tokens.ts setup | rotate brain | rotate relay --keychain [--worker] | mint deploy | revoke deploy | health | status",
     });
   });
 
 if (import.meta.main) {
-  const root = environmentRoot(process.env);
+  // `health` presents the deploy token (its file), never the root.
+  const health = process.argv[2] === "health";
 
-  if (!root) {
-    console.error("SPRITES2_ROOT_TOKEN (CI) or SPRITES2_TOKEN (fnox) is required");
+  const presented = health
+    ? (() => {
+        try {
+          return readFileSync(process.env.SPRITES_DEPLOY_TOKEN_FILE ?? "", "utf8").trim();
+        } catch {
+          return "";
+        }
+      })()
+    : environmentRoot(process.env);
+
+  if (!presented) {
+    console.error(
+      health
+        ? "SPRITES_DEPLOY_TOKEN_FILE must hold the deploy token"
+        : "SPRITES2_ROOT_TOKEN (CI) or SPRITES2_TOKEN (fnox) is required",
+    );
     process.exitCode = 1;
   } else {
     const outcome = await Effect.runPromise(
       Effect.result(
         program(process.argv.slice(2), process.env).pipe(
-          Effect.provide(SpritesSdk.layer(Redacted.make(root)).pipe(Layer.provide(nodeExec))),
+          Effect.provide(SpritesSdk.layer(Redacted.make(presented)).pipe(Layer.provide(nodeExec))),
         ),
       ),
     );

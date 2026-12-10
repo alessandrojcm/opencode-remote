@@ -195,6 +195,7 @@ On Sprites 2 (ticket 64) each holder gets a child of the root token
 | Root   | Operator keychain (`SPRITES2_TOKEN`) and the `sprites-admin` CI environment (`SPRITES2_ROOT_TOKEN`) | None. Never on the Brain, never in the Worker.                                                                                                                                                                     |
 | Brain  | `BRAIN_SANDBOX_TOKEN_FILE` on the Brain Sprite (`0600`)                                             | `name_prefix: sbx-`, `max_sprites` 1000, actions `read, create, fork, checkpoint, exec, fs, services, start, stop, update, destroy`. Cannot label Sprites, create grants, reach the Brain Sprite or mint children. |
 | Relay  | Worker secret `BRAIN_RELAY_TOKEN`                                                                   | `{"<brain>": ["proxy"]}`: opens the Brain's private URL only; 401 on other Sprites' URLs, 403 on exec.                                                                                                             |
+| Deploy | A 0600 file in the CI runner's temp directory, for one dogfood deploy run                           | `{"<brain>": ["read", "exec", "fs", "proxy"]}`, 30 minutes; revoked at the end of the run, even on failure ([CI deploys](../tooling/dogfood/README.md#ci-deploys)).                                                |
 
 Children live 90 days (`SPRITES_TOKEN_TTL_DAYS`) and die with their parent.
 `node tooling/sprites-tokens.ts` (also `pnpm run sprites:tokens`) is the admin tool.
@@ -241,6 +242,14 @@ job-level `if`. The environment was created on 2026-12-09 (branch policy `main`;
 `SPRITES_BRAIN_TOKEN_FILE=/home/sprite/.config/remote-opencode-dogfood/sandbox-token`). Its first
 dispatched run ([48342979188](https://github.com/alessandrojcm/opencode-durable-objects/actions/runs/48342979188))
 rotated the Brain token and revoked the previous one, and the Brain kept working.
+
+`.github/workflows/deploy-dogfood.yml` (ticket 70) also runs in `sprites-admin`. It deploys the
+dogfood Brain runtime after each verified push to `main`. With the root token it does only two
+things: `sprites-tokens.ts mint deploy` (the 30-minute deploy child above) and `revoke deploy` in an
+always-run last step. It also needs variable `DOGFOOD_ORG` (`alessandro-cuppari-sprites-2`) and
+secret `DOGFOOD_OWNER` (the ownership nonce from `.dogfood/sprites-2/state.json`, which must equal
+the Brain's remote marker). It skips until both are set. The Worker is not deployed from CI:
+`infra:deploy` stays manual. See [CI deploys](../tooling/dogfood/README.md#ci-deploys).
 
 The relay token is rotated locally only, with `rotate relay --worker --keychain`, at
 least once per TTL (`status` reports its expiry). CI could neither revoke the old one

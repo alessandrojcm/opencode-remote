@@ -16,6 +16,10 @@ import { afterEach, expect, test } from "vite-plus/test";
 import {
   configDirectory,
   activateRuntime,
+  ownedState,
+  releasesDirectory,
+  rollbackRuntime,
+  spriteToken,
   deployRuntime,
   ensureSprite,
   loadState,
@@ -592,4 +596,160 @@ test("Brain Service entrypoint selects the Sprites 2 transport and keep-awake ho
   });
 
   expect(result.stdout).toBe("sprites-internal|keep-awake");
+});
+
+test("deploy ownership comes from local state or DOGFOOD_OWNER, which must agree", () => {
+  const file = path.join(fixture(), "state.json");
+  expect(() => ownedState(file, selected, {})).toThrow("DOGFOOD_OWNER is required");
+  expect(() => ownedState(file, selected, { DOGFOOD_OWNER: "not-a-uuid" })).toThrow("ownership");
+  expect(ownedState(file, selected, { DOGFOOD_OWNER: owner })).toEqual(state);
+  expect(existsSync(file)).toBe(false);
+  writeFileSync(file, JSON.stringify(state));
+  expect(ownedState(file, selected, {}).owner).toBe(owner);
+  expect(() =>
+    ownedState(file, selected, { DOGFOOD_OWNER: "87654321-1234-1234-1234-123456789012" }),
+  ).toThrow("disagrees");
+});
+
+test("a CI deploy token file takes precedence over the root token", () => {
+  const file = path.join(fixture(), "token");
+  writeFileSync(file, "deploy-child\n");
+  expect(spriteToken({ SPRITES_DEPLOY_TOKEN_FILE: file, SPRITES2_ROOT_TOKEN: "root" })).toBe(
+    "deploy-child",
+  );
+  expect(spriteToken({ SPRITES2_TOKEN: "root" })).toBe("root");
+  expect(spriteToken({})).toBeUndefined();
+  writeFileSync(file, "");
+  expect(() => spriteToken({ SPRITES_DEPLOY_TOKEN_FILE: file })).toThrow("empty");
+});
+
+/** A fake Brain home: releases with importable runtimes, node and stub tools on PATH. */
+function brainHome(releases: readonly string[]) {
+  const root = fixture();
+  const bin = path.join(root, ".local", "bin");
+  mkdirSync(bin, { recursive: true });
+  symlinkSync(process.execPath, path.join(bin, "node"));
+  mkdirSync(path.join(root, "remote-opencode-bootstrap"));
+  writeFileSync(path.join(root, "services.log"), "");
+
+  for (const program of ["tar", "pnpm", "sha256sum"])
+    writeFileSync(path.join(bin, program), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  // GNU `mv -T` (the Brain is Linux): replace the link itself, never move into its target.
+  writeFileSync(
+    path.join(bin, "mv"),
+    '#!/bin/sh\nif [ "$1" = -Tf ]; then rm -f "$3" && exec /bin/mv "$2" "$3"; fi\nexec /bin/mv "$@"\n',
+    { mode: 0o700 },
+  );
+  writeFileSync(path.join(root, "remote-opencode-bootstrap", "start-brain.sh"), "");
+  writeFileSync(
+    path.join(bin, "sprite-env"),
+    `#!/bin/sh\necho "$@" >> ${quote(path.join(root, "services.log"))}\n`,
+    { mode: 0o700 },
+  );
+
+  for (const name of releases) {
+    const release = path.join(root, "remote-opencode-releases", name);
+    mkdirSync(path.join(release, "fs-agent", "dist"), { recursive: true });
+    mkdirSync(path.join(release, "brain", "dist"), { recursive: true });
+    writeFileSync(path.join(release, "fs-agent/dist/index.mjs"), "");
+    writeFileSync(path.join(release, "brain/dist/sandbox-module.mjs"), "");
+    writeFileSync(path.join(release, ".ready"), "");
+  }
+
+  const command: Command = (_program, args) => {
+    const line = args.at(-1)!;
+
+    if (line === `cat ${quote(`${configDirectory}/owner`)}`) return owner;
+    const result = spawnSync("bash", ["-c", line.replaceAll(home, root)], { encoding: "utf8" });
+
+    if (result.status !== 0) throw new Error(`remote failed: ${result.stderr}`);
+
+    return result.stdout.trim().replaceAll(root, home);
+  };
+
+  const release = (name: string) => path.join(root, "remote-opencode-releases", name);
+  const active = () => readlinkSync(path.join(root, "remote-opencode-runtime"));
+  const previous = () => readlinkSync(path.join(root, "remote-opencode-runtime.previous"));
+
+  const restarts = () =>
+    readFileSync(path.join(root, "services.log"), "utf8").split("restart").length - 1;
+
+  const activate = (name: string) => {
+    writeFileSync(path.join(root, "remote-opencode-bootstrap", "runtime.tar.gz"), "");
+    activateRuntime(command, internal, `${releasesDirectory}/${name}`, "a".repeat(64));
+  };
+
+  return { root, command, release, active, previous, restarts, activate };
+}
+
+const first = "1".repeat(64);
+const second = "2".repeat(64);
+const third = "3".repeat(64);
+
+test("activation records the release it replaces, and rollback swaps back and forth", () => {
+  const brain = brainHome([first, second]);
+  const { activate } = brain;
+
+  activate(first);
+  expect(existsSync(path.join(brain.root, "remote-opencode-runtime.previous"))).toBe(false);
+  activate(second);
+  expect(brain.active()).toBe(brain.release(second));
+  expect(brain.previous()).toBe(brain.release(first));
+  // Reactivating the active release keeps the recorded previous one.
+  activate(second);
+  expect(brain.previous()).toBe(brain.release(first));
+
+  const restarts = brain.restarts();
+  expect(rollbackRuntime(brain.command, internal, state, second)).toEqual({
+    outcome: "rolled-back",
+    from: second,
+    to: first,
+  });
+  expect(brain.active()).toBe(brain.release(first));
+  expect(brain.previous()).toBe(brain.release(second));
+  expect(brain.restarts()).toBe(restarts + 1);
+
+  // Without a failed digest, it rolls back whatever is active: here, forward again.
+  expect(rollbackRuntime(brain.command, internal, state)).toMatchObject({ to: second });
+  expect(brain.active()).toBe(brain.release(second));
+});
+
+test("rollback leaves the Brain alone when the failed release never became active", () => {
+  const brain = brainHome([first, second]);
+  brain.activate(first);
+  brain.activate(second);
+  const restarts = brain.restarts();
+
+  expect(rollbackRuntime(brain.command, internal, state, third)).toEqual({
+    outcome: "unchanged",
+    active: second,
+  });
+  expect(brain.active()).toBe(brain.release(second));
+  expect(brain.restarts()).toBe(restarts);
+});
+
+test("rollback fails without a recorded, ready previous release", () => {
+  const brain = brainHome([first, second]);
+  brain.activate(first);
+  expect(() => rollbackRuntime(brain.command, internal, state, first)).toThrow("No previous");
+
+  brain.activate(second);
+  rmSync(path.join(brain.release(first), ".ready"));
+  expect(() => rollbackRuntime(brain.command, internal, state, second)).toThrow("not ready");
+  expect(brain.active()).toBe(brain.release(second));
+});
+
+test("rollback refuses an unowned Brain and a malformed digest before changing anything", () => {
+  const calls: string[] = [];
+
+  const command: Command = (_program, args) => {
+    calls.push(args.at(-1)!);
+
+    return "another-owner";
+  };
+
+  expect(() => rollbackRuntime(command, internal, state, "nope")).toThrow("digest");
+  expect(calls).toEqual([]);
+  expect(() => rollbackRuntime(command, internal, state, first)).toThrow("unowned");
+  expect(calls).toHaveLength(1);
 });
