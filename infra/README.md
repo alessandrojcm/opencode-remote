@@ -83,6 +83,25 @@ Cloudflare rejects when it is not a destination; the stack now declares `domain`
 destination. The Organization update left `cache_device_posture` and strict service-token auth on.
 Without the Cloudflare One client every path answers with Access's 403.
 
+On 2026-12-09 a User-approved production deploy (ticket 67) moved the relay to the Sprites 2
+Brain. The reviewed plan updated only `Gateway`:
+
+- `BRAIN_ORIGIN` is now `https://brain-dogfood-b7mrd.sprites.app` (org `alessandro-cuppari-sprites-2`).
+- `BRAIN_PASSWORD` is that Brain's own password.
+- `BRAIN_RELAY_TOKEN` is created: the proxy-only child from `rotate relay --keychain`.
+- `BRAIN_SPRITE_TOKEN` is unbound.
+- Access, the Organization and the policies are noop.
+
+The Worker version is `cf7bd092-4846-4e99-9676-e64ed27a5e25`. The previous version
+`46e7a19e-97df-4dbf-9387-781485a814fb` (the Sprites 1 Brain) is the rollback target; the commands
+are in [ticket 67](../.scratch/remote-opencode/issues/67-dogfood-on-sprites-2.md). No root `.env`
+existed. The non-secret inputs came from Alchemy state:
+
+- `alchemy state cat RemoteOpenCode/production/<resource>` gives the zone, team domain and
+  organization name, the owner email, the GitHub IdP ID (`GitHubOwner`) and the posture rule ID
+  (`OwnerThroughCloudflareOne`).
+- The secrets came from fnox and the Brain's password file.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill
@@ -153,14 +172,16 @@ private deployment props/state. Treat Alchemy state and detailed property
 plans as secret-bearing; do not paste `--detailed` output or publish it to CI
 logs. Brain credentials remain redacted Worker secret bindings.
 
-### Sprites 1 (current production Brain)
+### Sprites 1 (the rollback Brain until ticket 67 retires it)
 
-`brain-dogfood` is a Sprites 1 Brain, where child tokens do not exist. For the
+The Sprites 1 `brain-dogfood` (`https://brain-dogfood-xmsi.sprites.app`) no longer serves the
+relay; it stays running as the rollback target. Sprites 1 has no child tokens. For the
 initial deployment the User explicitly approved reusing the broad `SPRITE_TOKEN`
 on 2026-10-22, so `BRAIN_SPRITE_TOKEN` and `SANDBOX_SPRITE_TOKEN` in `fnox.toml`
 reference that same keychain item. This is an accepted exception, not prefix
 isolation. The relay now reads `BRAIN_RELAY_TOKEN`, a separate keychain item
-(`REMOTE_OPENCODE_BRAIN_RELAY_TOKEN`); until the Brain moves to Sprites 2 (ticket 67) the next deploy needs that item set to the Sprites 1 Brain's token by hand.
+(`REMOTE_OPENCODE_BRAIN_RELAY_TOKEN`), which now holds the Sprites 2 relay child. A deploy back
+to the Sprites 1 Brain must pass `BRAIN_RELAY_TOKEN` = `SPRITE_TOKEN` explicitly instead.
 The Brain reads its token from a private `0600` file, its Sprite Service metadata
 holds only file paths, and Sandboxes receive no Sprite token.
 
@@ -216,7 +237,10 @@ branch and holds secret `SPRITES2_ROOT_TOKEN` (the root token) and variables
 `SPRITES_BRAIN` and `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token,
 which is all the workflow rotates. A `gate` job inside the environment skips the rotation
 until `SPRITES_BRAIN` is set, because environment variables are not visible to a
-job-level `if`.
+job-level `if`. The environment was created on 2026-12-09 (branch policy `main`; `SPRITES_BRAIN=brain-dogfood`,
+`SPRITES_BRAIN_TOKEN_FILE=/home/sprite/.config/remote-opencode-dogfood/sandbox-token`). Its first
+dispatched run ([48342979188](https://github.com/alessandrojcm/opencode-durable-objects/actions/runs/48342979188))
+rotated the Brain token and revoked the previous one, and the Brain kept working.
 
 The relay token is rotated locally only, with `rotate relay --worker --keychain`, at
 least once per TTL (`status` reports its expiry). CI could neither revoke the old one

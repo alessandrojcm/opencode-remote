@@ -153,3 +153,12 @@ Probed on 2026-12-08 (all resources were destroyed afterwards):
 - The production Worker (Sprites 1 Brain) needs `BRAIN_RELAY_TOKEN` set before its next deploy.
 - `@fly/sprites` CRUD errors carry no API code (`denied:upstream`), so the evidence uses raw HTTP statuses.
 
+
+### 2026-12-09: deployed with the dogfood move (ticket 67)
+
+- **Production.** `rotate relay --keychain` minted the relay child. It checked `/healthz` 200 through the new Brain's URL and installed the token in the keychain item. `infra:deploy` then put it in the Worker as `BRAIN_RELAY_TOKEN` and unbound `BRAIN_SPRITE_TOKEN` (version `cf7bd092-4846-4e99-9676-e64ed27a5e25`).
+- **Not live-tested.** `--worker` was not used: there was no Cloudflare API token, only wrangler OAuth.
+- **Relay code with that token**, run locally against the real Sprites 2 Brain, relayed `/api/info` with 200.
+- **The deployed Worker behind Access is still UNVERIFIED.** The operator's Mac has no working Cloudflare One client, so the phone check in ticket 67 closes the "Worker relays…" box.
+- **CI.** `sprites-admin` exists (branch policy `main`, secret `SPRITES2_ROOT_TOKEN`, variables `SPRITES_BRAIN`/`SPRITES_BRAIN_TOKEN_FILE`). Run [48342979188](https://github.com/alessandrojcm/opencode-durable-objects/actions/runs/48342979188) rotated the Brain token and revoked the old one, and the Brain kept working.
+- **The `--keychain` install worked live.** `fnox set` also rewrote the `BRAIN_RELAY_TOKEN` line's spacing in `fnox.toml`; that change was discarded.

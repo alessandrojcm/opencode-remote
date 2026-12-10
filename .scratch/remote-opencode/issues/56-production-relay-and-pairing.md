@@ -58,3 +58,9 @@ Remaining:
 User-approved production deploy; see [infra deployment state](../../../infra/README.md#current-deployment-state). The first apply failed on `GatewayAccess` (Alchemy kept the stored `…/api/*` domain), so the Worker briefly served the relay with Access covering only `/api/*`. Requests elsewhere were still refused by the Worker's own assertion check (`/` → 401). The fix, declaring `domain`, applied on the second run. Unauthenticated requests to `/`, `/api/info`, `/auth/connect/x` and `/api/healthz` now get Access's 403. Spike teardown is complete: Worker, Access app and both policies are gone. The org settings are unchanged apart from being declared, and `cache_device_posture` and strict service-token auth stayed on.
 
 Remaining: phone acceptance (`pnpm run pair`, then the four acceptance boxes that need the phone), then resolve.
+
+### 2026-12-09: relay repointed to the Sprites 2 Brain (ticket 67)
+
+- **Deploy.** User-approved `infra:deploy`: Worker version `cf7bd092-4846-4e99-9676-e64ed27a5e25` relays to `https://brain-dogfood-b7mrd.sprites.app` (org `alessandro-cuppari-sprites-2`) with the proxy-only `BRAIN_RELAY_TOKEN` and that Brain's password. `BRAIN_SPRITE_TOKEN` is unbound. Access, the Organization and the policies are unchanged (plan: noop). Rollback commands to the Sprites 1 Brain (version `46e7a19e-…`) are in ticket 67.
+- **Pairing.** `pnpm run pair` needs `DOGFOOD_ORG=alessandro-cuppari-sprites-2 DOGFOOD_TRANSPORT=sprites-internal`; earlier pairings point at the old Brain's password.
+- **Acceptance.** The phone acceptance here is unchanged and now runs against the Sprites 2 Brain. Expect the Brain not to pause while idle (ticket 67 finding).

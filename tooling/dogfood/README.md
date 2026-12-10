@@ -5,6 +5,47 @@ Project lifecycle UI exists. This is not Alchemy state, a general Project lifecy
 or the future release pipeline. It never destroys a Sprite, resets a checkout,
 pushes Git branches, changes Connectors, or updates Cloudflare bindings.
 
+## Sprites 2 (the current dogfood)
+
+Since 2026-12-09 the production relay serves `brain-dogfood`/`sbx-dogfood` in the Sprites 2
+org `alessandro-cuppari-sprites-2` (ticket 67). Select it with two variables. The `sprite` CLI then
+acts with the root `SPRITES2_TOKEN` from fnox, never fnox's Sprites 1 `SPRITE_TOKEN`:
+
+```sh
+export DOGFOOD_ORG=alessandro-cuppari-sprites-2 DOGFOOD_TRANSPORT=sprites-internal
+mise exec -- fnox --no-daemon exec -- pnpm run dogfood:apply   # or dogfood:deploy / dogfood:verify
+```
+
+How it differs from the Sprites 1 flow described below:
+
+- **State.** Ownership state is in `.dogfood/sprites-2/state.json`, so the Sprites 1 state stays as it was.
+- **Labels and token.** Both Sprites are created with their `SandboxNetwork` labels. `apply` then
+  runs `tooling/sprites-tokens.ts setup` (the org `sshd` grant, labels and `sbx-template`). When the
+  Brain's token file is empty it also runs `rotate brain`, so the Brain holds its `sbx-` child. The
+  root token never reaches a Sprite. Later rotations are monthly in CI
+  ([infra README](../../infra/README.md#sprites-2-tokens)).
+- **sshd.** The Sandbox's sshd listens on `0.0.0.0:2222` as a TCP Sprite service (`setup-sshd.sh
+  <dir> internal`). The Brain reaches it at `sshd--sbx-dogfood.sprite.internal` with no
+  ProxyCommand and `ControlPath /tmp/ro-%C`.
+- **Brain service.** The Brain is the Sprite's default `http` service on port 4096: the Sprite URL
+  routes only to `http`, which can't be deleted, and `services create http` replaces its
+  definition. `start-brain.sh` reads the non-secret `sandbox-transport` file and sets
+  `BRAIN_SANDBOX_TRANSPORT=sprites-internal` and `BRAIN_SPRITE_HOLDS=keep-awake`.
+- **Pushed files.** `sprite file push` writes files as root on Sprites 2, so each push is chowned to `sprite`.
+- **No operator SSH.** `sprite proxy` fails on Sprites 2 (`websocket: bad handshake`). Use
+  `sprite console -o alessandro-cuppari-sprites-2 -s brain-dogfood`, then `dogfood`.
+- **Pairing.** Run `pnpm run pair` with the same two variables.
+
+**Known limit: the pair never sleeps.** The Brain keeps its fs agent ssh session to the Sandbox
+open for its whole lifetime, and reopens it within a second when it is closed. On 2026-12-09
+neither Sprite left `running` in 4 minutes of idle API sampling, including after `ssh -O exit`.
+The open session probably holds both ends, but that is unproven. A stopped Brain still wakes
+through the relay, and a cold Sandbox wakes when the Brain reconnects (ticket 67's comment). Idle
+release of that session belongs with [ticket 41](../../.scratch/remote-opencode/issues/41-background-job-holds.md).
+
+The Sprites 1 pair in `alessandro-cuppari` stays running untouched as the rollback target until the
+User confirms the move. Its flow follows.
+
 ## Run from this repository
 
 ```sh

@@ -56,3 +56,5 @@ On 2026-12-06 the OpenCode mobile app connected to `brain-dogfood` through the s
   - **Not in the test:** a full emitted-Brain prompt test, because it needs an OAuth integration plugin wired to the fake model's provider. The emitted-Brain suites boot with the replacement registered (36 files pass).
   - [research/60-plugin-burst.test.ts.txt](../research/60-plugin-burst.test.ts.txt) is kept as the record of the burst repro that the earlier comment links to.
   - **Still open:** the User's check from the mobile app on `brain-dogfood`.
+
+- 2026-12-09: the fix (`realtimeFlockReplacement`) is deployed. The relay now serves the Sprites 2 `brain-dogfood` built from current `main` (ticket 67), with a fresh database and no provider logins yet. The new Brain runs on Sprites 2, so the fix was checked there, not on the Sprites 1 Brain. Still open: the User's check from the mobile app.

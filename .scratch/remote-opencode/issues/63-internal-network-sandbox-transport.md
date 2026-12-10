@@ -1,7 +1,7 @@
 # Reach Sandboxes over the Sprites 2 internal network
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: None
 Spec: [§2](../spec.md#2-architecture-and-ownership)
 
@@ -40,11 +40,11 @@ This ticket takes the internal network. Today the transport is wired in `brain/s
 ## Acceptance
 
 - [x] The transport contract suite (`brain/test/transport.test.ts`) passes against the new Layer.
-- [ ] `brain/test/live/` passes against a Sprites 2 Sandbox over the internal network:
+- [x] `brain/test/live/` passes against a Sprites 2 Sandbox over the internal network:
   - [x] a burst of 20 or more concurrent sessions;
   - [x] a remote kill;
   - [x] a crash-cleanup sweep;
-  - [ ] wake from cold. UNVERIFIED: wakes from idle sleep and from an API (warm) stop pass, but no Sandbox reached `cold` within 15 minutes.
+  - [x] wake from cold: verified on the dogfood Sandbox on 2026-12-09 (comment below); wakes from idle sleep and from an API (warm) stop passed earlier.
 - [x] No Sprites token is read on the transport path.
 - [x] `mise exec -- pnpm run verify` passes.
 
@@ -106,3 +106,15 @@ This ticket takes the internal network. Today the transport is wired in `brain/s
 - A true cold wake.
 - The Brain Sprite's label at creation belongs to the dogfood bootstrap (ticket 67).
 - A restricted Brain token cannot label or create grants (ticket 64), so the grant needs creating at setup there.
+
+### 2026-12-09: true cold wake verified on the Sprites 2 dogfood (ticket 67)
+
+- `sprite-env stop --cold`, run inside `sbx-dogfood`, was accepted (`{"accepted":"stop","mode":"cold"}`).
+- Afterwards the Sandbox's `/proc/uptime` read 81 s (from about 4 h), and its `sshd` and fs agent processes were 78–79 s old.
+- On the Brain, the ssh client that reconnected to `sshd--sbx-dogfood.sprite.internal:2222` was 82 s old. So the Brain's connection over the internal network woke the cold Sandbox in about 4 s, boot included.
+- `dogfood:verify` (routed read, routed shell, pinned-host-key ssh) then passed.
+- API sampling every 2–3 s never caught `cold`, because the wake was immediate. The uptime reset is the evidence.
+
+The run came from the dogfood driver, not `brain/test/live/`; the same transport and sshd config are used. With this the acceptance is met. The open items that went to 64 and 67 are done there: the Brain is labelled at creation and the grant comes from the root setup.
+
+New finding, in ticket 67: the Brain's lifetime fs agent session keeps both the Brain and the Sandbox awake, so neither sleeps when idle (ticket 41).
