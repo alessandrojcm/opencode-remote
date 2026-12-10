@@ -48,11 +48,11 @@ everything the Brain needs keeps working.
   mise config), `dotagents install`, `bun install --frozen-lockfile` in `opencode/`; then the
   links, `opencode.json` and the record `~/.config/remote-opencode-dogfood/agents-config-revision`.
   A failed step resets the checkout (`git reset --keep`) and reruns `dotagents install`, or
-  removes a fresh clone, so the previous synced config stays. It refuses a `~/.agents` that isn't
+  removes a fresh clone (and the `~/.config/opencode` link it made), so the previous synced
+  config stays and no link dangles. It refuses a `~/.agents` that isn't
   that repository's checkout and a nonempty real `~/.config/opencode`. `flock` serializes syncs.
-  It holds Config recovery's `config-state/recovery.lock` throughout (refusing while recovery holds
-  it), and refuses while either Config repo is recovery-pinned, so it neither races a recovery nor
-  undoes one; only the User's explicit Sync resumes updates. The links make the Brain's config
+  It holds the Brain's out-of-band `config-state/sync.lock` throughout (refusing while it exists),
+  so a Brain restarting meanwhile waits before its startup sync touches Git. The links make the Brain's config
   directory nonempty, so attaching a separate OpenCode Config repo there is refused.
 - **`bootstrap.sh` is not run.** It is headless, but it links `mise.toml` (`latest` node, bun, uv,
   ast-grep) into `~/.config/mise/conf.d`, changing every shell's tools on the Brain, and falls back
@@ -105,7 +105,7 @@ tools in its `mise.toml` stay unpinned.
 
 [67](67-dogfood-on-sprites-2.md), [69](69-idle-sleep.md), [70](70-ci-dogfood-deploys.md),
 [dogfood README](../../../tooling/dogfood/README.md#personal-opencode-config-agents-config),
-[Brain config repos](../../../brain/README.md#config-repos-and-recovery).
+[Brain config repos](../../../brain/README.md#config-repos).
 
 ## Comments
 
@@ -146,3 +146,11 @@ tools in its `mise.toml` stay unpinned.
     the Project, a file only the Sandbox has, and `astgrep_test_pattern` matched a stdin snippet.
   - `pnpm run dogfood:verify` passed. About two minutes after the last call both Sprites reported
     `warm` (asleep).
+- 2026-12-10 (follow-up, PR #48, stacked on this ticket's PR #45): the User
+  dropped Config recovery ("Roll back config", [spec §5](../spec.md#5-customizations-secrets-and-recovery)).
+  Recovery from a bad agents-config push is now revert-and-resync (`dogfood:agents-sync`). That
+  removes the checkpoint's refusal of the linked config directory (Entire trail 58, Medium) and
+  this sync's recovery-pin check; the lock it held is kept, renamed `config-state/sync.lock`,
+  because the Brain still pulls `~/.agents` at startup and must not race the sync. The
+  `~/.config/opencode` link is now made only once the checkout exists, and a failed first sync
+  removes it with the clone (trail 58, Low).

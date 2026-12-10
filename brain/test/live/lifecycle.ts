@@ -130,7 +130,6 @@ const lifecycle = ProjectLifecycle.layer({ projectsRoot: "/projects", sandboxPre
       ConfigRepos.layerTest({
         skills: path.join(root, "absent-skills"),
         opencode: path.join(root, "absent-opencode"),
-        state: path.join(root, "config-state"),
       }).pipe(Layer.provide(ConfigRepoLock.layer), Layer.provide(NodeServices.layer)),
     ),
   ),

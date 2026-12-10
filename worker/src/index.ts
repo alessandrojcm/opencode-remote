@@ -1,16 +1,8 @@
 import { Health } from "@remote-opencode/contracts";
-import { Context, Effect, Layer, Option, Redacted, Result, Stream } from "effect";
+import { Context, Effect, Layer, Redacted } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { AccessJwt, AccessKeys } from "./access-jwt.ts";
-import {
-  BrainRelay,
-  CredentialRejected,
-  GatewayError,
-  OpenCodeUnauthorized,
-} from "./brain-relay.ts";
-import { ConfigRecovery } from "./config-recovery.ts";
-import { openCodeSecret } from "./opencode-credential.ts";
-import { ExecSocket, Sprites } from "@remote-opencode/sprites";
+import { BrainRelay, GatewayError, OpenCodeUnauthorized } from "./brain-relay.ts";
 
 /** The bindings workerd passes to this invocation's `fetch`; provided per request. */
 export class WorkerEnv extends Context.Service<WorkerEnv, Env>()("@remote-opencode/WorkerEnv") {}
@@ -98,67 +90,6 @@ const relayRequest = Effect.fn("Worker.relay")(function* (
   return HttpServerResponse.raw(response, { status: response.status });
 }, respondToFailures);
 
-/**
- * Out-of-band Config repo recovery for a Brain that cannot boot, so it cannot be a Brain tool.
- * OpenCode serves no such path. It needs Access and the OpenCode credential (password or
- * pairing session token), which a cross-site page cannot attach; the body must be empty.
- */
-const recoveryRoute = HttpRouter.route("*", "/api/recovery/config", (request) =>
-  Effect.gen(function* () {
-    const url = new URL(request.originalUrl, "http://worker.invalid");
-
-    if (url.pathname !== "/api/recovery/config" || url.search || request.method !== "POST")
-      return yield* new GatewayError({ status: 404 });
-    yield* verifyJwt(request);
-    const env = yield* WorkerEnv;
-    const web = yield* HttpServerRequest.toWeb(request);
-
-    if (!env.BRAIN_PASSWORD) return yield* new GatewayError({ status: 503 });
-
-    if (Option.isNone(yield* openCodeSecret(web, Redacted.make(env.BRAIN_PASSWORD))))
-      return yield* new CredentialRejected();
-
-    if (web.body) {
-      yield* Stream.fromReadableStream({
-        evaluate: () => web.body!,
-        onError: () => new GatewayError({ status: 400 }),
-      }).pipe(
-        Stream.runForEach((chunk) =>
-          chunk.byteLength ? Effect.fail(new GatewayError({ status: 400 })) : Effect.void,
-        ),
-        Effect.timeout("10 seconds"),
-        Effect.mapError(() => new GatewayError({ status: 400 })),
-      );
-    }
-
-    // Recovery execs on the Brain, which the relay's proxy-only token cannot: it needs its own.
-    if (!env.BRAIN_SPRITE_NAME || !env.BRAIN_SPRITE_TOKEN || !env.BRAIN_ORIGIN)
-      return yield* new GatewayError({ status: 503 });
-
-    const credential = { prefix: "brain-", token: Redacted.make(env.BRAIN_SPRITE_TOKEN) } as const;
-
-    const recovery = yield* ConfigRecovery.pipe(
-      Effect.provide(
-        ConfigRecovery.layer(env.BRAIN_SPRITE_NAME, env.BRAIN_ORIGIN, credential).pipe(
-          Layer.provide(Sprites.layer(credential).pipe(Layer.provide(ExecSocket.layerFetch))),
-        ),
-      ),
-    );
-
-    const result = yield* Effect.result(recovery.restore);
-
-    if (Result.isFailure(result))
-      return HttpServerResponse.text(
-        "Recovery failed; Brain Service may be stopped or its state unknown. Inspect locally before retrying.",
-        { status: 502, headers: noStore },
-      );
-
-    return HttpServerResponse.text('{"ok":true}', {
-      headers: { ...noStore, "Content-Type": "application/json" },
-    });
-  }).pipe(respondToFailures),
-);
-
 const relayRoute = HttpRouter.route("*", "*", relayRequest);
 
 /**
@@ -168,7 +99,7 @@ const relayRoute = HttpRouter.route("*", "*", relayRequest);
  * keeps `/api/healthz` from also answering `/API/healthz/`, which is relayed instead.
  */
 export const { handler } = HttpRouter.toWebHandler(
-  HttpRouter.addAll([healthRoute, recoveryRoute, relayRoute]).pipe(
+  HttpRouter.addAll([healthRoute, relayRoute]).pipe(
     // Built with the handler, so Access public keys are reused across this isolate's requests.
     Layer.provideMerge(AccessKeys.layer),
   ),

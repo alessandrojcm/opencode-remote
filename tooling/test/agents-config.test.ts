@@ -290,9 +290,32 @@ test("a failed first sync removes its clone and records nothing", () => {
   expect(existsSync(path.join(brain.brainConfig, "opencode.jsonc"))).toBe(false);
 });
 
-test("the sync holds Config recovery's lock and releases it, whether it succeeds or fails", () => {
+test("a failed first sync leaves no dangling ~/.config/opencode link", () => {
+  const link = (brain: ReturnType<typeof brainHome>) =>
+    path.join(brain.root, ".config", "opencode");
+
+  // The clone itself fails: the link is never made.
+  const unreachable = brainHome();
+  rmSync(unreachable.upstream, { recursive: true });
+  expect(unreachable.sync().status).not.toBe(0);
+  expect(() => lstatSync(link(unreachable))).toThrow();
+
+  // A later step fails: the clone is removed, and the link it needed with it.
+  const failed = brainHome();
+  failed.fail("exec -- dotagents install");
+  expect(failed.sync().status).not.toBe(0);
+  expect(existsSync(failed.checkout)).toBe(false);
+  expect(() => lstatSync(link(failed))).toThrow();
+
+  // The next sync succeeds and makes it.
+  rmSync(path.join(failed.root, "fail"));
+  expect(failed.sync().status).toBe(0);
+  expect(readlinkSync(link(failed))).toBe("../.agents/opencode");
+});
+
+test("the sync holds the Brain's Config repo sync lock and releases it, whether it succeeds or fails", () => {
   const brain = brainHome();
-  const lock = path.join(brain.configState, "recovery.lock");
+  const lock = path.join(brain.configState, "sync.lock");
 
   expect(brain.sync().status).toBe(0);
   expect(existsSync(lock)).toBe(false);
@@ -302,35 +325,15 @@ test("the sync holds Config recovery's lock and releases it, whether it succeeds
   expect(brain.sync().status).not.toBe(0);
   expect(existsSync(lock)).toBe(false);
 
-  // Held by a running recovery: nothing is touched, and the lock stays the holder's.
+  // Held by another sync, or left by a killed one: nothing is touched, and the lock stays.
   rmSync(path.join(brain.root, "fail"));
   const previous = brain.head();
   mkdirSync(lock);
   const refused = brain.sync();
   expect(refused.status).not.toBe(0);
-  expect(refused.stderr).toContain("Config recovery holds its lock");
+  expect(refused.stderr).toContain("sync.lock exists");
   expect(existsSync(lock)).toBe(true);
   expect(brain.head()).toBe(previous);
-});
-
-test("a recovery-pinned Config repo is not synced until the User syncs it", () => {
-  for (const kind of ["skills", "opencode"]) {
-    const brain = brainHome();
-    expect(brain.sync().status).toBe(0);
-    const previous = brain.head();
-    const log = readFileSync(path.join(brain.root, "mise.log"), "utf8");
-
-    brain.commit(() => brain.write("opencode/extra/file.md", "x"));
-    mkdirSync(path.join(brain.configState, "recovery-pins"), { recursive: true });
-    writeFileSync(path.join(brain.configState, "recovery-pins", `${kind}.json`), "{}");
-
-    const pinned = brain.sync();
-    expect(pinned.status).not.toBe(0);
-    expect(pinned.stderr).toContain(`pinned the ${kind} Config repo`);
-    expect(brain.head()).toBe(previous);
-    expect(readFileSync(path.join(brain.root, "mise.log"), "utf8")).toBe(log);
-    expect(existsSync(path.join(brain.configState, "recovery.lock"))).toBe(false);
-  }
 });
 
 test("a foreign ~/.agents or a nonempty ~/.config/opencode is left alone", () => {

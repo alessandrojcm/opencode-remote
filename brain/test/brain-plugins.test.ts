@@ -64,25 +64,9 @@ const host = Layer.effect(
         attach: () => Effect.void,
         status: (kind) => Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
         sync: (kind) => Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
-        startupSync: (kind) =>
-          Effect.succeed({ kind, attached: false, dirty: false, conflict: false }),
         syncAll: Effect.succeed([]),
         discoverBlueprints: Effect.succeed([]),
         origin: () => Effect.succeed(undefined),
-      },
-      configRecovery: {
-        status: Effect.succeed({
-          candidate: {
-            bootId: "test",
-            revisions: { skills: null, opencode: null },
-            valid: false,
-            verified: false,
-          },
-          checkpoint: null,
-        }),
-        confirm: () => Effect.void,
-        invalidate: Effect.void,
-        pluginSetup: Effect.void,
       },
       secrets: {
         names: Effect.succeed([]),

@@ -72,27 +72,6 @@ describe("brain.config product plugin", () => {
     expect(customizations.status).toBe(200);
     expect(customizations.text).toContain("brain.config");
     expect((await call("blueprints")).status).toBe(200);
-    const recovery = await call("recoveryStatus");
-    expect(recovery.status).toBe(200);
-    expect(recovery.text).toContain('"verified":false');
-    expect(
-      (
-        await call("confirmRecovery", {
-          bootId: "00000000-0000-4000-8000-000000000000",
-          revisions: { skills: null, opencode: null },
-          acknowledged: true,
-        })
-      ).text,
-    ).toContain('"ok":false');
-    expect(
-      (
-        await call("confirmRecovery", {
-          bootId: "00000000-0000-4000-8000-000000000000",
-          revisions: { skills: null, opencode: null },
-          acknowledged: false,
-        })
-      ).status,
-    ).not.toBe(200);
   });
   test("startup sync failure is reported without blocking the Brain or revealing remote details", async () => {
     const skills = path.join(h.root, "home", ".agents");

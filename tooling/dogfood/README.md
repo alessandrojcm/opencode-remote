@@ -152,20 +152,23 @@ mise exec -- fnox --no-daemon exec -- pnpm run dogfood:agents-sync
 It takes the same inputs as `deploy` (`.dogfood/sprites-2/state.json` or `DOGFOOD_OWNER`, and
 `SPRITES_DEPLOY_TOKEN_FILE` in CI) and fails loudly.
 
-`~/.agents` and the Brain's config directory are also the Brain's Config repos. The sync holds
-Config recovery's lock (`/srv/brain/config-state/recovery.lock`, the directory
-`brain-recover.mjs` creates) throughout, so it never runs beside a recovery and a Brain restarting
-meanwhile waits before its startup sync touches Git. It refuses while that lock is held, and while
-recovery has pinned either Config repo (`config-state/recovery-pins/{skills,opencode}.json`):
-after a recovery only the User's explicit Config repo Sync resumes updates, so a deploy only warns.
-Its links make the config directory nonempty, so attaching a separate OpenCode Config repo there
-is refused, by design. On the Brain, the sync:
+`~/.agents` and the Brain's config directory are also the Brain's Config repos. The sync holds the
+Brain's out-of-band sync lock (`/srv/brain/config-state/sync.lock`, a directory) throughout, so a
+Brain restarting meanwhile waits before its startup sync touches Git. It refuses while that lock
+exists; a lock left by a killed sync also blocks Brain startup, so remove it once no sync runs
+([Config repos](../../brain/README.md#config-repos)). Its links make the config directory nonempty,
+so attaching a separate OpenCode Config repo there is refused, by design.
+
+To undo a bad agents-config push, revert it in agents-config and resync (`dogfood:agents-sync`, or
+the next deploy). There is no Config recovery checkpoint: "Roll back config" was dropped on
+2026-12-10 ([spec §5](../../.scratch/remote-opencode/spec.md)). On the Brain, the sync:
 
 1. Clones `~/.agents` the first time, or fetches and fast-forwards it to the default branch. It
    refuses a `~/.agents` that isn't a checkout of that repository, and a nonempty real
-   `~/.config/opencode` (an empty one is replaced).
-2. Links `~/.config/opencode` to `~/.agents/opencode`, as the repo's `bootstrap.sh` does: dotagents
-   writes the agents there, and the personal config reads `{env:HOME}/.config/opencode/...`.
+   `~/.config/opencode` (an empty one is replaced in the next step).
+2. Once the checkout exists, links `~/.config/opencode` to `~/.agents/opencode`, as the repo's
+   `bootstrap.sh` does: dotagents writes the agents there, and the personal config reads
+   `{env:HOME}/.config/opencode/...`.
 3. Runs the headless part of `bootstrap.sh` in `~/.agents`: `mise install` (tools scoped to that
    directory, not linked into the global mise config), `dotagents install`, and
    `bun install --frozen-lockfile` in `opencode/`. `bootstrap.sh` itself is not run (it links
@@ -177,8 +180,9 @@ is refused, by design. On the Brain, the sync:
    `~/.config/remote-opencode-dogfood/agents-config-revision`.
 
 A failed step resets the checkout to the previous commit (`git reset --keep`, so local edits stay)
-and reruns `dotagents install`, or removes a clone this run made, so the Brain keeps the previous
-synced config. Skills come from `~/.agents/skills` through OpenCode's `~/.agents` compatibility
+and reruns `dotagents install`, or removes a clone this run made together with the
+`~/.config/opencode` link it made, so the Brain keeps the previous synced config and no link
+dangles. Skills come from `~/.agents/skills` through OpenCode's `~/.agents` compatibility
 root, so they appear as soon as the checkout exists.
 
 The Brain's `opencode.json` is the Brain's machine-only config. It denies the Mac-only `browse`

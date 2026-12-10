@@ -379,25 +379,3 @@ test("an unconfigured Brain binding is unavailable, not relayed", async () => {
   expect(response.status).toBe(503);
   expect(calls).toHaveLength(0);
 });
-
-test("the relay never falls back to the exec-capable recovery token", async () => {
-  const { calls, fetch } = brain();
-
-  const response = await handler(
-    new Request("http://localhost/api/info", {
-      headers: {
-        "Cf-Access-Jwt-Assertion": await signTestJwt(),
-        Authorization: basic("brain-password"),
-      },
-    }),
-    // SAFETY: the fixture deliberately replaces the relay token with only the recovery token.
-    Context.make(WorkerEnv, {
-      ...env,
-      BRAIN_RELAY_TOKEN: undefined,
-      BRAIN_SPRITE_TOKEN: "exec-capable-token",
-    } as Env).pipe(Context.add(FetchHttpClient.Fetch, fetch)),
-  );
-
-  expect(response.status).toBe(503);
-  expect(calls).toHaveLength(0);
-});

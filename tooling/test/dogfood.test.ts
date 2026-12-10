@@ -28,7 +28,6 @@ import {
   provision,
   prepareOperator,
   quote,
-  recoveryInstallDirectory,
   remote,
   runtimeDirectory,
   run,
@@ -258,10 +257,6 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
   expect(lines).toContain("--frozen-lockfile");
   expect(lines).toContain("mv -Tf");
   expect(lines).toContain(`${configDirectory}/known_hosts`);
-  // The Control plane's fixed recovery command reaches the active release through this link.
-  expect(lines).toContain(`ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`);
-  expect(lines).toContain(`mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`);
-  expect(recoveryInstallDirectory).toBe("/home/sprite/remote-opencode");
 });
 
 test("runtime-only deploy targets the owned Brain without touching Sandbox setup or credentials", () => {

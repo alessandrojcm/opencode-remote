@@ -25,7 +25,7 @@ export const agentsRevisionFile = `${configDirectory}/agents-config-revision`;
 
 /**
  * The Brain's Config repo state (`$BRAIN_DIRECTORY/config-state`, `BRAIN_DIRECTORY=/srv/brain` in
- * `start-brain.sh`): Config recovery's lock and pins (brain/README.md, "Config repos and recovery").
+ * `start-brain.sh`), where the out-of-band sync lock lives (brain/README.md, "Config repos").
  */
 export const brainConfigState = "/srv/brain/config-state";
 
@@ -85,7 +85,8 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
   const repo = quote(agentsDirectory);
   const brainConfig = quote(brainOpencodeDirectory);
   const brainConfigJson = `${JSON.stringify(brainOpencodeConfig(), null, 2)}\n`;
-  const recoveryLock = quote(`${state}/recovery.lock`);
+  const syncLock = quote(`${state}/sync.lock`);
+  const link = `${home}/.config/opencode`;
 
   return [
     "set -Eeuo pipefail",
@@ -93,21 +94,16 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
     `mkdir -p ${home}/.cache/remote-opencode-dogfood ${brainConfig} ${home}/.config`,
     `exec 9>${home}/.cache/remote-opencode-dogfood/agents-sync.lock`,
     "flock -n 9 || { echo 'Another agents-config sync is running' >&2; exit 1; }",
-    // `mkdir` is atomic: recovery takes the lock the same way and refuses while it exists.
+    // The Brain waits at startup while this exists (`mkdir` is atomic). A stale one, from a sync
+    // that was killed, blocks Brain startup until an operator removes it.
     `mkdir -p ${quote(state)}`,
-    `recovery_lock=${recoveryLock}`,
-    `mkdir "$recovery_lock" 2>/dev/null || { echo 'Config recovery holds its lock; not syncing' >&2; exit 1; }`,
-    `trap 'rmdir "$recovery_lock" 2>/dev/null || true' EXIT`,
-    "for kind in skills opencode; do",
-    `  [ ! -e ${quote(`${state}/recovery-pins`)}/"$kind".json ] || { echo "Config recovery pinned the $kind Config repo; not syncing until the User syncs it" >&2; exit 1; }`,
-    "done",
-    // dotagents writes the agents into ~/.config/opencode, and the personal config reads
-    // `{env:HOME}/.config/opencode/...`: both need the link `bootstrap.sh` makes. An empty
-    // directory is replaced; anything else is left alone.
-    `if [ -d ${home}/.config/opencode ] && [ ! -L ${home}/.config/opencode ]; then`,
-    `  rmdir ${home}/.config/opencode 2>/dev/null || { echo '~/.config/opencode is a nonempty directory; not syncing' >&2; exit 1; }`,
+    `sync_lock=${syncLock}`,
+    `mkdir "$sync_lock" 2>/dev/null || { echo "$sync_lock exists: a Config repo sync holds it, or a killed one left it; not syncing" >&2; exit 1; }`,
+    `trap 'rmdir "$sync_lock" 2>/dev/null || true' EXIT`,
+    // Checked before anything changes; the link itself is made once a checkout exists.
+    `if [ -d ${link} ] && [ ! -L ${link} ] && [ -n "$(ls -A ${link})" ]; then`,
+    "  echo '~/.config/opencode is a nonempty directory; not syncing' >&2; exit 1",
     "fi",
-    `ln -sfn ../.agents/opencode ${home}/.config/opencode`,
     "created=",
     `if [ ! -e ${repo} ]; then`,
     `  git clone --quiet -- ${quote(repository)} ${repo}`,
@@ -119,10 +115,17 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
     `  git -C ${repo} remote set-head origin --auto >/dev/null`,
     "fi",
     `previous=$(git -C ${repo} rev-parse HEAD)`,
+    // dotagents writes the agents into ~/.config/opencode, and the personal config reads
+    // `{env:HOME}/.config/opencode/...`: both need the link `bootstrap.sh` makes. Made only now
+    // that `~/.agents/opencode` exists, replacing an empty directory.
+    "linked=",
+    `if [ ! -L ${link} ]; then rmdir ${link} 2>/dev/null || true; linked=1; fi`,
+    `ln -sfn ../.agents/opencode ${link}`,
     // A failed step puts the previous checkout and its generated files back (`--keep` never
-    // discards local edits); a fresh clone that failed is removed again.
+    // discards local edits); a fresh clone that failed is removed again, with the link this sync
+    // made, so it never dangles.
     "restore() {",
-    `  if [ -n "$created" ]; then rm -rf ${repo}; return; fi`,
+    `  if [ -n "$created" ]; then rm -rf ${repo}; if [ -n "$linked" ]; then rm -f ${link}; fi; return; fi`,
     `  git -C ${repo} reset --quiet --keep "$previous" || true`,
     `  (cd ${repo} && mise exec -- dotagents install) >/dev/null 2>&1 || true`,
     "}",

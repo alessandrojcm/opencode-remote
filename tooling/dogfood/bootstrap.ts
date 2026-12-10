@@ -50,8 +50,6 @@ export const releasesDirectory = `${home}/remote-opencode-releases`;
 /** The release the last activation replaced; `rollback` reactivates it. */
 export const previousRuntime = `${runtimeDirectory}.previous`;
 
-/** Fixed install path of the Control plane's recovery command (`worker/src/config-recovery.ts`). */
-export const recoveryInstallDirectory = `${home}/remote-opencode`;
 export const projectDirectory = "/projects/remote-opencode";
 
 const workspaces = [
@@ -510,9 +508,6 @@ export function activateRuntime(
       `if [ -n "$active" ] && [ "$active" != ${release} ]; then ln -sfn "$active" ${previousRuntime}.next; mv -Tf ${previousRuntime}.next ${previousRuntime}; fi`,
       `ln -sfn ${release} ${runtimeDirectory}.next`,
       `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
-      `if [ -e ${recoveryInstallDirectory} ] && [ ! -L ${recoveryInstallDirectory} ]; then echo 'Refusing to overwrite a non-symlink recovery install' >&2; exit 1; fi`,
-      `ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`,
-      `mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`,
       `chmod 700 ${uploadDirectory}/start-brain.sh`,
       ...brainService(),
       `rm ${uploadDirectory}/runtime.tar.gz`,

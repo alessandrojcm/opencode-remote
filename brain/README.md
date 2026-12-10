@@ -4,7 +4,7 @@
 that Project's Sandbox Sprite ([ADR 0004](../docs/adr/0004-embedded-opencode-with-path-routed-seams.md)).
 The Brain holds Sessions and credentials; it never holds a Working copy.
 
-## Config repos and recovery
+## Config repos
 
 The guarded `brain.config` plugin exposes User-facing status, attachment, manual sync,
 Blueprint names and sanitized plugin load status at the Brain RPC Location. It registers no
@@ -21,62 +21,19 @@ Connector. Ticket 36's [2026-11-05 probe](../.scratch/remote-opencode/research/l
 verified native REST access but smart-HTTP Git through its documented gateway
 returned GitHub REST 404. This leaves real GitHub Config repo clone/push/sync
 acceptance blocked; the historical PAT/Custom API setup is not an approved
-fallback. Fixture-local upstreams prove Git/recovery behavior, not that transport.
+fallback. Fixture-local upstreams prove Git behavior, not that transport.
 
-At boot, after startup sync and before OpenCode starts, `brain.config/recoveryStatus` exposes an
-unverified candidate containing a random boot ID and the clean revision (or null for an absent
-repo) of each Config repo. The User must validate the running Brain after that fresh restart and
-explicitly confirm the exact boot ID and revisions with `acknowledged: true`. Confirmation rechecks
-Git state and publishes `config-state/verified-checkpoint-v2.json` atomically (one rename): the
-verified revisions together with this Service's own Config roots (`roots.skills`,
-`roots.opencode`), taken from the trusted Service configuration and never from RPC caller paths.
-It never imports a legacy `known-good.json`, and a legacy `verified-checkpoint-v1.json` (no roots)
-is neither read nor migrated: the User must confirm a fresh boot again to publish a v2 target. The
-RPC still reports the v1 checkpoint shape. A later boot retains the old verified checkpoint until
-the User replaces it.
-Plugin health is not proof of the loaded generation: a failed reload can retain an older plugin.
-Observed customization edits, Config repo or system credential mutations, plugin reactivation and Service SIGHUP
-invalidate the current candidate, not a previously verified checkpoint. Watch failure invalidates
-the candidate. Filesystem notifications and Git checks are conservative operational checks, not
-race-free containment against trusted same-uid code; external symlink targets are not watched.
+An out-of-band writer of the Config repos (the dogfood agents-config sync) holds
+`config-state/sync.lock` under `BRAIN_DIRECTORY` (a directory, created atomically) throughout. A
+Brain that starts meanwhile (supervisor backoff or an HTTP wake) waits for the lock, without a
+timeout, before startup sync touches Git; a stale lock from a killed sync therefore blocks Brain
+startup until an operator removes it. In-process attach, Sync and Secret writes are serialized by
+the Config repo lock instead.
 
-The dedicated authenticated `POST /api/recovery/config` Worker endpoint runs only the fixed
-`brain/bin/brain-recover.mjs` command through Sprites exec, independently of OpenCode. The release
-must install that file and `brain/bin/recovery-git.mjs` at `/home/sprite/remote-opencode/brain/bin`;
-the dogfood bootstrap links `~/remote-opencode` to the current runtime symlink (refusing a
-non-symlink), and the command runs through that link (`import.meta.main`). It requires Node and Git
-on PATH and reads `config-state` under `BRAIN_DIRECTORY` (default `/srv/brain`; Sprites exec
-supplies no environment). It restores only the roots recorded in the v2 target, which must be
-absolute normalized paths outside the state directory, with neither root equal to or inside the
-other. It rejects missing, legacy or
-invalid verified checkpoints and refuses a formerly absent repo that is now nonempty. It preflights
-both repos before `sprite-env services stop brain`; a refused stop counts as stopped only when
-`sprite-env services get brain` confirms `failed` or `stopped` (a crashed Brain that exhausted its
-restarts). It waits for the wrapper's cleanup, writes recovery pins, rechecks Git state, restores the verified commits on new attached
-`recovery-active-*` branches, and calls `sprite-env services restart brain`. The active branch tracks
-the previous branch's upstream when one existed; the old branch is never moved or pushed.
-`config-state/recovery-pins/{skills,opencode}.json` contains `{ "version": 1, "revision": <sha-or-null> }`;
-the presence of a pin (including malformed content) pauses startup sync for that repo through future
-restarts. Status reports `recoveryPinned` and an actionable warning. A successful explicit User Sync
-or attach clears that repo's pin under the Config repo lock; Sync may deliberately reintroduce remote
-changes. A failed Sync leaves the pin. After any stop attempt, even an ambiguous failure, recovery
-attempts a best-effort restart without retrying Git mutations. A pin or restore failure is still
-reported as failure even if restart succeeds; if both restoration and restart fail, the original
-failure is retained. Pins may be incomplete if writing them failed before any checkout, so startup
-sync can still run for an unpinned repo. Service state can be stopped, running, or unknown after any
-failure or lost exec connection; inspect locally before retrying. Recovery holds
-`config-state/recovery.lock` throughout, and a Brain that starts meanwhile (supervisor backoff or
-an HTTP wake) waits for the lock, without a timeout, before startup sync touches Git. A stale
-lock from a killed command therefore also blocks Brain startup and requires operator review.
-
-The Git primitive retains the original HEAD in a `recovery-rescue-*`
-branch and staged, unstaged and untracked edits in `refs/brain-recovery/<id>` (also in Git's stash).
-To recover those edits, check out the rescue branch and use `git stash apply --index <ref>`; do not
-delete the ref until the edits are recovered. A failure partway through can leave one repo restored;
-rescue branches and refs remain available; a best-effort restart is attempted on a Git failure. No
-agent Config repo shell-routing guarantee follows
-from these RPCs. Blueprint names are discovery only, not a
-Blueprint format, version or Secret-injection contract.
+There is no Config recovery checkpoint ("Roll back config" was dropped on 2026-12-10, [spec
+§5](../.scratch/remote-opencode/spec.md)): to recover from a bad config push, revert it in the
+Config repo and resync. No agent Config repo shell-routing guarantee follows from these RPCs.
+Blueprint names are discovery only, not a Blueprint format, version or Secret-injection contract.
 
 ## Project Secrets
 

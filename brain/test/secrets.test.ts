@@ -12,7 +12,7 @@ import { Secrets } from "../src/config-repos/secrets.ts";
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
-test.each(["main", "recovery-active-test"] as const)(
+test.each(["main", "topic"] as const)(
   "real fnox pushes only the tracked upstream from %s",
   async (branch) => {
     const root = mkdtempSync(path.join(os.tmpdir(), "brain-secrets-"));

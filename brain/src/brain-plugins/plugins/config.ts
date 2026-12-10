@@ -13,16 +13,9 @@ export default Plugin.define<Scope.Scope | BrainHost>({
 
     if (context.location.directory !== host.brainDirectory) return;
     const repos = host.configRepos;
-    yield* host.configRecovery.pluginSetup;
 
     yield* context.rpc
       .register(BrainConfigRpc, {
-        recoveryStatus: () => host.configRecovery.status,
-        confirmRecovery: (input) =>
-          host.configRecovery.confirm(input).pipe(
-            Effect.as({ ok: true }),
-            Effect.catch((error) => Effect.succeed({ ok: false, error: error.reason })),
-          ),
         status: () =>
           Effect.gen(function* () {
             const errors = yield* host.configSyncErrors;
