@@ -16,6 +16,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import {
   configDirectory,
   activateRuntime,
+  activeRuntime,
   ownedState,
   releasesDirectory,
   rollbackRuntime,
@@ -714,6 +715,67 @@ test("activation records the release it replaces, and rollback swaps back and fo
   expect(brain.active()).toBe(brain.release(second));
 });
 
+test("rollback leaves the Brain alone when the failed deploy only reactivated the active release", () => {
+  const brain = brainHome([first, second]);
+  brain.activate(first);
+  brain.activate(second);
+
+  // What CI records before deploying, then the deploy reactivates that same release.
+  const replaced = activeRuntime(brain.command, internal, state);
+  expect(replaced).toBe(second);
+  brain.activate(second);
+  expect(brain.previous()).toBe(brain.release(first));
+  const restarts = brain.restarts();
+
+  expect(rollbackRuntime(brain.command, internal, state, second, replaced)).toEqual({
+    outcome: "unchanged",
+    active: second,
+  });
+  expect(brain.active()).toBe(brain.release(second));
+  expect(brain.previous()).toBe(brain.release(first));
+  expect(brain.restarts()).toBe(restarts);
+
+  // A deploy that did replace the release still rolls back.
+  expect(rollbackRuntime(brain.command, internal, state, second, first)).toMatchObject({
+    outcome: "rolled-back",
+    to: first,
+  });
+});
+
+test("the active release is read as a digest, and is absent before the first activation", () => {
+  const brain = brainHome([first]);
+  expect(activeRuntime(brain.command, internal, state)).toBeUndefined();
+  brain.activate(first);
+  expect(activeRuntime(brain.command, internal, state)).toBe(first);
+  expect(() => rollbackRuntime(brain.command, internal, state, undefined, first)).toThrow(
+    "needs the failed release",
+  );
+  expect(() => rollbackRuntime(brain.command, internal, state, first, "nope")).toThrow("digest");
+});
+
+test("the CLI reads the deploy token only for actions that reach a Sprite", () => {
+  const environment = {
+    ...process.env,
+    DOGFOOD_TRANSPORT: "sprites-internal",
+    DOGFOOD_ORG: "example-sprites-2",
+    SPRITES_DEPLOY_TOKEN_FILE: path.join(fixture(), "not-minted-yet"),
+  };
+
+  const cli = (...args: string[]) =>
+    spawnSync(process.execPath, [path.resolve("tooling/dogfood.ts"), ...args], {
+      encoding: "utf8",
+      env: environment,
+    });
+
+  expect(cli("plan").status).toBe(0);
+  // CI computes the digest before minting; it must not fail on (or record "" for) the missing file.
+  const digest = cli("digest");
+  expect(digest.stderr).toBe("");
+  expect(digest.stdout.trim()).toMatch(/^[a-f0-9]{64}$/);
+  // Sprite actions do need it; this fails before any state is read or `sprite` called.
+  expect(cli("active").stderr).toContain("ENOENT");
+});
+
 test("rollback leaves the Brain alone when the failed release never became active", () => {
   const brain = brainHome([first, second]);
   brain.activate(first);
@@ -749,6 +811,8 @@ test("rollback refuses an unowned Brain and a malformed digest before changing a
   };
 
   expect(() => rollbackRuntime(command, internal, state, "nope")).toThrow("digest");
+  // An empty failed digest (a lost step output) never means "roll back whatever is active".
+  expect(() => rollbackRuntime(command, internal, state, "")).toThrow("digest");
   expect(calls).toEqual([]);
   expect(() => rollbackRuntime(command, internal, state, first)).toThrow("unowned");
   expect(calls).toHaveLength(1);

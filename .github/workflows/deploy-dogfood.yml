@@ -60,8 +60,6 @@ jobs:
       DOGFOOD_TRANSPORT: sprites-internal
       SPRITES_BRAIN: ${{ vars.SPRITES_BRAIN }}
     steps:
-      # Outside the checkout; the token is never in an env var, output or log.
-      - run: echo "SPRITES_DEPLOY_TOKEN_FILE=$RUNNER_TEMP/deploy-token" >> "$GITHUB_ENV"
       - uses: actions/checkout@v6
         with:
           ref: ${{ needs.gate.outputs.sha }}
@@ -91,14 +89,29 @@ jobs:
         env:
           FS_AGENT_PUBLISH_WAIT_MINUTES: "30"
         run: pnpm run fs-agent:check-published
+      # A separate assignment, so a failing digest stops the job instead of recording "".
       - id: release
-        run: echo "digest=$(node tooling/dogfood.ts digest)" >> "$GITHUB_OUTPUT"
+        run: |
+          digest=$(node tooling/dogfood.ts digest)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # The token file (outside the checkout; never in an env var, output or log) is exported to
+      # later steps only once minting has written it. Revocation names the path itself.
       - name: Mint the short-lived deploy token (Brain Sprite only)
         env:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
+          SPRITES_DEPLOY_TOKEN_FILE: ${{ runner.temp }}/deploy-token
         run: |
           node tooling/sprites-tokens.ts mint deploy
           echo "::add-mask::$(cat "$SPRITES_DEPLOY_TOKEN_FILE")"
+          echo "SPRITES_DEPLOY_TOKEN_FILE=$SPRITES_DEPLOY_TOKEN_FILE" >> "$GITHUB_ENV"
+      # The release active before this deploy: if the deploy only reactivates it, a failure must
+      # not roll back to the older release `.previous` still names.
+      - id: replaced
+        env:
+          DOGFOOD_OWNER: ${{ secrets.DOGFOOD_OWNER }}
+        run: |
+          active=$(node tooling/dogfood.ts active)
+          echo "digest=$active" >> "$GITHUB_OUTPUT"
       # deploy checks the remote ownership marker against DOGFOOD_OWNER, activates the release,
       # restarts the Brain and runs the authenticated readiness check (`dogfood:verify`).
       - id: deploy
@@ -107,14 +120,14 @@ jobs:
         run: node tooling/dogfood.ts deploy
       - name: Check the Brain's /healthz through its private URL
         run: node tooling/sprites-tokens.ts health
-      # Acts only while the failed release is the active one, so a deploy that failed before
-      # activation leaves the Brain alone.
+      # Acts only while the failed release is the active one and it replaced another, so a deploy
+      # that failed before activation, or only reactivated the active release, leaves it alone.
       - id: rollback
         name: Roll back to the previous release
         if: failure() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
         env:
           DOGFOOD_OWNER: ${{ secrets.DOGFOOD_OWNER }}
-        run: node tooling/dogfood.ts rollback "${{ steps.release.outputs.digest }}"
+        run: node tooling/dogfood.ts rollback "${{ steps.release.outputs.digest }}" "${{ steps.replaced.outputs.digest }}"
       - name: Check the rolled-back Brain
         if: failure() && steps.rollback.outcome == 'success'
         run: |
@@ -129,4 +142,5 @@ jobs:
         if: always()
         env:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
+          SPRITES_DEPLOY_TOKEN_FILE: ${{ runner.temp }}/deploy-token
         run: node tooling/sprites-tokens.ts revoke deploy

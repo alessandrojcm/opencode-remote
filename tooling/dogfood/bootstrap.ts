@@ -668,22 +668,50 @@ export type Rollback =
 
 const digestPattern = /^[a-f0-9]{64}$/;
 
+/** The digest of the Brain's active release, or `undefined` before the first activation. */
+export function activeRuntime(command: Command, selected: Settings, state: State) {
+  requireOwnedBrain(command, selected, state, "read");
+
+  const active = remote(command, selected, selected.brain, `readlink ${runtimeDirectory} || true`);
+
+  if (active === "") return undefined;
+
+  const digest = path.posix.basename(active);
+
+  if (!digestPattern.test(digest) || active !== `${releasesDirectory}/${digest}`)
+    throw new Error("The active runtime is not a release");
+
+  return digest;
+}
+
 /**
  * Reactivates the release the last activation replaced and restarts the Brain; the two then swap
  * places, so a second rollback undoes the first. With `failed`, it acts only while that release
- * is the active one, so a deploy that failed before activation leaves the Brain alone. It rolls
- * back code only: the Brain's database and `start-brain.sh` are not versioned with releases.
+ * is the active one, so a deploy that failed before activation leaves the Brain alone. With
+ * `replaced` (the release active before the deploy), it also does nothing when the deploy
+ * reactivated the release that was already active: `.previous` then still names an older release
+ * the failed deploy never replaced. It rolls back code only: the Brain's database and
+ * `start-brain.sh` are not versioned with releases.
  */
 export function rollbackRuntime(
   command: Command,
   selected: Settings,
   state: State,
   failed?: string,
+  replaced?: string,
 ): Rollback {
   if (failed !== undefined && !digestPattern.test(failed))
     throw new Error("The failed release must be a runtime digest");
 
+  if (replaced !== undefined && !digestPattern.test(replaced))
+    throw new Error("The replaced release must be a runtime digest");
+
+  if (replaced !== undefined && failed === undefined)
+    throw new Error("The replaced release needs the failed release");
+
   requireOwnedBrain(command, selected, state, "roll back");
+
+  if (failed !== undefined && failed === replaced) return { outcome: "unchanged", active: failed };
 
   const output = remote(command, selected, selected.brain, rollbackScript(selected, failed));
   const [outcome, first = "", second = ""] = output.split("\n").at(-1)?.split(" ") ?? [];

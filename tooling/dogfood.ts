@@ -1,6 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  activeRuntime,
   deployRuntime,
   loadState,
   localDirectory,
@@ -20,16 +21,23 @@ const selected = settings(process.env);
 const action = process.argv[2] ?? "plan";
 const state = path.join(localDirectory(root, selected), "state.json");
 
-try {
-  // Sprites 2: the `sprite` CLI acts with CI's short-lived deploy token (a file), else the root
-  // token (fnox `SPRITES2_TOKEN`); it never reaches a Sprite. fnox also exports the Sprites 1
-  // `SPRITE_TOKEN`, which must not be used here.
-  if (selected.transport === "sprites-internal") {
-    const token = spriteToken(process.env);
+/**
+ * Sprites 2: the `sprite` CLI acts with CI's short-lived deploy token (a file), else the root
+ * token (fnox `SPRITES2_TOKEN`); it never reaches a Sprite. fnox also exports the Sprites 1
+ * `SPRITE_TOKEN`, which must not be used here. Only actions that reach a Sprite select it, so
+ * the local `plan` and `digest` neither need nor read a token.
+ */
+function selectSpriteToken() {
+  if (selected.transport !== "sprites-internal") return;
 
-    if (token) process.env.SPRITE_TOKEN = token;
-    else delete process.env.SPRITE_TOKEN;
-  }
+  const token = spriteToken(process.env);
+
+  if (token) process.env.SPRITE_TOKEN = token;
+  else delete process.env.SPRITE_TOKEN;
+}
+
+try {
+  if (action !== "plan" && action !== "digest") selectSpriteToken();
 
   switch (action) {
     case "plan":
@@ -83,18 +91,25 @@ try {
       console.log(runtimeDigest(root));
       break;
 
+    case "active":
+      console.log(activeRuntime(run, selected, ownedState(state, selected, process.env)) ?? "");
+      break;
+
     case "rollback": {
       const result = rollbackRuntime(
         run,
         selected,
         ownedState(state, selected, process.env),
+        // An empty failed digest is rejected, never read as "roll back whatever is active".
         process.argv[3],
+        // Empty before the first activation, when nothing was replaced.
+        process.argv[4] || undefined,
       );
 
       console.log(
         result.outcome === "rolled-back"
           ? `Rolled ${selected.brain} back from ${result.from} to ${result.to}`
-          : `Active release ${result.active} is not the failed one; ${selected.brain} unchanged`,
+          : `The failed release did not replace the active ${result.active}; ${selected.brain} unchanged`,
       );
       break;
     }
@@ -104,7 +119,7 @@ try {
       break;
     default:
       throw new Error(
-        "Usage: node tooling/dogfood.ts plan|apply|deploy|digest|rollback [<failed digest>]|verify",
+        "Usage: node tooling/dogfood.ts plan|apply|deploy|digest|active|rollback [<failed digest> [<replaced digest>]]|verify",
       );
   }
 } catch (error) {

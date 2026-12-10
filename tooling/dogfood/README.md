@@ -122,13 +122,16 @@ The job builds without repeating `verify`, which `check.yml` already ran on that
 1. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
    that bumps the pin waits for `fs-agent-release.yml` to publish it. Different published bytes
    still fail at once.
-2. Mints a 30-minute token for the Brain Sprite only (`sprites-tokens.ts mint deploy`) and writes it
-   to `SPRITES_DEPLOY_TOKEN_FILE`.
-3. Runs `node tooling/dogfood.ts deploy`, which activates the release and runs `dogfood:verify`.
-4. Checks `/healthz` through the private URL (`sprites-tokens.ts health`, with retries for a cold
+2. Records the local build's digest (`node tooling/dogfood.ts digest`, which reads no token).
+3. Mints a 30-minute token for the Brain Sprite only (`sprites-tokens.ts mint deploy`), writes it
+   to `SPRITES_DEPLOY_TOKEN_FILE` and only then exports that path to later steps.
+4. Records the active release (`node tooling/dogfood.ts active`).
+5. Runs `node tooling/dogfood.ts deploy`, which activates the release and runs `dogfood:verify`.
+6. Checks `/healthz` through the private URL (`sprites-tokens.ts health`, with retries for a cold
    wake).
-5. On failure, runs `node tooling/dogfood.ts rollback <digest>`, verifies again and fails the run.
-6. Always revokes the token at the end.
+7. On failure, runs `node tooling/dogfood.ts rollback <digest> <active>`, verifies again and fails
+   the run.
+8. Always revokes the token at the end.
 
 These commands also work locally with explicit inputs; no `sprite` login or `.dogfood/` state is
 needed:
@@ -140,9 +143,12 @@ needed:
 `node tooling/dogfood.ts digest` prints the release digest of the local build.
 
 Each activation records the release it replaced as `~/remote-opencode-runtime.previous`.
-`rollback [<digest>]` checks the ownership marker, then reactivates that release (import check
-first), swaps the two links and restarts the Brain, so a second rollback undoes the first. With a
-digest it does nothing unless that release is the active one. It restores code only: the database
+Reactivating the active release keeps that record.
+`rollback [<digest> [<replaced>]]` checks the ownership marker, then reactivates that release
+(import check first), swaps the two links and restarts the Brain, so a second rollback undoes the
+first. With a digest it does nothing unless that release is the active one; with `<replaced>`, the
+release active before the deploy, it also does nothing when the two are equal, because the deploy
+then replaced nothing. It restores code only: the database
 and `start-brain.sh` are not per release. The Worker and the Sandbox are never deployed from CI.
 
 Keep the TUI on the repository's pinned server version. Its `/update` suggestion

@@ -88,11 +88,43 @@ describe("dogfood deploy workflow", () => {
     expect(index("mint deploy")).toBeLessThan(index("dogfood.ts deploy"));
   });
 
+  test("no step sees the deploy token file until minting has written it", () => {
+    const mint = index("mint deploy");
+    const exported = 'echo "SPRITES_DEPLOY_TOKEN_FILE=$SPRITES_DEPLOY_TOKEN_FILE" >> "$GITHUB_ENV"';
+
+    expect(workflow.jobs.deploy.env?.SPRITES_DEPLOY_TOKEN_FILE).toBeUndefined();
+    steps.slice(0, mint).forEach((step) => {
+      expect(JSON.stringify(step)).not.toContain("SPRITES_DEPLOY_TOKEN_FILE");
+    });
+    // Exported only after the mint command (under bash -e) succeeded.
+    const lines = steps[mint]?.run?.trim().split("\n") ?? [];
+    expect(lines[0]).toBe("node tooling/sprites-tokens.ts mint deploy");
+    expect(lines.at(-1)).toBe(exported);
+    // Revocation still runs when minting failed before exporting the path.
+    expect(steps.at(-1)?.env?.SPRITES_DEPLOY_TOKEN_FILE).toBe(
+      steps[mint]?.env?.SPRITES_DEPLOY_TOKEN_FILE,
+    );
+  });
+
+  test("a failing digest or active-release read stops the job instead of recording an empty one", () => {
+    for (const id of ["release", "replaced"]) {
+      const run = steps.find((step) => step.id === id)?.run ?? "";
+
+      expect(run).toMatch(/^\w+=\$\(node tooling\/dogfood\.ts \w+\)$/m);
+      expect(run).not.toMatch(/echo "[^"]*\$\(/);
+    }
+  });
+
   test("a failed deploy or health check rolls back only the failed release, then fails", () => {
     const rollback = steps[index("dogfood.ts rollback")];
+    const replaced = steps.findIndex((step) => step.id === "replaced");
 
     expect(index("dogfood.ts deploy")).toBeLessThan(index("sprites-tokens.ts health"));
     expect(rollback?.run).toContain("steps.release.outputs.digest");
+    // The release active before the deploy, so reactivating it never rolls back further.
+    expect(index("mint deploy")).toBeLessThan(replaced);
+    expect(replaced).toBeLessThan(index("dogfood.ts deploy"));
+    expect(rollback?.run).toContain('"${{ steps.replaced.outputs.digest }}"');
     expect(rollback?.if).toContain("failure()");
     expect(steps.find((step) => step.name === "Report the failed deploy")?.run).toContain("exit 1");
   });
