@@ -102,5 +102,5 @@ Then run `mise exec -- pnpm run infra:deploy`, with each secret injected from th
 **Remaining:**
 1. Provider login on the new Brain (see above).
 2. The User pairs the phone (`pnpm run pair` with the Sprites 2 variables; the code lives 5 minutes) and checks a Project turn and wake from the phone. This also covers the deployed Worker path and the phone → `iad` latency measurement.
-3. Brain idle sleep: decide whether to release the fs agent session when idle (ticket 41) before calling sleep acceptance met.
+3. Brain idle sleep: done in [69](69-idle-sleep.md) (both Sprites sleep ~2 min after last use; verified 2026-12-10).
 4. After the User confirms: destroy the Sprites 1 pair and retire `SPRITE_TOKEN` (not approved yet).

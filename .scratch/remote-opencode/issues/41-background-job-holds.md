@@ -31,3 +31,9 @@ Explicit, bounded Sandbox holds keep unattended work awake without changing ordi
 ## Comments
 
 - 2026-12-07: Under [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md), hold approval and visibility happen in the agent/stock app rather than Control plane screens ([57](57-brain-operations-as-agent-tools.md)).
+- 2026-12-10: [69](69-idle-sleep.md) made the Brain's fs agent connection idle-close (30 s), so
+  Sandboxes now sleep about two minutes after the Brain last used them. A process detached from
+  its ssh session no longer keeps its Sandbox awake through that connection; this ticket's
+  explicit hold is now the only way to keep unattended work running. An open internal-network
+  connection holds both ends, so a hold implemented as an open connection would also hold the
+  Brain; the Sandbox's API keep-awake lease does not.

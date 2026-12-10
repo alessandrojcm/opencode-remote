@@ -64,6 +64,10 @@
   - A connection to a sleeping Sandbox wakes it: 2.3 s after idle sleep; cold 2.9–3.7 s; warm 1.9 s.
   - Native SSH, for comparison: cold 2.6 s, warm 1.5 s.
   - Design consequence: the Brain's ControlMaster lifetime now decides when a Sandbox may sleep.
+  - **Added 2026-12-10 (ticket 69): the connection holds the source too.** Outbound internal TCP
+    runs through a platform proxy inside the source VM, and an open (or half-closed) connection
+    keeps the source awake until ~30 s after it fully closes. A Sprite's services are also stopped
+    when it sleeps and restarted on wake.
 
 ### 5. Scoped tokens
 

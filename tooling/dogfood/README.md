@@ -36,12 +36,12 @@ How it differs from the Sprites 1 flow described below:
   `sprite console -o alessandro-cuppari-sprites-2 -s brain-dogfood`, then `dogfood`.
 - **Pairing.** Run `pnpm run pair` with the same two variables.
 
-**Known limit: the pair never sleeps.** The Brain keeps its fs agent ssh session to the Sandbox
-open for its whole lifetime, and reopens it within a second when it is closed. On 2026-12-09
-neither Sprite left `running` in 4 minutes of idle API sampling, including after `ssh -O exit`.
-The open session probably holds both ends, but that is unproven. A stopped Brain still wakes
-through the relay, and a cold Sandbox wakes when the Brain reconnects (ticket 67's comment). Idle
-release of that session belongs with [ticket 41](../../.scratch/remote-opencode/issues/41-background-job-holds.md).
+**Idle sleep** ([ticket 69](../../.scratch/remote-opencode/issues/69-idle-sleep.md)). An open
+internal-network connection holds both the Brain and the Sandbox awake, so the Brain closes its fs
+agent connection 30 s after its last file call; with the ControlMaster's 60 s `ControlPersist`,
+both Sprites sleep about two minutes after the Brain last used the Sandbox, once no client is
+connected and nothing is held. An open terminal or a running remote command holds both. A
+sleeping Brain wakes through the relay, and the Sandbox on the Brain's next connection.
 
 The Sprites 1 pair in `alessandro-cuppari` stays running untouched as the rollback target until the
 User confirms the move. Its flow follows.

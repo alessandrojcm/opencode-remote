@@ -226,16 +226,36 @@ key whenever `ssh_host_ed25519_key.owner` does not name this Sprite's hostname (
 `connect` runs the same check before reporting the key. The Sandbox template itself carries no
 sshd config, key or service, so a fork's first `connect` always makes its own.
 
-**Sleep policy.** Over the internal network an open connection holds the Sandbox awake, and it
-sleeps about 30 s after the last one closes; a new connection wakes it in 2–4 s (ticket 61). So the
-Brain decides when Sandboxes may sleep:
+**Sleep policy.** Over the internal network an open connection holds **both ends** awake: the
+Sandbox it reaches and the Brain it leaves from (the connection runs through an in-VM platform
+proxy on the Brain; ticket 69). Either sleeps about 30 s after the last one closes, and a new
+connection wakes a Sandbox in 2–4 s (ticket 61). So the Brain's ssh connections decide when both
+may sleep:
 
-- `ControlPersist 60`: an idle master closes 60 s after its last session, so a Sandbox with no
-  sessions sleeps about 90 s after the last one. Bursts within a minute reuse the master.
-- The fs agent connection (`agentFileBackend`, one per Sandbox, kept for the server's lifetime)
-  and routed watches are sessions too: once a Sandbox's files are used, it stays awake while the
-  Brain is awake. Releasing idle agents is [ticket 41](../.scratch/remote-opencode/issues/41-background-job-holds.md)'s
-  hold design, not a transport setting.
+- The fs agent connection (`agentFileBackend`) closes `AGENT_IDLE_TIME_TO_LIVE` (30 s) after the
+  last file call and reopens on the next one. Routed watches do not hold it: they attach to
+  whichever connection is open and park while none is. Before the client closes, each attached
+  watch snapshots what it watches through the agent's `readDirectoryEntries`/`lstat` (type, plus
+  mtime, size and inode for non-directories; `ignore` applied as the agent applies it), then
+  detaches; one more round trip makes the agent read those Interrupts before its stdin ends. On
+  the next connection a watch subscribes first, waits one round trip, rescans, and reports the
+  difference as concrete `create`/`update`/`delete` changes, so consumers that filter by path
+  (OpenCode's command observer wants paths under `.opencode/command(s)`) see them. The agent has
+  no install acknowledgement, so the round trip is an ordering barrier, not a confirmation. A tree
+  past `WATCH_SNAPSHOT_LIMIT` (2000 entries) or a snapshot that fails (10 s limit) falls back to
+  reporting every rescanned path as `update`, or, if the rescan also overflows or fails, the
+  watched paths or root (`resubscribeChanges`). OpenCode's routed watches are config directories,
+  a few files and git `HEAD`, far below the limit.
+- `ControlPersist 60`: an idle master closes 60 s after its last session. With both, a Sandbox and
+  an otherwise idle Brain sleep about two minutes (30 + 60 + 30 s) after the Brain last used the
+  Sandbox. Bursts within that time reuse the agent and the master.
+- Every running remote process is an ssh session and holds both: a turn's commands while they run,
+  a terminal (`Pty`/`PersistentPty`) while it is open (also with the app closed), and any
+  long-running server OpenCode starts on the Sandbox. Background work that must outlive its
+  session needs an explicit hold ([ticket 41](../.scratch/remote-opencode/issues/41-background-job-holds.md)).
+- Sprites 2 stops the Brain Service when the Brain sleeps and restarts it on wake, so every wake is
+  a boot, and its crash sweep connects to every configured Sandbox: a Brain wake also wakes its
+  Sandboxes for about two minutes (ticket 69's open item).
 - A sleeping Brain stops answering, so the Sandbox's sshd drops its connections after
   `ClientAliveInterval 30` × `ClientAliveCountMax 4` (two minutes) and the Sandbox can sleep; the
   Brain's clients reconnect when it wakes. `ServerAliveInterval 15` lets the Brain notice a dead
@@ -511,10 +531,10 @@ forbids caching. A file backend is a `SandboxFileBackend` layer, `(sandbox) => S
 how it reaches the Sandbox is its own business. `Seams.layer({ files })` takes it, so swapping
 backends is a composition-root change; nothing else in the Brain knows which one runs.
 
-| Backend                         | Module                                                                                            | Wiring                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `agentFileBackend` (production) | `files/agent.ts`, `files/sandbox-fs-agent.ts`, `../fs-agent/src/rpc.ts`, `../fs-agent/src/cli.ts` | `SandboxFsAgent` launches the pinned agent on the Sandbox (see below) and the backend speaks `SandboxFilesRpcs` (ndjson Effect RPC) on its stdio. The Brain never uploads the agent. Install and launch failures fail the calls in flight (not a silent socket-open retry); the client reconnects on its schedule and watches resubscribe. |
-| `LocalFileBackend`              | `../fs-agent/src/local.ts`                                                                        | This machine's disk. The agent serves exactly this, so a backend is tested by running the same contract against it.                                                                                                                                                                                                                        |
+| Backend                         | Module                                                                                            | Wiring                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------- | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agentFileBackend` (production) | `files/agent.ts`, `files/sandbox-fs-agent.ts`, `../fs-agent/src/rpc.ts`, `../fs-agent/src/cli.ts` | `SandboxFsAgent` launches the pinned agent on the Sandbox (see below) and the backend speaks `SandboxFilesRpcs` (ndjson Effect RPC) on its stdio. The Brain never uploads the agent. Install and launch failures fail the calls in flight (not a silent socket-open retry); the client reconnects on its schedule and watches resubscribe. The connection closes 30 s after its last call (sleep policy above); `agentFileBackendWith` sets another idle time. |
+| `LocalFileBackend`              | `../fs-agent/src/local.ts`                                                                        | This machine's disk. The agent serves exactly this, so a backend is tested by running the same contract against it.                                                                                                                                                                                                                                                                                                                                            |
 
 ### Fs agent install and launch
 
