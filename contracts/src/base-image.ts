@@ -17,7 +17,7 @@ export interface BaseImagePin {
 
 export const BaseImage: BaseImagePin = {
   repository: "ghcr.io/alessandrojcm/remote-opencode-base",
-  ref: null,
+  ref: "ghcr.io/alessandrojcm/remote-opencode-base:sha-700f6a37f9f1@sha256:2ed8e586c23c8520e84d2e547ef7aca3981ba32f53c5fd2c7d00e5d69aacf936",
 };
 
 /** A pinned reference: the repository, an explicit tag other than `latest`, and a digest. */
