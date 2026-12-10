@@ -128,6 +128,35 @@ const PACKAGES = [
   "fi",
 ];
 
+/**
+ * Rex Server (Superlogical), pinned. It is proprietary and its terms grant no redistribution, so
+ * the public base image does not carry it: the template build installs Superlogical's own .deb,
+ * checked against this digest, and every fork inherits it. The package enables no unit and the
+ * install starts nothing; the first `rex -S ssh://…` connection starts a personal server.
+ * No Rex identity or state is made here, so forks share none.
+ */
+export const REX = {
+  version: "1.0.1",
+  sha256: "184bdd3c16baac8f9aa5b9624b129962ad3e9e6b717b13a6388be1ee07a13810",
+} as const;
+
+/** Installs `REX` when the Sprite lacks that version. Idempotent; amd64 only, as Sprites are. */
+const REX_INSTALL = [
+  `rex_version=${REX.version}`,
+  'if [ "$(dpkg-query -W -f=\'${Version}\' rex 2>/dev/null || true)" != "$rex_version" ]; then',
+  '  [ "$(dpkg --print-architecture)" = amd64 ] || { echo "Rex is pinned for amd64 only" >&2; exit 65; }',
+  "  rex_work=$(mktemp -d)",
+  '  rex_deb="$rex_work/rex_${rex_version}_amd64.deb"',
+  '  curl --fail --silent --show-error --location --proto \'=https\' --tlsv1.2 --retry 3 --output "$rex_deb" "https://pkgs.superlogical.com/rex/apt/pool/main/r/rex/rex_${rex_version}_amd64.deb"',
+  `  echo "${REX.sha256}  $rex_deb" | sha256sum --check --quiet - >&2 || { echo "Rex package checksum verification failed" >&2; exit 1; }`,
+  "  export DEBIAN_FRONTEND=noninteractive",
+  // apt resolves the package's dependencies; the local file wins over Ubuntu's unrelated `rex`.
+  '  sudo apt-get install -y -qq --no-install-recommends "$rex_deb" >&2',
+  '  rm -rf "$rex_work"',
+  '  [ "$(/usr/bin/rex version | head -n 1)" = "rex $rex_version" ] || { echo "Rex $rex_version did not install" >&2; exit 1; }',
+  "fi",
+];
+
 /** PATH for Sprites exec scripts: the Sprites 2 image's `node`/`npm` are mise shims. */
 const EXEC_PATH = 'export PATH="$HOME/.local/bin:/.sprite/bin:/usr/local/share/mise/shims:$PATH"';
 
@@ -175,7 +204,8 @@ export const infraSetup = () =>
 
 /**
  * The Sandbox template's contents, run through Sprites exec on the template before it is
- * checkpointed: the packages `infraSetup` would install, the pinned fs agent, then product base
+ * checkpointed: the packages `infraSetup` would install (a base-image template has them), Rex
+ * (`REX`), the pinned fs agent, then product base
  * setup (fnox, the Connector provider, login-shell activation; `BASE_SETUP` is idempotent, so a
  * fork's base setup finds it done). No key, sshd config or service: each fork gets its own
  * through `infraSetup()`, so no fork shares a host key or an authorized key.
@@ -186,6 +216,7 @@ export const templateSetup = (fsAgent: FsAgentPackage) =>
     EXEC_PATH,
     ...PACKAGES,
     'command -v node >/dev/null && command -v npm >/dev/null || { echo "node and npm are missing from the image" >&2; exit 65; }',
+    ...REX_INSTALL,
     fsAgentInstallLines(fsAgent),
     "bash -s <<'REMOTE_OPENCODE_BASE_SETUP'",
     BASE_SETUP,

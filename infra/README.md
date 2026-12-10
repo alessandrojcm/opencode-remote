@@ -195,8 +195,11 @@ it never prints a token. Build its dependencies first
 
 ```sh
 # One-time and idempotent: the org sshd grant (Brain label → Sandbox label), the Brain's
-# label and the labelled template `sbx-template` (the Brain builds and checkpoints its contents).
+# label and the labelled template `sbx-template` (the Brain builds and checkpoints its contents),
+# created from the pinned base image. It reports, never replaces, a template on another image.
 mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts setup
+# One labelled Sprite from the pinned base image (the dogfood bootstrap creates its hosts so).
+mise exec -- fnox --no-daemon exec -- node tooling/sprites-tokens.ts create sbx-<name> remote-opencode-sandbox
 # Mint/rotate the Brain's child: tokens/self check, atomic install in its token file
 # (read before every Sprites call, so no restart), file check, revoke the old one, confirm 401.
 mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts rotate brain
@@ -248,6 +251,40 @@ child's id would need storage of its own) nor update the keychain copy that
 `infra:deploy` sends, so a CI rotation would leave old tokens valid and let the next
 deploy reinstall one. `rotate relay` therefore refuses `--worker` without
 `--keychain`.
+
+## Base image
+
+The Brain and Sandbox Sprites are meant to start from the base image (`images/base/`, ticket
+[71](../.scratch/remote-opencode/issues/71-base-image.md)), pinned once in
+`contracts/src/base-image.ts` ([bumping it](../images/base/README.md#ci-and-the-pin)). The root
+token creates both from it: `sprites-tokens.ts setup` the template, `sprites-tokens.ts create` the
+dogfood hosts. A Sprite's image is fixed at creation, so a new pin changes nothing that exists.
+
+**The Sandbox template.** Sandboxes are forks of `sbx-template`, so moving it moves every new
+Sandbox; existing Sandboxes keep their image. An old template keeps working: `templateSetup`
+installs whatever its image lacks. To move it (no Project is affected, but no Sandbox can be
+created while it is missing):
+
+1. `sprite destroy -o <org> sbx-template` (root token). This deletes its checkpoints too.
+2. `sprites-tokens.ts setup`: it creates the template from the pin, with the Sandbox label.
+3. The next Project creation builds and checkpoints the template (about 10 s on the image).
+
+**The Brain (a Brain move; needs the User's go-ahead).** `brain-dogfood` was created from the stock
+image and can't change image in place. Moving it means a new Brain Sprite:
+
+1. Take a Brain backup and export provider auth (`auth export`, [dogfood
+   README](../tooling/dogfood/README.md#explicit-provider-auth-transfer)).
+2. Pick a new name (for example `brain-dogfood-2`); create it with
+   `sprites-tokens.ts create brain-dogfood-2 remote-opencode-brain`, then run `dogfood:apply`
+   against it (it records ownership and runs host setup, which finds the image's tools in place).
+3. `sprites-tokens.ts rotate brain` with `SPRITES_BRAIN=brain-dogfood-2`, then restore the Brain
+   backup and `auth import --server`.
+4. Point the relay at it: `rotate relay --worker --keychain` (the relay token names one Brain) and
+   update `SPRITES_BRAIN` in the `sprites-admin` environment, so CI deploys go there.
+5. Verify with `dogfood:verify`, then destroy `brain-dogfood` once the User is satisfied.
+
+`sbx-dogfood` moves the same way (create, `dogfood:apply`, update the Brain's routes), or can be
+replaced by a Project Sandbox forked from the new template.
 
 ## Commands
 

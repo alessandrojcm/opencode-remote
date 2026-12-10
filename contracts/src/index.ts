@@ -19,6 +19,8 @@ export { BrainSecretsRpc, SecretName } from "./brain-secrets.ts";
 
 export { SandboxNetwork } from "./sandbox-network.ts";
 
+export { BaseImage, BASE_IMAGE_REF, isBaseImageRef, type BaseImagePin } from "./base-image.ts";
+
 export {
   BlueprintSummary,
   BrainLifecycleRpc,

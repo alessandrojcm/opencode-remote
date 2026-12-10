@@ -95,7 +95,7 @@ test("existing unowned Sprites are not adopted and failed inventory never create
   };
 
   expect(() => ensureSprite(command, selected, selected.brain, owner)).toThrow("unowned");
-  expect(calls.some((args) => args[0] === "create")).toBe(false);
+  expect(calls.some((args) => args.includes("create"))).toBe(false);
 
   const failed: Command = () => {
     throw new Error("inventory unavailable");
@@ -114,7 +114,13 @@ test("exact names, not prefix neighbors, determine create versus owned reuse", (
   };
 
   ensureSprite(command, selected, selected.brain, owner);
-  expect(calls.some((args) => args[0] === "create" && args.at(-1) === selected.brain)).toBe(true);
+  expect(
+    calls.some(
+      (args) =>
+        args[0]?.endsWith("tooling/sprites-tokens.ts") &&
+        args.slice(1).join(" ") === `create ${selected.brain} remote-opencode-brain`,
+    ),
+  ).toBe(true);
   expect(calls.some((args) => args.includes("destroy"))).toBe(false);
   const existing: Command = (_program, args) => (args[0] === "list" ? selected.brain : owner);
   ensureSprite(existing, selected, selected.brain, owner);
@@ -424,10 +430,11 @@ test("Sprites 2 creates each Sprite with the label the org sshd grant joins", ()
 
   ensureSprite(command, internal, internal.brain, owner);
   ensureSprite(command, internal, internal.sandbox, owner);
-  const creates = calls.filter((args) => args[0] === "create");
-  expect(creates[0]).toEqual(expect.arrayContaining(["--label", "remote-opencode-brain"]));
-  expect(creates[1]).toEqual(expect.arrayContaining(["--label", "remote-opencode-sandbox"]));
-  expect(creates[0]?.at(-1)).toBe(internal.brain);
+  const creates = calls.flatMap((args) => (args[1] === "create" ? [args.slice(2)] : []));
+  expect(creates).toEqual([
+    [internal.brain, "remote-opencode-brain"],
+    [internal.sandbox, "remote-opencode-sandbox"],
+  ]);
 });
 
 test("Sprites 2 reaches the Sandbox's sshd over the internal network, with no proxy or token", () => {

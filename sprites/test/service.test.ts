@@ -621,6 +621,34 @@ describe("SpritesSdk.layer against an offline REST API", () => {
     });
   });
 
+  it("creates from a container image only when one is given, and reads it back", async () => {
+    const image = "ghcr.io/acme/base:sha-1@sha256:" + "a".repeat(64);
+    const requests: Request[] = [];
+
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(new Request(input, init));
+
+      return Response.json({
+        ...spriteResponse({ name: "sbx-image", labels: ["sandbox"] }),
+        config: { image_url: image },
+      });
+    });
+
+    const created = value(
+      await run(production("sbx-"), (service) =>
+        service.create("sbx-image", ["sandbox"], { image }),
+      ),
+    );
+
+    expect(await requests[0]!.json()).toEqual({
+      name: "sbx-image",
+      url_settings: { auth: "sprite", private_access: "admins" },
+      labels: ["sandbox"],
+      config: { image_url: image },
+    });
+    expect(created.image).toBe(image);
+  });
+
   it("rejects a Sprite whose name differs from the one asked for", async () => {
     vi.stubGlobal("fetch", async () =>
       Response.json(spriteResponse({ name: "brain-other", labels: [] })),

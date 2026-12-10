@@ -294,10 +294,12 @@ never interrupts one.
     labels (even at creation) nor create grants (ticket 64), but it can fork, and a fork keeps its
     source's labels. The one-time root setup (`tooling/sprites-tokens.ts setup`,
     [infra](../infra/README.md#sprites-2-tokens)) makes the org grant `remote-opencode-sshd`, labels
-    the Brain, and creates the empty template with `BRAIN_SANDBOX_LABEL`. The Brain owns the
-    template's contents:
+    the Brain, and creates the empty template with `BRAIN_SANDBOX_LABEL`, from the pinned
+    [base image](../images/base/README.md) (ticket 71). The Brain owns the template's contents;
+    on the base image they install nothing but Rex and the fs agent, and an older template on the
+    stock image still gets everything it lacks:
     - `create` makes sure the template has the checkpoint `ro-<digest>`, where the digest covers
-      `templateSetup` (the base packages, the fs agent spec and version, `BASE_SETUP`). When it is
+      `templateSetup` (the base packages, Rex, the fs agent spec and version, `BASE_SETUP`). When it is
       missing (first use, a new fs agent pin or changed base tools), the Brain runs
       `templateSetup` on the template through Sprites exec (packages, the pinned fs agent, fnox
       base setup; no key, sshd config or service), checks the fs agent version and checkpoints it.
@@ -314,6 +316,11 @@ never interrupts one.
       pin anyway.
     - Base setup, Blueprint installation and the Project script then run over ssh; base setup finds the fs agent and fnox already there. Blueprints customise after the fork,
       never the template.
+    - **Rex** (`REX` in `provisioner.ts`): the template build installs Rex Server 1.0.1 from
+      Superlogical's apt pool, checked against a pinned SHA-256, because its terms don't grant
+      redistribution in our public image. No unit is enabled and nothing starts; the first
+      `rex -S ssh://<sandbox>--default--<org>@sprites.dev` connection starts a personal server
+      ([ticket 71](../.scratch/remote-opencode/issues/71-base-image.md#rex) has the probe).
     - A fork has only the template's labels; the Brain asks for no per-Sandbox labels. Secrets
       Connector admission (a Connector policy on `remote-opencode-secrets`) needs another mechanism,
       for example a second root-labelled template.
@@ -322,7 +329,7 @@ never interrupts one.
   `brain.secrets` `tokenStatus` RPC reports it as `warning`. Rotation owns the token file
   ([Brain system credential](#brain-system-credential)).
 - **Base setup** (`base-setup.ts`): the pinned fs agent through `SandboxFsAgent.install`, fnox
-  `1.40.0` (through the signature-verified mise installer when absent), the Lua Connector provider at
+  `1.40.0` (through the base image's mise, else the signature-verified mise installer when absent), the Lua Connector provider at
   `~/.local/share/remote-opencode/fnox/sprites-connector.lua`, and a managed `~/.bash_profile` region
   that runs `fnox activate bash` in interactive shells only. A new profile first sources
   `.bash_login`/`.profile`, as bash did before it existed. The provider calls

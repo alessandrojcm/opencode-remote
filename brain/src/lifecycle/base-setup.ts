@@ -73,9 +73,11 @@ export const PROFILE_REGION = [
 ].join("\n");
 
 /**
- * fnox at the exact pin (through a signature-verified mise installer, as the dogfood hosts do),
- * the Connector provider and login-shell activation. Idempotent; it preserves every other line
- * of the shell profile, and a new `.bash_profile` keeps reading what bash read before it.
+ * fnox at the exact pin, the Connector provider and login-shell activation. A base-image Sandbox
+ * (`images/base/`) already has mise and this fnox, so nothing is downloaded; an older one gets
+ * mise through its signature-verified installer, as the dogfood hosts do. Idempotent; it
+ * preserves every other line of the shell profile, and a new `.bash_profile` keeps reading what
+ * bash read before it.
  */
 export const BASE_SETUP = [
   "set -eu",
@@ -84,14 +86,17 @@ export const BASE_SETUP = [
   'mkdir -p "$bin"',
   'if [ "$("$bin/fnox" --version 2>/dev/null || true)" != "fnox $version" ]; then',
   "  work=$(mktemp -d); trap 'rm -rf \"$work\"' EXIT",
-  '  if [ ! -x "$bin/mise" ]; then',
+  // The base image's system mise, else one in ~/.local/bin (installed when missing).
+  '  mise=$(command -v mise 2>/dev/null || printf %s "$bin/mise")',
+  '  if [ ! -x "$mise" ]; then',
   "    gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys 24853EC9F655CE80B48E6C3A8B81C9D17413A06D >&2",
   "    curl --fail --silent --location --proto '=https' --tlsv1.2 --retry 3 --output \"$work/install.sh.sig\" https://mise.jdx.dev/install.sh.sig",
   '    gpg --batch --output "$work/install.sh" --decrypt "$work/install.sh.sig" >&2',
   '    MISE_INSTALL_PATH="$bin/mise" sh "$work/install.sh" >&2',
   "  fi",
-  '  "$bin/mise" install "fnox@$version" >&2',
-  '  ln -sfn "$("$bin/mise" where "fnox@$version")/fnox" "$bin/fnox"',
+  // A no-op when the image already holds this version.
+  '  "$mise" install "fnox@$version" >&2',
+  '  ln -sfn "$("$mise" where "fnox@$version")/fnox" "$bin/fnox"',
   '  [ "$("$bin/fnox" --version)" = "fnox $version" ] || { echo "fnox $version did not install" >&2; exit 1; }',
   "fi",
   'lib="$HOME/.local/share/remote-opencode/fnox"',

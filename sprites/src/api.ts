@@ -11,6 +11,8 @@ export interface SpriteInfo {
   readonly labels: readonly string[];
   /** Its URL; absent when it has none. */
   readonly url?: string;
+  /** The container image it was created from; absent for the Sprites base image. */
+  readonly image?: string;
 }
 
 /** The fields `SpriteInfo` keeps from a Sprite in any API response. */
@@ -20,6 +22,9 @@ export function spriteInfo(sprite: {
   readonly status?: string | undefined;
   readonly labels?: readonly string[] | undefined;
   readonly url?: string | null | undefined;
+  readonly config?: { readonly image_url?: string | undefined } | undefined;
+  /** A `SpriteInfo`'s own image, when it is read again. */
+  readonly image?: string | undefined;
 }): SpriteInfo {
   const info: Types.Mutable<SpriteInfo> = {
     name: sprite.name,
@@ -31,6 +36,10 @@ export function spriteInfo(sprite: {
   if (sprite.status !== undefined) info.status = sprite.status;
 
   if (sprite.url !== undefined && sprite.url !== null) info.url = sprite.url;
+
+  const image = sprite.config?.image_url ?? sprite.image;
+
+  if (image) info.image = image;
 
   return info;
 }
