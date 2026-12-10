@@ -1,0 +1,63 @@
+lets do 56
+
+---
+
+can you delete the spike worker and all the pwa code (uncommited and otherwise)
+
+---
+
+sorry what do you need from me again
+
+---
+
+yeah read from cloudflare cli, you can delete the spike remainder resouces
+
+---
+
+> Remote recovery stays off: I left BRAIN_SPRITE_NAME empty, as it is today. Setting it to brain-dogfood would switch on /api/recovery/config; say if you want that.
+
+whats this for
+
+---
+
+nah it's ok for now
+
+---
+
+yes
+
+---
+
+can you make it print a qr code like the cli does
+
+---
+
+okay it does connect but inference is still handing
+
+---
+
+i think we just better destroy and re-craete the sprite
+
+---
+
+I just get this now
+
+---
+
+okay that is working now, let's organize the repo a bit, there a bunch of branches i dont think we need anymore? like there are some about the pwa
+
+---
+
+ok lets do that, commit the skill as well
+
+---
+
+Okay that's merged will you pull
+
+---
+
+He's delete those and commit the approval link change
+
+---
+
+Push that and open a pr merge once it's up and disregard ci
