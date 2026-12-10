@@ -16,6 +16,7 @@ import {
   SandboxProvisioner,
   templateCheckpoint,
   templateSetup,
+  REX,
 } from "../src/lifecycle/provisioner.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "provisioner-")));
@@ -387,6 +388,19 @@ describe("infrastructure setup script", () => {
     expect(script).toContain("openssh-server");
     expect(script).toContain("'fs-agent@1.2.3'");
     expect(script).not.toMatch(/ssh-keygen|authorized_keys|sshd_config|services create/);
+  });
+
+  test("installs pinned Rex into the template, checked, and never starts it or signs it in", () => {
+    const script = templateSetup(AGENT);
+
+    expect(script).toContain(`rex_version=${REX.version}`);
+    expect(script).toContain(`${REX.sha256}  $rex_deb`);
+    expect(script).toContain("sha256sum --check");
+    expect(script.indexOf("sha256sum --check")).toBeLessThan(
+      script.indexOf('apt-get install -y -qq --no-install-recommends "$rex_deb"'),
+    );
+    expect(script).not.toMatch(/rex server|systemctl|tailscale|enable-linger/);
+    expect(infraSetup()).not.toContain("rex");
   });
 
   test("names a new template checkpoint when the fs agent changes", () => {

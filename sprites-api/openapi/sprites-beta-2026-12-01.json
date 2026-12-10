@@ -181,8 +181,204 @@
         ],
         "type": "string"
       },
+      "Automation": {
+        "description": "A durable sprite automation",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AutomationAction"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "description": "Exec failure or interrupted execution.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_exit_code": {
+            "description": "Latest exec exit code, or null if unavailable.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_finished_at": {
+            "description": "When the latest exec completed.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_scheduled_at": {
+            "description": "Latest occurrence considered by the scheduler.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_skip_reason": {
+            "description": "Overlap when an earlier scheduled batch is still active.",
+            "type": "string"
+          },
+          "last_skipped_at": {
+            "description": "Latest occurrence skipped, because it was over one hour late or an earlier batch was still active.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_triggered_at": {
+            "description": "When the automation was triggered. This does not indicate guest readiness or job completion.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "example": "morning",
+            "type": "string"
+          },
+          "next_run_at": {
+            "description": "Next cron time, or null while paused.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_runs": {
+            "description": "Next five cron times, or an empty list while paused.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "when": {
+            "$ref": "#/components/schemas/AutomationTrigger"
+          }
+        },
+        "required": [
+          "action",
+          "created_at",
+          "enabled",
+          "id",
+          "name",
+          "updated_at",
+          "when"
+        ],
+        "type": "object"
+      },
+      "AutomationAction": {
+        "description": "One action per automation",
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/AutomationActionAfter",
+            "description": "Exec only. none (default) takes no further lifecycle action; normal auto-idle still applies. sleep_if_woken sleeps after the batch only if it woke the sprite. sleep always sleeps after the batch, even if already awake or the command fails; it overrides simultaneous wake actions and other after policies. Sleeping suspends the sprite if the run found it suspended or its config sets auto_idle to suspend, and warm-stops it otherwise."
+          },
+          "argv": {
+            "description": "Required for exec. Run a script for shell syntax or multiple steps.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "timeout": {
+            "description": "Optional duration in seconds, 1–86400. Exec defaults to 300 seconds (5 minutes), then cancels the command and applies after. Wake holds the sprite awake for this duration after readiness, then puts it to sleep. Wake without timeout uses normal idle policy.",
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AutomationActionType",
+            "description": "Wake ensures the sprite is awake. Exec wakes if necessary and runs argv even if already awake."
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "AutomationActionAfter": {
+        "enum": [
+          "none",
+          "sleep_if_woken",
+          "sleep"
+        ],
+        "type": "string"
+      },
+      "AutomationActionType": {
+        "enum": [
+          "wake",
+          "exec"
+        ],
+        "type": "string"
+      },
+      "AutomationListResponse": {
+        "description": "Named automation list",
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Automation"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "AutomationResponse": {
+        "description": "Named automation response",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Automation"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "AutomationTrigger": {
+        "description": "Cron trigger",
+        "properties": {
+          "expression": {
+            "description": "Required for cron. Exactly five cron fields (minute hour day-of-month month day-of-week), with a maximum scheduled frequency of once per minute per automation. Both day fields must match when restricted.",
+            "example": "0 9 * * MON-FRI",
+            "type": "string"
+          },
+          "timezone": {
+            "description": "Cron only. IANA time zone the expression's wall-clock fields match in; Etc/UTC is returned as UTC. Times in responses stay UTC. A local time skipped by a daylight-saving gap fires once at the first instant after the gap; a repeated local time fires once, at its first occurrence. Omitting timezone on update keeps the current zone; changing the zone of an existing automation is rejected, so delete and recreate it.",
+            "example": "America/New_York",
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AutomationTriggerType"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "AutomationTriggerType": {
+        "enum": [
+          "cron"
+        ],
+        "type": "string"
+      },
       "ChangefeedEvent": {
-        "description": "`changefeed_status` (`following`, then `timeout`), `sprite` (`{sprite, changed}`), `sprite_deleted` (`{ref, name}`), or `heartbeat` (`{at_ms}`) every 15 seconds.",
+        "description": "`changefeed_status` (`following`, then `timeout`), `sprite` (`{sprite, changed}`), `sprite_deleted` (`{ref, name}`), `automations` (`{ref, automations}`), or `heartbeat` (`{at_ms}`) every 15 seconds.",
         "properties": {
           "changed": {
             "items": {
@@ -705,13 +901,6 @@
             "example": "my-sprite",
             "type": "string"
           },
-          "secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Environment variables for every process in the Sprite.",
-            "type": "object"
-          },
           "services": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ServiceDefinition"
@@ -720,7 +909,7 @@
             "type": "object"
           },
           "start": {
-            "description": "False creates the Sprite without starting it. Default true; create then returns once the Sprite is running, which can take minutes.",
+            "description": "False creates the Sprite without starting it. Default true; create then returns once the Sprite is running, which can take minutes for a new image.",
             "type": "boolean"
           },
           "url_settings": {
@@ -1071,26 +1260,6 @@
           "error"
         ],
         "type": "string"
-      },
-      "DefaultProviderResponse": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/DefaultProviderResponseData"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "DefaultProviderResponseData": {
-        "properties": {
-          "default": {
-            "type": "string"
-          }
-        },
-        "required": [],
-        "type": "object"
       },
       "DeleteNetworkPolicyOkResponse": {
         "properties": {
@@ -1603,66 +1772,6 @@
         ],
         "type": "object"
       },
-      "HostCredentialList": {
-        "properties": {
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/HostCredentialListDataItem"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "HostCredentialListDataItem": {
-        "properties": {
-          "credential_id": {
-            "type": "string"
-          },
-          "status": {
-            "$ref": "#/components/schemas/HostCredentialListDataItemStatus"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
-      "HostCredentialListDataItemStatus": {
-        "enum": [
-          "active",
-          "revoked"
-        ],
-        "type": "string"
-      },
-      "IssuedHostCredential": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/IssuedHostCredentialData"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "IssuedHostCredentialData": {
-        "properties": {
-          "credential_id": {
-            "type": "string"
-          },
-          "provider_ref": {
-            "type": "string"
-          },
-          "token": {
-            "description": "The host's credential. Shown once.",
-            "type": "string"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
       "KeepAwakeLease": {
         "description": "A Sprite's keep-awake lease and idle policy.",
         "properties": {
@@ -2039,7 +2148,7 @@
         "type": "object"
       },
       "OperationProgressEvent": {
-        "description": "Lines an operation may send before its result: `sprite` (the Sprite's runtime state as the operation starts, not the full record), `image_status` (progress importing the Sprite's image), and `sprite_suspended` (a warm stop saved the runtime).",
+        "description": "Lines an operation may send before its result: `image_status` (progress importing the Sprite's image) and `sprite_suspended` (a warm stop saved the runtime).",
         "properties": {
           "image": {
             "$ref": "#/components/schemas/OperationProgressEventImage"
@@ -2060,7 +2169,6 @@
       },
       "OperationProgressEventType": {
         "enum": [
-          "sprite",
           "image_status",
           "sprite_suspended"
         ],
@@ -2176,77 +2284,9 @@
         ],
         "type": "object"
       },
-      "Provider": {
-        "description": "A compute provider: the platform's, or hosts you run that Sprites can be placed on.",
-        "properties": {
-          "created_at_ms": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "id": {
-            "type": "string"
-          },
-          "ref": {
-            "description": "`org/ID` for yours.",
-            "type": "string"
-          },
-          "runtime_kinds": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "scope": {
-            "$ref": "#/components/schemas/ProviderScope"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ProviderStatus"
-          },
-          "updated_at_ms": {
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
       "ProviderInfo": {
         "description": "Metadata whose keys depend on the connector's provider",
         "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "ProviderList": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/ProviderListData"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "ProviderListData": {
-        "properties": {
-          "default": {
-            "description": "The provider new Sprites use.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "providers": {
-            "items": {
-              "$ref": "#/components/schemas/Provider"
-            },
-            "type": "array"
-          }
-        },
         "required": [],
         "type": "object"
       },
@@ -2270,58 +2310,6 @@
         ],
         "type": "object"
       },
-      "ProviderRequest": {
-        "properties": {
-          "id": {
-            "description": "Create only. Lowercase letters, digits, and `-`, without `--`.",
-            "type": "string"
-          },
-          "runtime_kinds": {
-            "items": {
-              "$ref": "#/components/schemas/ProviderRequestRuntimeKindsItem"
-            },
-            "type": "array"
-          },
-          "status": {
-            "$ref": "#/components/schemas/ProviderStatus"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
-      "ProviderRequestRuntimeKindsItem": {
-        "enum": [
-          "flyfs",
-          "sbd"
-        ],
-        "type": "string"
-      },
-      "ProviderResponse": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Provider"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "ProviderScope": {
-        "enum": [
-          "platform",
-          "org"
-        ],
-        "type": "string"
-      },
-      "ProviderStatus": {
-        "enum": [
-          "active",
-          "draining",
-          "disabled"
-        ],
-        "type": "string"
-      },
       "ProvisionConnectionRequest": {
         "description": "Provision connector request",
         "properties": {
@@ -2334,6 +2322,25 @@
         "required": [
           "provider"
         ],
+        "type": "object"
+      },
+      "PutAutomationRequest": {
+        "description": "Create or update a named automation",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/AutomationAction",
+            "description": "Defaults to wake."
+          },
+          "enabled": {
+            "description": "False pauses automatic occurrences while retaining settings and history. Manual runs remain available. Resuming waits for the next cron occurrence.",
+            "type": "boolean"
+          },
+          "when": {
+            "$ref": "#/components/schemas/AutomationTrigger",
+            "description": "Required when creating an automation. Omitted fields are retained when updating."
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "ReplaceServicesRequest": {
@@ -3030,16 +3037,53 @@
         ],
         "type": "object"
       },
-      "SetDefaultProviderRequest": {
+      "SpendLimit": {
+        "description": "Sprites 2 only, when spend limits are on for the organization. Amounts are US cents at the public list price, before credits, for the current UTC month. Storage at rest does not count.",
         "properties": {
-          "provider": {
-            "description": "Provider ref or ID.",
-            "type": "string"
+          "amount_cents": {
+            "description": "The monthly limit; null for none.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "month_spend_cents": {
+            "description": "This month's estimated spend, updated every few minutes.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "reached": {
+            "description": "The Sprite reached its limit this month and is stopped. Start, wake, exec and fork fail with 403 `sprite_spend_limit_reached` until an org admin raises the limit above the spend or removes it, or the month ends. A new month does not start the Sprite.",
+            "type": "boolean"
+          },
+          "reached_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "spend_estimated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
-        "required": [
-          "provider"
-        ],
+        "required": [],
+        "type": "object"
+      },
+      "SpendLimitRequest": {
+        "description": "Sprites 2 only. Sets the Sprite's monthly limit in US cents (1 to 100000000) at the public list price, before credits; null removes it. Only org admins and unrestricted tokens can change it.",
+        "properties": {
+          "amount_cents": {
+            "type": "integer"
+          }
+        },
+        "required": [],
         "type": "object"
       },
       "Sprite": {
@@ -3094,7 +3138,7 @@
             "type": "string"
           },
           "last_error_message": {
-            "description": "Why the Sprite failed, while that is its last error.",
+            "description": "Why the Sprite's image failed, or for `system_init_failed` why its init could not start (with systemd's last console lines), while that is its last error.",
             "type": "string"
           },
           "name": {
@@ -3108,13 +3152,6 @@
           "ref": {
             "description": "Reference to the Sprite, such as `default/my-dev-sprite`.",
             "type": "string"
-          },
-          "secret_env_names": {
-            "description": "Names of its secrets. Values are never returned.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           },
           "services": {
             "additionalProperties": {
@@ -3172,7 +3209,7 @@
         "type": "string"
       },
       "SpriteConfig": {
-        "description": "Resources and idle policy.",
+        "description": "Image, resources, idle policy, and init.",
         "properties": {
           "auto_idle": {
             "$ref": "#/components/schemas/AutoIdle",
@@ -3188,6 +3225,22 @@
               "integer",
               "null"
             ]
+          },
+          "image_auth": {
+            "description": "Create only, never stored or returned: base64 of `USER:PASSWORD` or `USER:TOKEN` for a private image's registry (the `auth` value in ~/.docker/config.json). Makes `image_visibility` `private`, keeping the image to your organization.",
+            "type": "string"
+          },
+          "image_url": {
+            "description": "OCI image with an explicit tag (not `latest`) or digest, such as `ubuntu:24.04`, pulled for `linux/amd64`. Defaults to the Sprites base image (Ubuntu with a `sprite` user, sudo, and common tools). Fixed at creation.",
+            "type": "string"
+          },
+          "image_visibility": {
+            "description": "Response only: `public`, or `private` for a Sprite created with `image_auth`.",
+            "type": "string"
+          },
+          "init": {
+            "$ref": "#/components/schemas/SpriteInit",
+            "description": "Whether the image's systemd runs as the Sprite's init. `auto` (the default) runs it when the image's command (Entrypoint and Cmd) is systemd, such as `/sbin/init`, and runs any other command as a process; `systemd` always runs it (the image's command, or `/sbin/init` when the image names none or a shell); `none` always runs the image's command as a process. With systemd as the init, `systemctl` and `journalctl` work, `reboot` restarts systemd in the same Sprite, and `poweroff` stops the Sprite; networking, DNS, and the root mount stay with the platform, so their units are masked. A start that fails because the image has no systemd, or because systemd exits while booting, fails with 422 `system_init_failed`, whose message says why and ends with systemd's last console lines. Can change at any time; takes effect at the next cold start."
           },
           "max_cpus": {
             "description": "vCPUs, 1 to 16. Default 8.",
@@ -3271,7 +3324,7 @@
             "type": "string"
           },
           "last_error_message": {
-            "description": "Why the Sprite failed, while that is its last error.",
+            "description": "Why the Sprite's image failed, or for `system_init_failed` why its init could not start (with systemd's last console lines), while that is its last error.",
             "type": "string"
           },
           "name": {
@@ -3285,13 +3338,6 @@
           "ref": {
             "description": "Reference to the Sprite, such as `default/my-dev-sprite`.",
             "type": "string"
-          },
-          "secret_env_names": {
-            "description": "Names of its secrets. Values are never returned.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           },
           "services": {
             "additionalProperties": {
@@ -3334,20 +3380,40 @@
         ],
         "type": "object"
       },
+      "SpriteInit": {
+        "enum": [
+          "auto",
+          "systemd",
+          "none"
+        ],
+        "type": "string"
+      },
       "SpriteListOrg": {
         "description": "The organization's slug and sprite limits",
         "properties": {
+          "cold": {
+            "description": "Number of returned sprites in any other state.",
+            "type": "integer"
+          },
           "name": {
             "type": [
               "string",
               "null"
             ]
           },
+          "running": {
+            "description": "Number of returned sprites currently running.",
+            "type": "integer"
+          },
           "running_limit": {
             "type": [
               "integer",
               "null"
             ]
+          },
+          "warm": {
+            "description": "Number of returned sprites currently warm.",
+            "type": "integer"
           },
           "warm_limit": {
             "type": [
@@ -3560,7 +3626,7 @@
             "type": "string"
           },
           "last_error_message": {
-            "description": "Why the Sprite failed, while that is its last error.",
+            "description": "Why the Sprite's image failed, or for `system_init_failed` why its init could not start (with systemd's last console lines), while that is its last error.",
             "type": "string"
           },
           "last_running_at": {
@@ -3596,13 +3662,6 @@
             "example": "default/my-dev-sprite",
             "type": "string"
           },
-          "secret_env_names": {
-            "description": "Names of its secrets. Values are never returned.",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
           "services": {
             "additionalProperties": {
               "$ref": "#/components/schemas/SpriteService"
@@ -3610,10 +3669,16 @@
             "description": "Named services, keyed by name. In single-sprite responses, each service with an endpoint also says where it is reached, decided when the request is handled; lists omit these fields.",
             "type": "object"
           },
+          "spend_limit": {
+            "$ref": "#/components/schemas/SpendLimit"
+          },
           "status": {
             "$ref": "#/components/schemas/SpriteRunningStatus",
             "description": "Runtime status",
             "example": "cold"
+          },
+          "stop_reason": {
+            "$ref": "#/components/schemas/StopReason"
           },
           "updated_at": {
             "description": "Last update timestamp (ISO 8601)",
@@ -3664,7 +3729,6 @@
           "last_warming_at",
           "labels",
           "ref",
-          "secret_env_names",
           "services"
         ],
         "type": "object"
@@ -4026,6 +4090,29 @@
         "required": [],
         "type": "object"
       },
+      "StopReason": {
+        "description": "Why the Sprite is stopped, while that holds.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/StopReasonKind"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "StopReasonKind": {
+        "enum": [
+          "spend_limit"
+        ],
+        "type": "string"
+      },
       "StopRequest": {
         "description": "All fields are optional.",
         "properties": {
@@ -4384,7 +4471,7 @@
           },
           "config": {
             "$ref": "#/components/schemas/SpriteConfig",
-            "description": "Changes only the settings it names. CPU, memory, and a larger `max_disk_gb` apply at the next cold start; `max_disk_gb` cannot shrink, and `ephemeral_disk` cannot change."
+            "description": "Changes only the settings it names. CPU, memory, a larger `max_disk_gb`, and `init` apply at the next cold start; `max_disk_gb` cannot shrink, and `image_url` and `ephemeral_disk` cannot change."
           },
           "external_group_id": {
             "type": "string"
@@ -4409,19 +4496,22 @@
             },
             "type": "array"
           },
-          "secrets": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "description": "Replaces every secret.",
-            "type": "object"
-          },
           "services": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ServiceDefinition"
             },
             "description": "Replaces every service definition.",
             "type": "object"
+          },
+          "spend_limit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpendLimitRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "url_settings": {
             "$ref": "#/components/schemas/UrlSettingsUpdateRequest",
@@ -7346,777 +7436,6 @@
         ]
       }
     },
-    "/v1/providers": {
-      "get": {
-        "operationId": "list_providers",
-        "parameters": [],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderList"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "List providers",
-        "tags": [
-          "Providers"
-        ]
-      },
-      "post": {
-        "operationId": "create_provider",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProviderRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderResponse"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ChangesetError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorList"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Conflict"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Create a provider",
-        "tags": [
-          "Providers"
-        ]
-      }
-    },
-    "/v1/providers/default": {
-      "put": {
-        "operationId": "set_default_provider",
-        "parameters": [],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetDefaultProviderRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DefaultProviderResponse"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ChangesetError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorList"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Set the default provider",
-        "tags": [
-          "Providers"
-        ]
-      }
-    },
-    "/v1/providers/{id}": {
-      "delete": {
-        "operationId": "delete_provider",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderResponse"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Conflict"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Delete a provider",
-        "tags": [
-          "Providers"
-        ]
-      },
-      "patch": {
-        "operationId": "update_provider",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ProviderRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProviderResponse"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ChangesetError"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorList"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Update a provider",
-        "tags": [
-          "Providers"
-        ]
-      }
-    },
-    "/v1/providers/{id}/hosts/{host_id}/credentials": {
-      "get": {
-        "operationId": "list_host_credentials",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "host_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HostCredentialList"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "List a host's credentials",
-        "tags": [
-          "Providers"
-        ]
-      },
-      "post": {
-        "description": "A token for a provider host to connect with. Shown once.",
-        "operationId": "issue_host_credential",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "host_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedHostCredential"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Issue a host credential",
-        "tags": [
-          "Providers"
-        ]
-      }
-    },
-    "/v1/providers/{id}/hosts/{host_id}/credentials/{credential_id}": {
-      "delete": {
-        "operationId": "revoke_host_credential",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "host_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "credential_id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No Content"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/Error"
-                    },
-                    {
-                      "$ref": "#/components/schemas/MessageError"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "Not Found"
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "summary": "Revoke a host credential",
-        "tags": [
-          "Providers"
-        ]
-      }
-    },
     "/v1/service-grants": {
       "get": {
         "operationId": "list_service_grants",
@@ -8735,7 +8054,7 @@
         ]
       },
       "post": {
-        "description": "Returns once the Sprite is running, which can take minutes, or created with `start: false`. Commands run as the `sprite` user.",
+        "description": "Returns once the Sprite is running, or created with `start: false`. Pulling a new image can take minutes. Commands run as the image's default user: `sprite` in the base image, root in most others.",
         "operationId": "create_sprite",
         "parameters": [],
         "requestBody": {
@@ -9094,7 +8413,7 @@
         ]
       },
       "put": {
-        "description": "`labels` and `url_settings` answer with the Sprite as JSON. `config`, `services`, `secrets`, `access_policy`, and `external_group_id` answer with an NDJSON stream ending in the `sprite` event. URL settings errors: `public_service_not_http` (400) for a TCP service, `service_not_found` (404), and `invalid_url_settings` (400).",
+        "description": "`labels` and `url_settings` answer with the Sprite as JSON, and so does `spend_limit` sent alone. `config`, `services`, `access_policy`, and `external_group_id` answer with an NDJSON stream ending in the `sprite` event. URL settings errors: `public_service_not_http` (400) for a TCP service, `service_not_found` (404), and `invalid_url_settings` (400).",
         "operationId": "update_sprite",
         "parameters": [
           {
@@ -9261,9 +8580,942 @@
         ]
       }
     },
+    "/v1/sprites/{name}/automations": {
+      "get": {
+        "description": "An exec automation's `argv` is returned whole, so reading automations needs the same token as managing them.",
+        "operationId": "list_automations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationListResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List automations",
+        "tags": [
+          "Automations"
+        ]
+      }
+    },
+    "/v1/sprites/{name}/automations/{automation_name}": {
+      "delete": {
+        "operationId": "delete_automation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "automation_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete an automation",
+        "tags": [
+          "Automations"
+        ]
+      },
+      "get": {
+        "description": "Includes the next five due times and the last run's outcome. An exec automation's `argv` is returned whole, so reading automations needs the same token as managing them.",
+        "operationId": "get_automation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "automation_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get an automation",
+        "tags": [
+          "Automations"
+        ]
+      },
+      "patch": {
+        "description": "Saves a named automation; omitted top-level fields keep their values, and a supplied `when` or `action` replaces the whole object. New automations default to wake and enabled. Up to 10 per Sprite.",
+        "operationId": "patch_automation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "automation_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAutomationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update an automation",
+        "tags": [
+          "Automations"
+        ]
+      },
+      "put": {
+        "description": "Saves a named automation; omitted top-level fields keep their values, and a supplied `when` or `action` replaces the whole object. New automations default to wake and enabled. Up to 10 per Sprite.",
+        "operationId": "put_automation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "automation_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAutomationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create or update an automation",
+        "tags": [
+          "Automations"
+        ]
+      }
+    },
+    "/v1/sprites/{name}/automations/{automation_name}/run": {
+      "post": {
+        "description": "Runs it immediately, even while paused, without moving its schedule. Acceptance does not mean completion: read the automation for the result.",
+        "operationId": "run_automation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "automation_name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationResponse"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Run an automation now",
+        "tags": [
+          "Automations"
+        ]
+      }
+    },
     "/v1/sprites/{name}/changefeed": {
       "get": {
-        "description": "Like `GET /v1/changefeed` for one Sprite. Needs a full-access token.",
+        "description": "Like `GET /v1/changefeed` for one Sprite, and also sends its `automations` right after opening and whenever they change, when the token allows `automations` on the Sprite. Needs a full-access token.",
         "operationId": "follow_sprite_changefeed",
         "parameters": [
           {
@@ -10342,7 +10594,7 @@
         ]
       },
       "post": {
-        "description": "With a JSON body, streams `exec_status`, `stdout` and `stderr` events, then a final `exec` event with `exit_status`. Output should be text; write binary output to a file and read it with `base64`. Exec starts a stopped Sprite.\n\nSprites 1.0 clients can instead pass `cmd` (repeated once per argument) in the query, or send `Content-Type: application/octet-stream` with `stdin=true` and stdin as the body (at most 10 MiB). Those get a binary stream: each chunk starts with a byte naming its stream, 1 stdout, 2 stderr, or 3 exit followed by one byte of exit status.",
+        "description": "With a JSON body, streams `exec_status`, `stdout` and `stderr` events, then a final `exec` event with `exit_status`. Output should be text; write binary output to a file and read it with `base64`. Exec starts a stopped Sprite.\n\nSprites 1.0 clients can instead pass `cmd` (repeated once per argument) in the query, or send `Content-Type: application/octet-stream` with `stdin=true` and stdin as the body (at most 10 MiB). Those get a binary stream: each chunk starts with a byte naming its stream, 1 stdout, 2 stderr, or 3 exit followed by one byte of exit status. Those frames carry no length, so they only split correctly while each HTTP chunk arrives whole. With `frames=length`, every frame instead has a 4-byte big-endian length after the stream byte, and the response carries `Sprites-Exec-Frames: length`.",
         "operationId": "exec_command",
         "parameters": [
           {
@@ -10371,6 +10623,76 @@
             "schema": {
               "description": "Binary-stream form: read stdin from the body.",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "Kill the command after this long. Default 30000.",
+            "in": "query",
+            "name": "timeout_ms",
+            "required": false,
+            "schema": {
+              "description": "Kill the command after this long. Default 30000.",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Keep at most this much output.",
+            "in": "query",
+            "name": "max_output_bytes",
+            "required": false,
+            "schema": {
+              "description": "Keep at most this much output.",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Allocate a terminal.",
+            "in": "query",
+            "name": "tty",
+            "required": false,
+            "schema": {
+              "description": "Allocate a terminal.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "`KEY=VALUE`; repeat for each.",
+            "in": "query",
+            "name": "env",
+            "required": false,
+            "schema": {
+              "description": "`KEY=VALUE`; repeat for each.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Working directory.",
+            "in": "query",
+            "name": "dir",
+            "required": false,
+            "schema": {
+              "description": "Working directory.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Run as this user.",
+            "in": "query",
+            "name": "user",
+            "required": false,
+            "schema": {
+              "description": "Run as this user.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Binary-stream form: `length` adds a 4-byte big-endian length after each frame's stream byte. Provider-backed Sprites only; legacy Sprites answer 400 `framed_exec_unsupported`.",
+            "in": "query",
+            "name": "frames",
+            "required": false,
+            "schema": {
+              "description": "Binary-stream form: `length` adds a 4-byte big-endian length after each frame's stream byte. Provider-backed Sprites only; legacy Sprites answer 400 `framed_exec_unsupported`.",
+              "type": "string"
             }
           }
         ],
@@ -10639,7 +10961,7 @@
     },
     "/v1/sprites/{name}/fork": {
       "post": {
-        "description": "Creates a new Sprite with its own copy of the checkpoint's filesystem and services, and the source Sprite's current config, labels, secrets, and network policy (egress rules) as they are at fork time. Changing the source's network policy later does not change existing forks. A checkpoint can have 10,000 live forks, or 100 when its Sprite is itself a fork; deleted forks free their slot. Fork chains go 8 deep. The limit is 30 forks per minute per Sprite. A Sprite with an ephemeral disk answers 409 `ephemeral_disk`. With `ephemeral_disk: true` the new Sprite gets an ephemeral disk, rebuilt from the checkpoint at every cold start. The checkpoint stays pinned until that Sprite is deleted, and its disk is the source's size, at most 100 GiB.",
+        "description": "Creates a new Sprite with its own copy of the checkpoint's filesystem and services, and the source Sprite's current config, labels, and network policy (egress rules) as they are at fork time. Changing the source's network policy later does not change existing forks. A checkpoint can have 10,000 live forks, or 100 when its Sprite is itself a fork; deleted forks free their slot. Fork chains go 8 deep. The limit is 30 forks per minute per Sprite. A Sprite with an ephemeral disk answers 409 `ephemeral_disk`. With `ephemeral_disk: true` the new Sprite gets an ephemeral disk, rebuilt from the checkpoint at every cold start. The checkpoint stays pinned until that Sprite is deleted, and its disk is the source's size, at most 100 GiB.",
         "operationId": "fork_sprite",
         "parameters": [
           {
@@ -12340,6 +12662,29 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -12359,6 +12704,18 @@
           },
           "403": {
             "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              },
               "application/x-ndjson": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEvent"
@@ -12366,6 +12723,40 @@
               }
             },
             "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -12381,6 +12772,7 @@
     },
     "/v1/sprites/{name}/services/{service_name}": {
       "delete": {
+        "description": "The default `http` service routes the Sprite URL and cannot be deleted: deleting it is refused with 409 `default_service_required`. Change it with a PUT instead.",
         "operationId": "delete_service",
         "parameters": [
           {
@@ -12401,22 +12793,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/x-ndjson": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/SpriteEvent"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorEvent"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "content": {
@@ -12437,13 +12815,54 @@
           },
           "403": {
             "content": {
-              "application/x-ndjson": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEvent"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               }
             },
             "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [
@@ -12599,6 +13018,29 @@
             },
             "description": "OK"
           },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ChangesetError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorList"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
           "401": {
             "content": {
               "application/json": {
@@ -12618,6 +13060,18 @@
           },
           "403": {
             "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              },
               "application/x-ndjson": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorEvent"
@@ -12625,6 +13079,40 @@
               }
             },
             "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Conflict"
           }
         },
         "security": [

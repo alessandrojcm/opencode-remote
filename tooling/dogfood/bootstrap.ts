@@ -268,6 +268,9 @@ export function remote(
   return command("sprite", [...args, "--", "bash", "-c", line], input);
 }
 
+/** The root-token admin entrypoint, which creates Sprites from the pinned base image. */
+const spritesTokens = path.join(import.meta.dirname, "..", "sprites-tokens.ts");
+
 export function ensureSprite(
   command: Command,
   selected: Settings,
@@ -288,18 +291,11 @@ export function ensureSprite(
     return;
   }
 
-  // Only the root token may label, and the org grant joins these labels.
+  // Only the root token may label, and the org grant joins these labels. The `sprite` CLI cannot
+  // choose an image, so the API creates it from the pinned base image (`BaseImage`).
   const label = host === selected.brain ? SandboxNetwork.brainLabel : SandboxNetwork.sandboxLabel;
 
-  command("sprite", [
-    "create",
-    "-o",
-    selected.organization,
-    "--skip-console",
-    "--label",
-    label,
-    host,
-  ]);
+  command("node", [spritesTokens, "create", host, label]);
   remote(
     command,
     selected,

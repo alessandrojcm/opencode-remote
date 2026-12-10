@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SandboxNetwork } from "@remote-opencode/contracts";
+import { BaseImage, SandboxNetwork } from "@remote-opencode/contracts";
 import {
   SpritesError,
   SpritesSdk,
@@ -17,6 +17,7 @@ import {
   BRAIN_ACTIONS,
   brainHealth,
   brainMint,
+  createHost,
   DEPLOY_ACTIONS,
   deployMint,
   mintDeploy,
@@ -166,6 +167,74 @@ describe("setup", () => {
         targetLabels: [SandboxNetwork.sandboxLabel],
       },
     ]);
+  });
+
+  test("creates the template from the pinned image and reports, never replaces, an old one", async () => {
+    const image = `${BaseImage.repository}:sha-1@sha256:${"b".repeat(64)}`;
+    const settled: Settings = await value();
+    const fresh = organisation([sprite("brain-one")]);
+
+    const created = await Effect.runPromise(
+      Effect.gen(function* () {
+        const done = yield* setup(settled, { ref: image });
+
+        return { done, template: yield* (yield* SpritesSdk).get(SandboxNetwork.template) };
+      }).pipe(Effect.provide(fresh.layer)),
+    );
+
+    expect(created.done).toContain(`created template ${SandboxNetwork.template} from ${image}`);
+    expect(created.template.image).toBe(image);
+
+    const old = organisation([
+      sprite("brain-one", [SandboxNetwork.brainLabel]),
+      sprite(SandboxNetwork.template, [SandboxNetwork.sandboxLabel]),
+    ]);
+
+    const reported = await Effect.runPromise(
+      Effect.gen(function* () {
+        const done = yield* setup(settled, { ref: image });
+
+        return { done, template: yield* (yield* SpritesSdk).get(SandboxNetwork.template) };
+      }).pipe(Effect.provide(old.layer)),
+    );
+
+    expect(reported.done.at(-1)).toContain("runs the Sprites base image, not the pinned");
+    expect(reported.template.image).toBeUndefined();
+  });
+
+  test("create makes one labelled host from the pin and refuses names outside the prefixes", async () => {
+    const image = `${BaseImage.repository}:sha-1@sha256:${"c".repeat(64)}`;
+    const { layer } = organisation([]);
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const made = yield* createHost("sbx-dogfood", SandboxNetwork.sandboxLabel, { ref: image });
+
+        const unpinned = yield* createHost("brain-dogfood", SandboxNetwork.brainLabel, {
+          ref: null,
+        });
+
+        const outside = yield* createHost("other", SandboxNetwork.sandboxLabel).pipe(Effect.flip);
+
+        const again = yield* createHost("sbx-dogfood", SandboxNetwork.sandboxLabel).pipe(
+          Effect.flip,
+        );
+
+        return {
+          made,
+          unpinned,
+          outside,
+          again,
+          info: yield* (yield* SpritesSdk).get("sbx-dogfood"),
+        };
+      }).pipe(Effect.provide(layer)),
+    );
+
+    expect(result.made).toEqual({ created: "sbx-dogfood", image });
+    expect(result.unpinned.image).toBe("the Sprites base image");
+    expect(result.info.labels).toEqual([SandboxNetwork.sandboxLabel]);
+    expect(result.outside.reason).toContain("brain- or sbx-");
+    expect(result.again.reason).toContain("could not be created");
   });
 
   test("refuses to adopt a same-named grant joining other labels", async () => {

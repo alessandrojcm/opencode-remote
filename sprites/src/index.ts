@@ -9,6 +9,7 @@ import {
   Redacted,
   Schema,
   SynchronizedRef,
+  type Types,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
 import {
@@ -110,10 +111,15 @@ export function checkSpriteName(credential: Pick<RestrictedCredential, "prefix">
  */
 export interface SpritesSdkInterface {
   readonly get: (name: string) => Effect.Effect<SpriteInfo, SpritesError>;
-  /** Creates a Sprite reachable only by organisation admins, with these labels. */
+  /**
+   * Creates a Sprite reachable only by organisation admins, with these labels, from the Sprites
+   * base image or `options.image` (a public image with an explicit tag or digest; fixed at
+   * creation).
+   */
   readonly create: (
     name: string,
     labels: readonly string[],
+    options?: CreateOptions,
   ) => Effect.Effect<SpriteInfo, SpritesError>;
   readonly destroy: (name: string) => Effect.Effect<void, SpritesError>;
   readonly list: (prefix: string) => Effect.Effect<readonly SpriteInfo[], SpritesError>;
@@ -168,6 +174,12 @@ export interface SpritesSdkInterface {
   readonly createGrant: (grant: ServiceGrantSpec) => Effect.Effect<ServiceGrant, SpritesError>;
   readonly listGrants: (scope: GrantScope) => Effect.Effect<readonly ServiceGrant[], SpritesError>;
   readonly deleteGrant: (grant: ServiceGrantRef) => Effect.Effect<void, SpritesError>;
+}
+
+/** How `create` makes a Sprite. */
+export interface CreateOptions {
+  /** A public container image, `repository:tag` or `repository[:tag]@sha256:…`; never `latest`. */
+  readonly image?: string | undefined;
 }
 
 const upstream = () => new SpritesError({ reason: "upstream" });
@@ -278,7 +290,8 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
 
         return SpritesSdk.of({
           get: (name) => Effect.flatMap(current, (sdk) => sdk.get(name)),
-          create: (name, labels) => Effect.flatMap(current, (sdk) => sdk.create(name, labels)),
+          create: (name, labels, options) =>
+            Effect.flatMap(current, (sdk) => sdk.create(name, labels, options)),
           destroy: (name) => Effect.flatMap(current, (sdk) => sdk.destroy(name)),
           list: (prefix) => Effect.flatMap(current, (sdk) => sdk.list(prefix)),
           exec: (name, argv, options) =>
@@ -411,16 +424,17 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
 
       return SpritesSdk.of({
         get: (name) => call(api.getSprite(name, undefined)).pipe(Effect.map(spriteInfo)),
-        create: (name, labels) =>
-          call(
-            api.createSprite({
-              payload: {
-                name,
-                labels: [...labels],
-                url_settings: { auth: "sprite", private_access: "admins" },
-              },
-            }),
-          ).pipe(Effect.map(spriteInfo)),
+        create: (name, labels, options) => {
+          const payload: Types.Mutable<SpritesApi.CreateSpriteRequest> = {
+            name,
+            labels: [...labels],
+            url_settings: { auth: "sprite", private_access: "admins" },
+          };
+
+          if (options?.image !== undefined) payload.config = { image_url: options.image };
+
+          return call(api.createSprite({ payload })).pipe(Effect.map(spriteInfo));
+        },
         destroy: (name) => call(api.deleteSprite(name, undefined)),
         list: (prefix) => list(prefix, Option.none(), []),
         exec: (name, command, options) =>
@@ -627,16 +641,18 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
 
         return SpritesSdk.of({
           get: existing,
-          create: (name, labels) =>
+          create: (name, labels, createOptions) =>
             modify((org) => {
               if (Object.hasOwn(org.sprites, name)) return rejected("already_exists");
 
-              const info: SpriteInfo = {
+              const info: Types.Mutable<SpriteInfo> = {
                 id: `test-${name}`,
                 name,
                 status: "cold",
                 labels: [...labels],
               };
+
+              if (createOptions?.image !== undefined) info.image = createOptions.image;
 
               return accepted(info, addSprite(org, info));
             }),
@@ -1013,7 +1029,7 @@ export class Sprites extends Context.Service<Sprites, SpritesInterface>()(
 
         return Sprites.of({
           get: (name) => record(name, sdk.get(name)),
-          create: (name, labels) => record(name, sdk.create(name, labels)),
+          create: (name, labels, options) => record(name, sdk.create(name, labels, options)),
           destroy: (name) => named(name, sdk.destroy(name)),
           list: () =>
             Effect.gen(function* () {

@@ -23,8 +23,8 @@ sudo apt-get install -y --no-install-recommends \
   git openssh-server rsync curl xz-utils ripgrep build-essential python3
 
 case "$(uname -m)" in
-  x86_64) node_arch=x64; sprite_arch=amd64 ;;
-  aarch64|arm64) node_arch=arm64; sprite_arch=arm64 ;;
+  x86_64) node_arch=x64 ;;
+  aarch64|arm64) node_arch=arm64 ;;
   *) echo "unsupported Node architecture: $(uname -m)" >&2; exit 1 ;;
 esac
 
@@ -35,10 +35,9 @@ checksums_url="https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
 node_dir="$local_dir/lib/$node_name"
 mkdir -p "$local_dir/bin" "$local_dir/lib" "$HOME/.cache/remote-opencode-dogfood"
 workdir=
-sprite_workdir=
 mise_workdir=
 cleanup() {
-  rm -rf "${workdir:-}" "${sprite_workdir:-}" "${mise_workdir:-}"
+  rm -rf "${workdir:-}" "${mise_workdir:-}"
 }
 trap cleanup EXIT
 
@@ -134,22 +133,6 @@ if [[ "$ROLE" == brain ]]; then
     exit 1
   }
 
-  sprite_version=v0.0.1-rc48
-  sprite_name="sprite-linux-${sprite_arch}"
-  sprite_url="https://sprites-binaries.t3.storage.dev/client/${sprite_version}/${sprite_name}.tar.gz"
-  sprite_workdir=$(mktemp -d "$HOME/.cache/remote-opencode-dogfood/sprite.XXXXXX")
-  curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$sprite_workdir/$sprite_name.tar.gz" "$sprite_url"
-  curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$sprite_workdir/$sprite_name.tar.gz.sha256" "${sprite_url}.sha256"
-  sprite_expected=$(awk '{print $1; exit}' "$sprite_workdir/$sprite_name.tar.gz.sha256")
-  [[ "$sprite_expected" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "Sprites CLI checksum is invalid" >&2; exit 1; }
-  sprite_actual=$(sha256sum "$sprite_workdir/$sprite_name.tar.gz" | awk '{print $1}')
-  [[ "${sprite_actual,,}" == "${sprite_expected,,}" ]] || { echo "Sprites CLI checksum verification failed" >&2; exit 1; }
-  sprite_stage="$sprite_workdir/extract"
-  mkdir -p "$sprite_stage"
-  tar -xzf "$sprite_workdir/$sprite_name.tar.gz" -C "$sprite_stage"
-  [[ -f "$sprite_stage/sprite" ]] || { echo "Sprites CLI archive has no sprite executable" >&2; exit 1; }
-  install -m 755 "$sprite_stage/sprite" "$local_dir/bin/sprite"
-  "$local_dir/bin/sprite" --help >/dev/null
 fi
 
 if [[ "$ROLE" == brain || "$ROLE" == sandbox ]]; then

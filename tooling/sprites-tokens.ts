@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { NodeSocket } from "@effect/platform-node";
-import { SandboxNetwork } from "@remote-opencode/contracts";
+import { BaseImage, type BaseImagePin, SandboxNetwork } from "@remote-opencode/contracts";
 import {
   ExecSocket,
   SpritesSdk,
@@ -20,7 +20,10 @@ import { rootToken } from "./sprites-root-token.ts";
  *
  * - `setup` makes, idempotently, what the Brain's restricted token cannot: the org `sshd` grant
  *   from the Brain's label to the Sandbox label, the Brain's label, and the labelled Sandbox
- *   template every Sandbox is forked from (the Brain builds and checkpoints its contents).
+ *   template every Sandbox is forked from (the Brain builds and checkpoints its contents),
+ *   created from the pinned base image (`BaseImage`).
+ * - `create <name> <label>` creates one labelled Sprite from the pinned base image: the dogfood
+ *   bootstrap's hosts.
  * - `rotate brain` mints the Brain's child token (`sbx-` only), checks it with `tokens/self`,
  *   writes it atomically to the Brain's token file (the Brain reads it before every call), checks
  *   the file, then revokes the old token and confirms it is refused.
@@ -133,8 +136,18 @@ export function relayMint(value: Settings): TokenMint {
 const failed = (reason: string) => (error: SpritesError) =>
   new AdminError({ reason: error.code ? `${reason} (${error.code})` : reason });
 
+/** The pinned base image (`BaseImage.ref`); none until the first build is pinned. */
+export const pinnedImage = (pin: Pick<BaseImagePin, "ref"> = BaseImage) =>
+  pin.ref === null ? {} : { image: pin.ref };
+
+/** How a Sprite's image reads in a report. */
+const imageName = (image: string | undefined) => image ?? "the Sprites base image";
+
 /** Makes the one-time Sprites 2 setup; changes nothing that is already right. */
-export const setup = Effect.fn("SpritesTokens.setup")(function* (value: Settings) {
+export const setup = Effect.fn("SpritesTokens.setup")(function* (
+  value: Settings,
+  pin: Pick<BaseImagePin, "ref"> = BaseImage,
+) {
   const sdk = yield* SpritesSdk;
   const done: string[] = [];
 
@@ -181,15 +194,56 @@ export const setup = Effect.fn("SpritesTokens.setup")(function* (value: Settings
   const template = yield* sdk.get(value.template).pipe(Effect.option);
 
   if (Option.isNone(template)) {
+    const image = pinnedImage(pin);
+
     yield* sdk
-      .create(value.template, [value.sandboxLabel])
+      .create(value.template, [value.sandboxLabel], image)
       .pipe(Effect.mapError(failed(`The template ${value.template} could not be created`)));
-    done.push(`created template ${value.template}`);
+    done.push(`created template ${value.template} from ${imageName(image.image)}`);
   } else {
     yield* label(value.template, value.sandboxLabel);
+
+    // An image is fixed at creation, so setup never replaces a template: the old one keeps
+    // working (base setup installs what its image lacks). Moving it is a manual step.
+    if (pin.ref !== null && template.value.image !== pin.ref)
+      done.push(
+        `template ${value.template} runs ${imageName(template.value.image)}, not the pinned ${pin.ref}; see infra/README.md#base-image to recreate it`,
+      );
   }
 
   return done;
+});
+
+const HostName = Schema.String.check(Schema.isPattern(/^(brain|sbx)-[a-z0-9-]+$/));
+
+/**
+ * Creates `name`, labelled `label`, from the pinned base image; fails, creating nothing more,
+ * when it exists. Only the root token may choose labels, so the dogfood bootstrap creates its
+ * hosts here.
+ */
+export const createHost = Effect.fn("SpritesTokens.createHost")(function* (
+  name: string,
+  label: string,
+  pin: Pick<BaseImagePin, "ref"> = BaseImage,
+) {
+  const sdk = yield* SpritesSdk;
+
+  const [host, wanted] = yield* Effect.all([
+    Schema.decodeUnknownEffect(HostName)(name),
+    Schema.decodeUnknownEffect(SpriteName)(label),
+  ]).pipe(
+    Effect.mapError(
+      () => new AdminError({ reason: "create needs a brain- or sbx- name and a label" }),
+    ),
+  );
+
+  const image = pinnedImage(pin);
+
+  const info = yield* sdk
+    .create(host, [wanted], image)
+    .pipe(Effect.mapError(failed(`${host} could not be created`)));
+
+  return { created: info.name, image: imageName(info.image) };
 });
 
 /** Where one child token lives, so rotation can read the old one and install the new one. */
@@ -638,6 +692,9 @@ const program = (
 ) =>
   Effect.gen(function* () {
     const [command, target, ...flags] = argv;
+
+    if (command === "create") return yield* createHost(target ?? "", flags[0] ?? "");
+
     const value = yield* settings(environment);
 
     if (command === "setup") return { setup: yield* setup(value) };
@@ -727,7 +784,7 @@ const program = (
 
     return yield* new AdminError({
       reason:
-        "Usage: node tooling/sprites-tokens.ts setup | rotate brain | rotate relay --keychain [--worker] | mint deploy | revoke deploy | health | status",
+        "Usage: node tooling/sprites-tokens.ts setup | create <name> <label> | rotate brain | rotate relay --keychain [--worker] | mint deploy | revoke deploy | health | status",
     });
   });
 

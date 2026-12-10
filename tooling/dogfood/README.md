@@ -234,8 +234,15 @@ pnpm npm package, and only a marked `PATH` region in `~/.bashrc`. It symlinks
 the pinned Node, npm and npx into `~/.local/bin` for the Sandbox transport.
 Both hosts install `fnox` through a signature-verified official mise installer;
 the Sandbox also installs repository-required `ast-grep@0.51.0`. Brain setup
-installs and verifies `@opencode/cli` at the supplied version, and installs the
-checksum-verified documented Sprites CLI at `~/.local/bin/sprite`.
+installs and verifies `@opencode/cli` at the supplied version. The Brain no longer
+gets the `sprite` CLI: nothing on it calls the CLI (it uses the API).
+
+New hosts are created by `node tooling/sprites-tokens.ts create <name> <label>`,
+from the pinned [base image](../../images/base/README.md) (the stock Sprites
+image while no image is pinned), because the `sprite` CLI can't choose an image.
+Setup stays correct on either image: it skips nothing, and its installs are
+idempotent. Moving the existing pair to the image is a Brain move; see
+[infra](../../infra/README.md#base-image).
 
 Sandbox setup also installs GitButler CLI 0.22.3 through its official
 signature-verifying installer, without changing this machine's GitButler state
