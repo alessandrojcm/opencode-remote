@@ -13,9 +13,9 @@ import {
   type SpritesInterface,
 } from "../src/index.ts";
 
-const token = process.env.SPRITE_TOKEN;
+const token = process.env.SPRITES2_TOKEN?.trim();
 
-if (!token) throw new Error("SPRITE_TOKEN is required; activate it through fnox");
+if (!token) throw new Error("SPRITES2_TOKEN is required; activate it through fnox");
 
 const id = crypto.randomUUID().slice(0, 8);
 const name = `sbx-ticket65-${id}`;
@@ -62,11 +62,8 @@ let runtime: Miniflare | undefined;
 async function sprites2(service: SpritesInterface) {
   const self = await Effect.runPromise(Effect.result(service.tokenSelf()));
 
-  if (Result.isFailure(self) || self.success.format !== "macaroon") {
-    console.log("LIVE_SMOKE_SPRITES2=skipped (not a Sprites 2 macaroon token)");
-
-    return;
-  }
+  if (Result.isFailure(self) || self.success.format !== "macaroon")
+    throw new Error("SPRITES2_TOKEN is not a Sprites 2 macaroon token");
 
   const lease = await run("keepAwake", service.keepAwake(name, "1 minute"));
   const read = await run("getKeepAwake", service.getKeepAwake(name));

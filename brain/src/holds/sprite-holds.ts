@@ -1,22 +1,14 @@
 import { NodeHttpClient } from "@effect/platform-node";
 import { Context, Duration, Effect, Layer, Ref, Schema, Semaphore } from "effect";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { HttpClient, HttpClientRequest } from "effect/http";
 
-/** The Sprite runtime's management socket: the Tasks API (Sprites 1) or the keep-awake lease (Sprites 2). */
+/** The Sprite runtime's management socket, which serves the keep-awake lease. */
 export const SPRITE_API_SOCKET = "/.sprite/api.sock";
 
 /** A Sprite-side hold lasts at most an hour; the runtime refuses longer ones. */
 export const MAX_SPRITE_HOLD = Duration.hours(1);
 
-/**
- * Which runtime API backs the holds: `tasks`, one Sprite Task per name (Sprites 1), or
- * `keep-awake`, the Sprite's single keep-awake lease (Sprites 2, which has no Tasks API).
- */
-export const SpriteHoldsMode = Schema.Literals(["tasks", "keep-awake"]);
-
-export type SpriteHoldsMode = typeof SpriteHoldsMode.Type;
-
-/** Hold names: lowercase letters, numbers and dashes (the Tasks API's alphabet, kept for every backend). */
+/** Hold names: lowercase letters, numbers and dashes. */
 export const isSpriteHoldName = (name: string) => /^[a-z0-9-]+$/.test(name);
 
 export interface SpriteHold {
@@ -46,10 +38,6 @@ export interface SpriteHoldsInterface {
   /** Every live named hold. */
   readonly list: Effect.Effect<readonly SpriteHold[], SpriteHoldError>;
 }
-
-const TaskList = Schema.Struct({
-  tasks: Schema.Array(Schema.Struct({ name: Schema.String, expires_at: Schema.String })),
-});
 
 /** Milliseconds, capped at the runtime's maximum. */
 function capped(expire: Duration.Input) {
@@ -112,44 +100,8 @@ const now = Effect.clockWith((clock) => clock.currentTimeMillis);
 export class SpriteHolds extends Context.Service<SpriteHolds, SpriteHoldsInterface>()(
   "@remote-opencode/SpriteHolds",
 ) {
-  /** Sprites 1: one Sprite Task per name, over the Tasks API on the runtime's socket. */
-  static readonly layerTasks = (socketPath: string = SPRITE_API_SOCKET) =>
-    Layer.effect(
-      SpriteHolds,
-      Effect.gen(function* () {
-        const call = yield* spriteApi;
-
-        return SpriteHolds.of({
-          hold: (name, expire) =>
-            HttpClientRequest.put(`/v1/tasks/${encodeURIComponent(name)}`).pipe(
-              HttpClientRequest.bodyJsonUnsafe({ expire: expirySeconds(expire) }),
-              (request) => call(`PUT ${name}`, request, (status) => status < 300),
-              Effect.asVoid,
-            ),
-          release: (name) =>
-            call(
-              `DELETE ${name}`,
-              HttpClientRequest.delete(`/v1/tasks/${encodeURIComponent(name)}`),
-              (status) => status < 300 || status === 404,
-            ).pipe(Effect.asVoid),
-          list: call("GET", HttpClientRequest.get("/v1/tasks"), (status) => status === 200).pipe(
-            Effect.flatMap(HttpClientResponse.schemaBodyJson(TaskList)),
-            Effect.map(({ tasks }) =>
-              tasks.map((task) => ({ name: task.name, expiresAt: task.expires_at })),
-            ),
-            Effect.catchTag("SchemaError", (error) =>
-              Effect.fail(new SpriteHoldError({ operation: "GET", detail: error.message })),
-            ),
-            Effect.catchTag("HttpClientError", (error) =>
-              Effect.fail(new SpriteHoldError({ operation: "GET", detail: error.message })),
-            ),
-          ),
-        });
-      }),
-    ).pipe(Layer.provide(socketClient(socketPath)));
-
   /**
-   * Sprites 2: the named holds merged into the Sprite's one keep-awake lease, over any HTTP client
+   * The named holds merged into the Sprite's one keep-awake lease, over any HTTP client
    * that reaches the runtime socket. The Sprite keeps only the lease, so the names and their ends
    * live here; every write sets the lease to the furthest live end (at most an hour away), and
    * the last release deletes it. A Brain that dies leaves the lease to lapse at that end.
@@ -229,15 +181,9 @@ export class SpriteHolds extends Context.Service<SpriteHolds, SpriteHoldsInterfa
     }),
   );
 
-  /** Sprites 2: the keep-awake lease on the runtime's socket. */
+  /** The keep-awake lease on the runtime's socket. */
   static readonly layerKeepAwake = (socketPath: string = SPRITE_API_SOCKET) =>
     SpriteHolds.layerKeepAwakeClient.pipe(Layer.provide(socketClient(socketPath)));
-
-  /** The Sprite's holds for `mode` on the runtime's socket. */
-  static readonly layerFor = (mode: SpriteHoldsMode, socketPath: string = SPRITE_API_SOCKET) =>
-    mode === "keep-awake"
-      ? SpriteHolds.layerKeepAwake(socketPath)
-      : SpriteHolds.layerTasks(socketPath);
 
   /**
    * Named holds in memory with the runtime's semantics (upsert, idempotent release, expiry on

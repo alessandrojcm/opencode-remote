@@ -5,36 +5,39 @@ Project lifecycle UI exists. This is not Alchemy state, a general Project lifecy
 or the future release pipeline. It never destroys a Sprite, resets a checkout,
 pushes Git branches, changes Connectors, or updates Cloudflare bindings.
 
-## Sprites 2 (the current dogfood)
+## Run from this repository
 
 Since 2026-12-09 the production relay serves `brain-dogfood`/`sbx-dogfood` in the Sprites 2
-org `alessandro-cuppari-sprites-2` (ticket 67). Select it with two variables. The `sprite` CLI then
-acts with the root `SPRITES2_TOKEN` from fnox, never fnox's Sprites 1 `SPRITE_TOKEN`:
+org `alessandro-cuppari-sprites-2` (ticket 67), the default target. The `sprite` CLI acts with the
+root `SPRITES2_TOKEN` from fnox:
 
 ```sh
-export DOGFOOD_ORG=alessandro-cuppari-sprites-2 DOGFOOD_TRANSPORT=sprites-internal
+mise exec -- pnpm run dogfood:plan
 mise exec -- fnox --no-daemon exec -- pnpm run dogfood:apply   # or dogfood:deploy / dogfood:verify
 ```
 
-How it differs from the Sprites 1 flow described below:
+`apply` first runs the full local `verify`. It then creates `brain-dogfood` and
+`sbx-dogfood`, installs the pinned toolchains, transfers an allowlisted emitted runtime to the
+Brain, and seeds the Sandbox from a Git bundle of the **committed** local `HEAD`. Uncommitted
+changes and local credentials are not included in that bundle; no GitHub push is needed for local
+commits to reach the Sandbox. The runtime is built from the verified local working tree, not the
+bundle. Record this distinction when testing uncommitted runtime changes.
 
-- **State.** Ownership state is in `.dogfood/sprites-2/state.json`, so the Sprites 1 state stays as it was.
 - **Labels and token.** Both Sprites are created with their `SandboxNetwork` labels. `apply` then
   runs `tooling/sprites-tokens.ts setup` (the org `sshd` grant, labels and `sbx-template`). When the
   Brain's token file is empty it also runs `rotate brain`, so the Brain holds its `sbx-` child. The
   root token never reaches a Sprite. Later rotations are monthly in CI
   ([infra README](../../infra/README.md#sprites-2-tokens)).
-- **sshd.** The Sandbox's sshd listens on `0.0.0.0:2222` as a TCP Sprite service (`setup-sshd.sh
-  <dir> internal`). The Brain reaches it at `sshd--sbx-dogfood.sprite.internal` with no
+- **sshd.** The Sandbox's sshd listens on `0.0.0.0:2222` as a TCP Sprite service
+  (`setup-sshd.sh <dir>`). The Brain reaches it at `sshd--sbx-dogfood.sprite.internal` with no
   ProxyCommand and `ControlPath /tmp/ro-%C`.
 - **Brain service.** The Brain is the Sprite's default `http` service on port 4096: the Sprite URL
   routes only to `http`, which can't be deleted, and `services create http` replaces its
-  definition. `start-brain.sh` reads the non-secret `sandbox-transport` file and sets
-  `BRAIN_SANDBOX_TRANSPORT=sprites-internal` and `BRAIN_SPRITE_HOLDS=keep-awake`.
-- **Pushed files.** `sprite file push` writes files as root on Sprites 2, so each push is chowned to `sprite`.
+  definition.
+- **Pushed files.** `sprite file push` writes files as root, so each push is chowned to `sprite`.
 - **No operator SSH.** `sprite proxy` fails on Sprites 2 (`websocket: bad handshake`). Use
   `sprite console -o alessandro-cuppari-sprites-2 -s brain-dogfood`, then `dogfood`.
-- **Pairing.** Run `pnpm run pair` with the same two variables.
+- **Pairing.** Run `mise exec -- fnox --no-daemon exec -- pnpm run pair`.
 
 **Idle sleep** ([ticket 69](../../.scratch/remote-opencode/issues/69-idle-sleep.md)). An open
 internal-network connection holds both the Brain and the Sandbox awake, so the Brain closes its fs
@@ -43,33 +46,13 @@ both Sprites sleep about two minutes after the Brain last used the Sandbox, once
 connected and nothing is held. An open terminal or a running remote command holds both. A
 sleeping Brain wakes through the relay, and the Sandbox on the Brain's next connection.
 
-The Sprites 1 pair in `alessandro-cuppari` stays running untouched as the rollback target until the
-User confirms the move. Its flow follows.
-
-## Run from this repository
-
-```sh
-mise exec -- pnpm run dogfood:plan
-SPRITE_TOKEN="$(mise exec -- fnox --no-daemon --non-interactive get SPRITE_TOKEN)" \
-  mise exec -- pnpm run dogfood:apply
-```
-
-`apply` first runs the full local `verify`. It then creates `brain-dogfood` and
-`sbx-dogfood` in `alessandro-cuppari`, installs the pinned toolchains, transfers an
-allowlisted emitted runtime to the Brain, and seeds the Sandbox from a Git bundle
-of the **committed** local `HEAD`. Uncommitted changes and local credentials are
-not included in that bundle; no GitHub push is needed for local commits to reach
-the Sandbox. The runtime is built from the verified local working tree, not the
-bundle. Record this distinction when testing uncommitted runtime changes.
-
 Override `DOGFOOD_ORG`, `DOGFOOD_BRAIN`, `DOGFOOD_SANDBOX`, `DOGFOOD_REPOSITORY`,
 or `DOGFOOD_REF` explicitly when needed. Names must retain `brain-`/`sbx-` prefixes;
 the repository URL must be credential-free GitHub HTTPS. The Project path is fixed
 at `/projects/remote-opencode`. No model/provider credentials are read from this
-machine or copied by the bootstrap. The existing approved broad Sprite token can
-be used, but its placement on the Brain is **not** proof of prefix isolation.
+machine or copied by the bootstrap.
 
-Local `.dogfood/state.json` records an ownership nonce. Existing Sprites must
+Local `.dogfood/sprites-2/state.json` records an ownership nonce. Existing Sprites must
 contain that same marker or apply fails closed; prefix matches are not ownership.
 Keep this ignored state for reruns. A failure immediately after resource creation
 but before the marker write needs operator inspection; the tool will not silently
@@ -90,14 +73,13 @@ deploys are unsupported.
 For an existing owned pair, use this instead of repeating host/Sandbox setup:
 
 ```sh
-SPRITE_TOKEN="$(mise exec -- fnox --no-daemon --non-interactive get SPRITE_TOKEN)" \
-  mise exec -- pnpm run dogfood:deploy
+mise exec -- fnox --no-daemon exec -- pnpm run dogfood:deploy
 ```
 
 This runs full local verification and checks the fs-agent artifact against its
 published version. It uploads the emitted runtime from the local working tree,
 installs production dependencies, checks runtime imports, and restarts only the
-Brain. Existing `.dogfood/state.json` and the matching remote ownership marker
+Brain. Existing `.dogfood/sprites-2/state.json` (or `DOGFOOD_OWNER`) and the matching remote ownership marker
 are required. It does not update the Sandbox checkout/toolchain, routes, SSH keys
 or credentials. Do not deploy during an active turn.
 
@@ -111,7 +93,7 @@ GitHub push.
 
 ### CI deploys
 
-Since ticket 70, `.github/workflows/deploy-dogfood.yml` runs this deploy for the Sprites 2 pair
+Since ticket 70, `.github/workflows/deploy-dogfood.yml` runs this deploy for the pair
 after every successful `check.yml` push run on `main` (and on `workflow_dispatch`). It deploys the
 exact verified commit, and only while that commit is still `main`'s head. Deploys serialize and
 are never cancelled. The workflow skips until `sprites-admin` has variables `SPRITES_BRAIN` and
@@ -177,8 +159,7 @@ this is a one-off opt-in operation, not automatic bootstrap synchronization.
 ## Acceptance and recovery
 
 ```sh
-SPRITE_TOKEN="$(mise exec -- fnox --no-daemon --non-interactive get SPRITE_TOKEN)" \
-  mise exec -- pnpm run dogfood:verify
+mise exec -- fnox --no-daemon exec -- pnpm run dogfood:verify
 ```
 
 This checks pinned-host-key Sandbox SSH, authenticated Brain readiness, a routed
@@ -193,7 +174,7 @@ otherwise Chromium refuses the Vitest loopback URL. Non-interactive shells that
 do not load `.bashrc` must set that option explicitly. This retains all browser
 tests; it does not disable them.
 
-### 2026-10-28 live evidence and remaining failures
+### 2026-10-28 live evidence and remaining failures (Sprites 1 pair, since destroyed)
 
 The persistent pair passed authenticated API, routed file/shell, pinned-host-key
 SSH and no-copy/token checks. The pinned 2.1.2 TUI rendered over real operator SSH
@@ -229,12 +210,12 @@ acceptance. Provider-use validation, GitHub Connector authorization, an actual
 development turn/push, and whole-VM cold-wake proof remain separate.
 
 If the application is broken, use `sprite console`/`sprite exec` rather than its
-API. Inspect `sprite-env services get brain` and
-`/.sprite/logs/services/brain.log`; the same command can restart the Service after
+API. Inspect `sprite-env services get http` and
+`/.sprite/logs/services/http.log`; the same command can restart the Service after
 a correction. Releases are under `~/remote-opencode-releases/`; the active link is
 `~/remote-opencode-runtime`, and the release it replaced is `~/remote-opencode-runtime.previous`.
 `node tooling/dogfood.ts rollback` switches to it and restarts the Brain; otherwise repoint the
-link only to a known-good retained release and restart `brain`, after checking database
+link only to a known-good retained release and restart `http`, after checking database
 compatibility. No automatic reset,
 cleanup, backup or restore is promised. These persistent Sprites are intentionally
 billable and remain until the User explicitly chooses to remove them.
@@ -264,12 +245,11 @@ or automatically initializing a remote workspace.
 
 After the parent uploads public keys to `<owned-dir>/authorized_keys`, run
 `bash setup-sshd.sh <absolute-owned-dir>`. The script keeps its generated host
-key (and `ssh_host_ed25519_key.pub`) in that directory and updates a key-only
-root `sshd` Sprite Service bound only to `127.0.0.1:2222`. It sets
-`PerSourcePenalties no`, because all `sprite proxy` connections share one source
-address and each opens an extra unauthenticated connection. Without it, bursts
-trigger a 16 s refusal of all ssh, which appears as a hang behind the proxy.
-Existing Sandboxes pick this up on the next apply.
+key (and `ssh_host_ed25519_key.pub`) in that directory and replaces a key-only
+root `sshd` TCP Sprite service on `0.0.0.0:2222`, which only Sprites the org grant
+admits reach. It sets `PerSourcePenalties no`, because all internal-network
+connections share one source address. Without it, bursts trigger a 16 s refusal
+of all ssh, which appears as a hang. Existing Sandboxes pick this up on the next apply.
 
 ## Brain Service contract
 
@@ -287,8 +267,6 @@ The only fixed configuration paths are:
   when a private SSH configuration is required)
 - `~/.config/remote-opencode-dogfood/brain-password`
 - `~/.config/remote-opencode-dogfood/sandbox-token`
-- `~/.config/remote-opencode-dogfood/sprites-org` (non-secret organisation for Project creation;
-  the entrypoint exports it as `BRAIN_SPRITES_ORG`, with `BRAIN_SPRITE_CLI` set to `~/.local/bin/sprite`)
 - `~/.config/remote-opencode-dogfood/ssh-key` and `ssh-config` (owned by the
   parent; the entrypoint neither reads nor copies them)
 

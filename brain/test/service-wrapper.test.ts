@@ -24,7 +24,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 /**
  * The real wrapper kills every process it can read that carries any BRAIN_SERVICE_RUN (one Brain
  * Service per Sprite). On a host with an active Brain Service, such as a Brain Sprite, these
- * tests would kill its ssh clients and `sprite proxy`. Every process this file starts carries
+ * tests would kill its ssh clients and ControlMasters. Every process this file starts carries
  * OWNER; before each wrapper launch, `refuseForeignRuns` fails (it does not skip) when any other
  * readable process carries a BRAIN_SERVICE_RUN. Run them on a disposable host or a Sandbox,
  * never beside a live Brain.
@@ -166,7 +166,7 @@ describe("brain-service", () => {
   });
 
   /**
-   * A detached process that looks like an earlier run's ssh client or `sprite proxy`; `owned`
+   * A detached process that looks like an earlier run's ssh client; `owned`
    * false makes it look like another Brain's.
    */
   const earlierRun = (owned = true) => {

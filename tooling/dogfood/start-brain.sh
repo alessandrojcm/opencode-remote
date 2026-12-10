@@ -17,21 +17,6 @@ export XDG_DATA_HOME="$home/.local/share/remote-opencode-dogfood"
 export XDG_STATE_HOME="$home/.local/state/remote-opencode-dogfood"
 export XDG_CONFIG_HOME="$config"
 export XDG_CACHE_HOME="$home/.cache/remote-opencode-dogfood"
-# Project creation (brain.lifecycle): the non-secret organisation the bootstrap records, and the
-# Sprites CLI the generated Sandbox ssh ProxyCommand runs. Without the file, creation reports
-# itself unavailable instead of guessing.
-export BRAIN_SPRITE_CLI="$home/.local/bin/sprite"
-if [[ -r "$config/sprites-org" ]]; then
-  BRAIN_SPRITES_ORG=$(<"$config/sprites-org")
-  export BRAIN_SPRITES_ORG
-fi
-# Sprites 2 (the non-secret file the bootstrap records): Sandboxes over the internal network, the
-# token file holds the Brain's `sbx-` child, and holds use the keep-awake lease (no Tasks API).
-if [[ -r "$config/sandbox-transport" && "$(<"$config/sandbox-transport")" == sprites-internal ]]; then
-  export BRAIN_SANDBOX_TRANSPORT=sprites-internal
-  export BRAIN_SPRITE_HOLDS=keep-awake
-fi
-
 for required in "$runtime/brain/bin/brain-service" "$BRAIN_ROUTES" "$BRAIN_PASSWORD_FILE" "$BRAIN_SANDBOX_TOKEN_FILE"; do
   [[ -r "$required" ]] || { echo "Brain bootstrap prerequisite is missing: $required" >&2; exit 1; }
 done

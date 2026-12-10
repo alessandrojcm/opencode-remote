@@ -346,7 +346,6 @@ export class ProjectLifecycle extends Context.Service<
         const build = Effect.fn("ProjectLifecycle.build")(function* (
           id: string,
           sandbox: string,
-          labels: readonly string[],
           snapshot: CapturedSetup,
         ) {
           const record = yield* find(id);
@@ -372,7 +371,7 @@ export class ProjectLifecycle extends Context.Service<
             resources: [...each.resources, { kind: "sprite", name: sandbox, state: "requested" }],
           }));
           yield* provisioner
-            .create(sandbox, labels)
+            .create(sandbox)
             .pipe(Effect.mapError((error) => fail("sandbox", error.reason)));
           yield* update(id, (each) => ({
             ...each,
@@ -469,12 +468,7 @@ export class ProjectLifecycle extends Context.Service<
         });
 
         /** The build, settling its operation however it ends. */
-        const settled = (
-          id: string,
-          sandbox: string,
-          labels: readonly string[],
-          snapshot: CapturedSetup,
-        ) => {
+        const settled = (id: string, sandbox: string, snapshot: CapturedSetup) => {
           const finish = (
             change: (
               operation: NonNullable<ProjectRecord["operation"]>,
@@ -490,7 +484,7 @@ export class ProjectLifecycle extends Context.Service<
               ),
             );
 
-          return build(id, sandbox, labels, snapshot).pipe(
+          return build(id, sandbox, snapshot).pipe(
             Effect.scoped,
             Effect.catchTag("ProjectStoreError", () =>
               finish((operation) => ({
@@ -756,13 +750,7 @@ export class ProjectLifecycle extends Context.Service<
               );
             });
 
-            const labels = [
-              "remote-opencode",
-              `remote-opencode-project-${id}`,
-              ...(record.secretsConnector ? ["remote-opencode-secrets"] : []),
-            ];
-
-            yield* FiberMap.run(builds, id, settled(id, sandbox, labels, snapshot));
+            yield* FiberMap.run(builds, id, settled(id, sandbox, snapshot));
 
             return { project: id, operation };
           }),

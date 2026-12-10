@@ -30,7 +30,7 @@ import { nodeExec } from "../../../tooling/sprites-tokens.ts";
  *   mise exec -- fnox --no-daemon exec -- node brain/test/live/sprites-internal.ts
  *
  * It creates a Brain-shaped Sprite and a Sandbox named `s2-t63-<random>-*`, provisions the
- * Sandbox through `SandboxProvisioner.layerInternal` (sshd TCP service, pinned host key; the
+ * Sandbox through `SandboxProvisioner.layer` (sshd TCP service, pinned host key; the
  * driver makes the labels and org grant with the root token, as the one-time setup does), copies this checkout and the Brain-owned ssh state to the Brain Sprite, and there
  * runs `test:live` over the internal network. It then watches the Sandbox sleep once the Brain's
  * last connection closes (through API status), times wakes from that and from cold, and
@@ -76,7 +76,7 @@ const unguarded = Layer.succeed(
 const provisioner = await Effect.runPromise(
   SandboxProvisioner.pipe(
     Effect.provide(
-      SandboxProvisioner.layerInternal({
+      SandboxProvisioner.layer({
         directory,
         sandboxLabel: labels.sandbox,
         // This driver connects a root-created Sandbox and never forks.
@@ -149,11 +149,9 @@ const bundle = () =>
     { cwd: repo, maxBuffer: 256 * 1024 * 1024 },
   );
 
-const liveEnv = [
-  `BRAIN_LIVE_SANDBOX=${sandbox}`,
-  "BRAIN_LIVE_TRANSPORT=sprites-internal",
-  `BRAIN_LIVE_SSH_DIRECTORY=${remoteSsh}`,
-].join(" ");
+const liveEnv = [`BRAIN_LIVE_SANDBOX=${sandbox}`, `BRAIN_LIVE_SSH_DIRECTORY=${remoteSsh}`].join(
+  " ",
+);
 
 const brainPath = 'export PATH="$HOME/.local/bin:$PATH"';
 

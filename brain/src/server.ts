@@ -49,7 +49,7 @@ import { GitHubRepositories } from "./lifecycle/github.ts";
 import { ProjectLifecycle, projectRoutes } from "./lifecycle/lifecycle.ts";
 import { ProjectStore } from "./lifecycle/project-store.ts";
 import { SandboxProvisioner } from "./lifecycle/provisioner.ts";
-import { spriteTransports } from "./routing/sprites-transport.ts";
+import { SPRITES_INTERNAL_PATH, spriteTransports } from "./routing/sprites-transport.ts";
 import { SandboxFileBackend } from "./files/sandbox-files.ts";
 import { SandboxRouter } from "./routing/router.ts";
 import { SandboxTransports } from "./routing/transport.ts";
@@ -162,19 +162,11 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
       sprites: Option.none<Layer.Layer<Sprites>>(),
     };
 
-  const internal = config.sandboxTransport === "sprites-internal";
+  if (lifecycle.provisioner === "none")
+    return unavailable("Project creation needs BRAIN_SANDBOX_TOKEN_FILE");
 
-  const needs = internal
-    ? "BRAIN_SANDBOX_TOKEN_FILE"
-    : "BRAIN_SPRITES_ORG and BRAIN_SANDBOX_TOKEN_FILE";
-
-  if (lifecycle.provisioner === "none") return unavailable(`Project creation needs ${needs}`);
-
-  if (
-    Option.isNone(config.sandboxTokenFile) ||
-    (!internal && Option.isNone(lifecycle.organization))
-  )
-    return unavailable(`Sprites provisioning needs ${needs}`);
+  if (Option.isNone(config.sandboxTokenFile))
+    return unavailable("Sprites provisioning needs BRAIN_SANDBOX_TOKEN_FILE");
 
   const tokenFile = config.sandboxTokenFile.value;
   const token = readSpritesToken(tokenFile).pipe(Effect.provide(NodeFileSystem.layer));
@@ -189,20 +181,12 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
     Layer.provide(NodeSocket.layerWebSocketConstructor),
   );
 
-  const provisioner =
-    Option.isSome(lifecycle.organization) && !internal
-      ? SandboxProvisioner.layer({
-          directory: sshDirectory,
-          organization: lifecycle.organization.value,
-          tokenFile,
-          sprite: lifecycle.spriteCli,
-        })
-      : SandboxProvisioner.layerInternal({
-          directory: sshDirectory,
-          sandboxLabel: lifecycle.sandboxLabel,
-          template: lifecycle.sandboxTemplate,
-          fsAgent: config.fsAgent,
-        });
+  const provisioner = SandboxProvisioner.layer({
+    directory: sshDirectory,
+    sandboxLabel: lifecycle.sandboxLabel,
+    template: lifecycle.sandboxTemplate,
+    fsAgent: config.fsAgent,
+  });
 
   return {
     provisioner: provisioner.pipe(Layer.provide(sprites), Layer.provide(NodeServices.layer)),
@@ -248,14 +232,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   };
 
   const configContext = yield* Layer.build(
-    Layer.merge(
-      ConfigRepos.layer(configPaths),
-      Secrets.layer(
-        Global.Path.config,
-        Option.getOrUndefined(config.sandboxTokenFile),
-        config.sandboxTransport === "sprites-internal" ? "rotation" : "config-repo",
-      ),
-    ).pipe(
+    Layer.merge(ConfigRepos.layer(configPaths), Secrets.layer(Global.Path.config)).pipe(
       Layer.provide(FnoxAge.layer("fnox")),
       Layer.provideMerge(ConfigRepoLock.layer),
       Layer.provide(NodeServices.layer),
@@ -300,25 +277,6 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
     );
   }
 
-  // New SSH masters must read the current token file. Existing connections after an RPC
-  // replacement still need a restart; applying the file never claims to rotate them. On
-  // Sprites 2 rotation owns the file, so the Config repo's token is never applied.
-  if (Option.isSome(config.sandboxTokenFile) && config.sandboxTransport !== "sprites-internal") {
-    yield* Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-
-      if (!(yield* fs.exists(path.join(Global.Path.config, "fnox.toml")))) return;
-      const status = yield* secrets.tokenStatus;
-
-      if (status.configured) yield* secrets.applyToken;
-    }).pipe(
-      Effect.provide(NodeFileSystem.layer),
-      Effect.catch(() =>
-        Effect.logWarning("Brain token could not be applied; previous token file retained"),
-      ),
-    );
-  }
-
   const recoveryContext = yield* Layer.build(
     ConfigRecovery.layer(configPaths, !(yield* Ref.get(configSyncFailed))).pipe(
       Layer.provide(Layer.succeed(ConfigRepos, configRepos)),
@@ -344,6 +302,12 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   const projectRouteTable = projectRoutes(yield* projectStore.load);
   const sandboxSshDirectory = path.join(lifecycleState, "sandbox-ssh");
 
+  const listed = (sandbox: string) => {
+    const entry = config.routes.sandboxes?.[sandbox];
+
+    return entry ? (entry.ssh ?? {}) : undefined;
+  };
+
   // Built in the server's scope: file backends (fs agents) close only when the Brain stops.
   const built = yield* Layer.build(
     Seams.layer({
@@ -351,14 +315,13 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
       dataDirectory: Global.Path.data,
       stateDirectory: Global.Path.state,
       files: agentFileBackend.pipe(Layer.provideMerge(SandboxFsAgent.layer(config.fsAgent))),
-      // Listed Sandboxes use their routes-file settings; Sandboxes Project creation made are
-      // reached with the Brain-owned ssh state, over the configured network.
-      transports: spriteTransports({
-        kind: config.sandboxTransport,
-        directory: sandboxSshDirectory,
-        listed: (sandbox) => config.routes.sandboxes?.[sandbox]?.ssh,
-        provisioned: config.lifecycle.provisioner === "sprites",
-      }),
+      // Listed Sandboxes use their routes-file settings (their name as the ssh host by default).
+      // Sandboxes Sprites provisioning made are reached with the Brain-owned ssh state over the
+      // internal network; a local fixture's are plain ssh hosts too.
+      transports:
+        config.lifecycle.provisioner === "sprites"
+          ? spriteTransports({ directory: sandboxSshDirectory, listed })
+          : SandboxTransports.layer(listed, SPRITES_INTERNAL_PATH),
       brainPluginGuard: config.pluginGuard,
     }),
   );
@@ -432,8 +395,8 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   const provisioner = provisioning.provisioner;
   const tokenWarning = yield* Ref.make<string | undefined>(undefined);
 
-  // Sprites 2 child tokens expire; Sprites 1 tokens do not report an expiry this way.
-  if (Option.isSome(provisioning.sprites) && config.sandboxTransport === "sprites-internal")
+  // The Brain's child token expires; warn before it does.
+  if (Option.isSome(provisioning.sprites))
     yield* Effect.forkScoped(
       watchTokenExpiry(tokenWarning).pipe(Effect.provide(provisioning.sprites.value)),
     );
@@ -545,7 +508,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
       Layer.provideMerge(TaskHolds.layer()),
       Layer.provide(
         Option.isSome(config.spriteApi)
-          ? SpriteHolds.layerFor(config.spriteHolds, config.spriteApi.value)
+          ? SpriteHolds.layerKeepAwake(config.spriteApi.value)
           : SpriteHolds.layerNone,
       ),
       Layer.provide(

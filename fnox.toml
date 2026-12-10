@@ -5,15 +5,7 @@ type = "keychain"
 service = "fnox"
 
 [secrets]
-SPRITE_SPIKE_TOKEN= { provider = "keychain", value = "SPRITE_SPIKE_TOKEN" }
-TIGRIS_PROBE_AWS_ACCESS_KEY_ID= { provider = "keychain", value = "TIGRIS_PROBE_AWS_ACCESS_KEY_ID" }
-SPRITE_TOKEN= { provider = "keychain", value = "SPRITE_TOKEN" }
-SPRITES_TOKEN= { provider = "keychain", value = "SPRITES_TOKEN" }
 BRAIN_PASSWORD = { provider = "keychain", value = "REMOTE_OPENCODE_BRAIN_PASSWORD" }
-# Exec-capable Brain token for the Worker's optional Config recovery; the relay no longer uses it.
-BRAIN_SPRITE_TOKEN = { provider = "keychain", value = "SPRITE_TOKEN" }
 # The relay's proxy-only Sprites 2 child (ticket 64); `sprites-tokens.ts rotate relay --keychain` writes it.
-# A separate item on purpose: rotation must never overwrite SPRITE_TOKEN.
 BRAIN_RELAY_TOKEN = { provider = "keychain", value = "REMOTE_OPENCODE_BRAIN_RELAY_TOKEN", description = "Sprites 2 relay child token" }
-SANDBOX_SPRITE_TOKEN = { provider = "keychain", value = "SPRITE_TOKEN" }
 SPRITES2_TOKEN= { provider = "keychain", value = "SPRITES2_TOKEN", description = "Sprites 2" }

@@ -7,7 +7,6 @@ import { Sprites, SpritesSdk, type ExecResult } from "@remote-opencode/sprites";
 import { Effect, Layer } from "effect";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import type { FsAgentPackage } from "../src/files/sandbox-fs-agent.ts";
-import { sandboxSshConfig } from "../src/routing/sprites-transport.ts";
 import {
   fsAgentCheck,
   infraSetup,
@@ -70,37 +69,7 @@ const answer = (name: string, argv: readonly string[]): ExecResult => {
 
 let directories = 0;
 
-const production = () => {
-  const directory = path.join(root, `ssh-${++directories}`);
-
-  return {
-    directory,
-    layer: SandboxProvisioner.layer({
-      directory,
-      organization: "org",
-      tokenFile: "/run/brain/sandbox-token",
-      sprite: "/usr/local/bin/sprite",
-    }).pipe(
-      Layer.provide(
-        Sprites.layerWithSdk({ prefix: "sbx-" }).pipe(
-          Layer.provide(
-            SpritesSdk.layerTest({
-              sprites: ["sbx-one", "sbx-two", "sbx-broken"].map((name) => ({
-                id: name,
-                name,
-                labels: [],
-              })),
-              exec: answer,
-            }),
-          ),
-        ),
-      ),
-      Layer.provide(NodeServices.layer),
-    ),
-  };
-};
-
-/** The Sprites 2 Layer over an in-memory organisation that the test can read. */
+/** The Layer over an in-memory organisation that the test can read. */
 const internal = (
   labels: readonly string[] = ["ro-sandbox"],
   options: {
@@ -130,7 +99,7 @@ const internal = (
     directory,
     sdk,
     layer: (shared: Layer.Layer<SpritesSdk>, fsAgent: FsAgentPackage = options.fsAgent ?? AGENT) =>
-      SandboxProvisioner.layerInternal({
+      SandboxProvisioner.layer({
         directory,
         sandboxLabel: "ro-sandbox",
         template: "sbx-template",
@@ -149,9 +118,8 @@ const run = <A, E>(
 ) => Effect.runPromise(effect.pipe(Effect.provide(layer)));
 
 const contract: readonly [string, () => Layer.Layer<SandboxProvisioner>][] = [
-  ["layer", () => production().layer],
   [
-    "layerInternal",
+    "layer",
     () => {
       const fixture = internal();
 
@@ -168,11 +136,11 @@ describe.each(contract)("SandboxProvisioner.%s", (_, layer) => {
       Effect.gen(function* () {
         const provisioner = yield* SandboxProvisioner;
 
-        yield* provisioner.create("sbx-new", ["remote-opencode"]);
+        yield* provisioner.create("sbx-new");
         yield* provisioner.connect("sbx-new");
         yield* provisioner.connect("sbx-new");
 
-        return yield* provisioner.create("sbx-new", []).pipe(Effect.flip);
+        return yield* provisioner.create("sbx-new").pipe(Effect.flip);
       }),
     );
 
@@ -181,88 +149,6 @@ describe.each(contract)("SandboxProvisioner.%s", (_, layer) => {
 });
 
 describe("SandboxProvisioner.layer", () => {
-  test("authorizes only the Brain's public key and pins the Sandbox's host key", async () => {
-    const { directory, layer } = production();
-
-    execs.length = 0;
-    await run(
-      layer,
-      Effect.flatMap(SandboxProvisioner, (provisioner) => provisioner.connect("sbx-one")),
-    );
-
-    const [call] = execs;
-    const publicKey = readFileSync(path.join(directory, "id_ed25519.pub"), "utf8").trim();
-
-    expect(call?.name).toBe("sbx-one");
-    expect(call?.argv.slice(0, 2)).toEqual(["bash", "-c"]);
-    expect(call?.argv.slice(3)).toEqual(["infra-setup", publicKey]);
-    expect(call?.argv.join(" ")).not.toContain("PRIVATE KEY");
-    expect(statSync(path.join(directory, "id_ed25519")).mode & 0o077).toBe(0);
-
-    expect(readFileSync(path.join(directory, "known_hosts", "sbx-one"), "utf8")).toBe(
-      `sbx-one ${HOST_KEY}\n`,
-    );
-
-    const host = readFileSync(path.join(directory, "hosts", "sbx-one.conf"), "utf8");
-
-    expect(host).toContain("StrictHostKeyChecking yes");
-    expect(host).toContain(`ProxyCommand ${path.join(directory, "proxy")} %n`);
-    expect(readFileSync(sandboxSshConfig(directory), "utf8")).toBe(
-      `Include ${path.join(directory, "hosts")}/*.conf\n`,
-    );
-
-    const proxy = readFileSync(path.join(directory, "proxy"), "utf8");
-
-    expect(proxy).toContain("'/usr/local/bin/sprite' proxy -o 'org' -s \"$1\" -W :2222");
-    expect(proxy).toContain("cat '/run/brain/sandbox-token'");
-    expect(statSync(path.join(directory, "proxy")).mode & 0o777).toBe(0o700);
-  });
-
-  test("ssh config resolves to the Sandbox through the proxy", async () => {
-    const { directory, layer } = production();
-
-    await run(
-      layer,
-      Effect.flatMap(SandboxProvisioner, (provisioner) => provisioner.connect("sbx-two")),
-    );
-
-    const resolved = execFileSync("ssh", ["-G", "-F", sandboxSshConfig(directory), "sbx-two"], {
-      encoding: "utf8",
-    });
-
-    expect(resolved).toContain("port 2222");
-    expect(resolved).toContain("user sprite");
-    expect(resolved).toContain(`proxycommand ${path.join(directory, "proxy")} %n`);
-    expect(resolved).toContain("hostkeyalias sbx-two");
-  });
-
-  test("a failed infrastructure setup is a credential-safe failure with nothing written", async () => {
-    const { directory, layer } = production();
-
-    const error = await run(
-      layer,
-      Effect.flatMap(SandboxProvisioner, (provisioner) => provisioner.connect("sbx-broken")).pipe(
-        Effect.flip,
-      ),
-    );
-
-    expect(error.reason).toBe("Sandbox ssh setup failed (exit 100)");
-    expect(existsSync(path.join(directory, "hosts", "sbx-broken.conf"))).toBe(false);
-  });
-
-  test("refuses names outside the Sandbox prefix", async () => {
-    const error = await run(
-      production().layer,
-      Effect.flatMap(SandboxProvisioner, (provisioner) => provisioner.create("brain-x", [])).pipe(
-        Effect.flip,
-      ),
-    );
-
-    expect(error.reason).toBe("The Sprite could not be created");
-  });
-});
-
-describe("SandboxProvisioner.layerInternal", () => {
   /** Runs `body` with the Layer and the SDK it shares, so the test reads the organisation. */
   const withInternal = async <A, E>(
     body: Effect.Effect<A, E, SandboxProvisioner | SpritesSdk>,
@@ -288,7 +174,7 @@ describe("SandboxProvisioner.layerInternal", () => {
         const provisioner = yield* SandboxProvisioner;
         const sdk = yield* SpritesSdk;
 
-        yield* provisioner.create("sbx-new", ["remote-opencode"]);
+        yield* provisioner.create("sbx-new");
         yield* provisioner.connect("sbx-new");
         yield* provisioner.connect("sbx-new");
 
@@ -308,14 +194,13 @@ describe("SandboxProvisioner.layerInternal", () => {
 
     const setup = execs.find((call) => call.name === "sbx-new")?.argv[2] ?? "";
 
-    expect(setup).toBe(infraSetup("internal"));
-    expect(setup).toContain("listen_address=0.0.0.0");
+    expect(setup).toBe(infraSetup());
+    expect(setup).toContain("ListenAddress 0.0.0.0");
     expect(setup).not.toContain("sprite-env services create");
     expect(readFileSync(path.join(directory, "known_hosts", "sbx-new"), "utf8")).toBe(
       `sbx-new ${HOST_KEY}\n`,
     );
     expect(existsSync(path.join(directory, "proxy"))).toBe(false);
-    expect(existsSync(sandboxSshConfig(directory))).toBe(false);
   });
 
   test("builds and checkpoints the template once, then forks every Sandbox from it", async () => {
@@ -326,7 +211,7 @@ describe("SandboxProvisioner.layerInternal", () => {
         const provisioner = yield* SandboxProvisioner;
         const sdk = yield* SpritesSdk;
 
-        yield* Effect.all([provisioner.create("sbx-a", []), provisioner.create("sbx-b", [])], {
+        yield* Effect.all([provisioner.create("sbx-a"), provisioner.create("sbx-b")], {
           concurrency: 2,
         });
 
@@ -356,17 +241,17 @@ describe("SandboxProvisioner.layerInternal", () => {
         // A checkpoint someone else made is never pruned.
         yield* sdk.checkpoint("sbx-template", "v1");
         yield* Effect.provide(
-          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-a", [])),
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-a")),
           fixture.layer(Layer.succeed(SpritesSdk, sdk)),
         );
         yield* Effect.provide(
-          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-b", [])),
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-b")),
           fixture.layer(Layer.succeed(SpritesSdk, sdk), next),
         );
         const afterSecond = yield* sdk.listCheckpoints("sbx-template");
 
         yield* Effect.provide(
-          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-c", [])),
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-c")),
           fixture.layer(Layer.succeed(SpritesSdk, sdk), { ...next, version: "1.2.5" }),
         );
 
@@ -391,7 +276,7 @@ describe("SandboxProvisioner.layerInternal", () => {
 
     const { result } = await withInternal(
       Effect.gen(function* () {
-        const error = yield* (yield* SandboxProvisioner).create("sbx-new", []).pipe(Effect.flip);
+        const error = yield* (yield* SandboxProvisioner).create("sbx-new").pipe(Effect.flip);
 
         return { error, checkpoints: yield* (yield* SpritesSdk).listCheckpoints("sbx-template") };
       }),
@@ -405,13 +290,13 @@ describe("SandboxProvisioner.layerInternal", () => {
 
   test("refuses to create without the labelled template", async () => {
     const missing = await withInternal(
-      Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new", [])).pipe(Effect.flip),
+      Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new")).pipe(Effect.flip),
       ["ro-sandbox"],
       { template: false },
     );
 
     const unlabelled = await withInternal(
-      Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new", [])).pipe(Effect.flip),
+      Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new")).pipe(Effect.flip),
       ["other"],
     );
 
@@ -456,6 +341,23 @@ describe("SandboxProvisioner.layerInternal", () => {
     expect(statSync(path.join(directory, "known_hosts", "sbx-one")).mode & 0o077).toBe(0);
   });
 
+  test("authorizes only the Brain's public key", async () => {
+    execs.length = 0;
+
+    const { directory } = await withInternal(
+      Effect.flatMap(SandboxProvisioner, (provisioner) => provisioner.connect("sbx-one")),
+    );
+
+    const [call] = execs;
+    const publicKey = readFileSync(path.join(directory, "id_ed25519.pub"), "utf8").trim();
+
+    expect(call?.name).toBe("sbx-one");
+    expect(call?.argv.slice(0, 2)).toEqual(["bash", "-c"]);
+    expect(call?.argv.slice(3)).toEqual(["infra-setup", publicKey]);
+    expect(call?.argv.join(" ")).not.toContain("PRIVATE KEY");
+    expect(statSync(path.join(directory, "id_ed25519")).mode & 0o077).toBe(0);
+  });
+
   test("a failed setup pins nothing", async () => {
     const fixture = internal();
 
@@ -473,16 +375,10 @@ describe("SandboxProvisioner.layerInternal", () => {
 
 describe("infrastructure setup script", () => {
   test("is valid bash", () => {
-    expect(() => execFileSync("bash", ["-n"], { input: infraSetup("loopback") })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: templateSetup(AGENT) })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: fsAgentCheck(AGENT) })).not.toThrow();
-    expect(() => execFileSync("bash", ["-n"], { input: infraSetup("internal") })).not.toThrow();
+    expect(() => execFileSync("bash", ["-n"], { input: infraSetup() })).not.toThrow();
     expect(() => execFileSync("bash", ["-n"], { input: SSHD_START })).not.toThrow();
-  });
-
-  test("guards .bashrc bind lines only on Sprites 1, whose image has them", () => {
-    expect(infraSetup("loopback")).toContain("bind /");
-    expect(infraSetup("internal")).not.toContain(".bashrc");
   });
 
   test("the template carries tools only: no key, sshd config or service", () => {

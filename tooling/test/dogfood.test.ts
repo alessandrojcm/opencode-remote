@@ -194,33 +194,23 @@ test("Brain runtime staging contains emitted code and manifests, never source or
   expect(existsSync(path.join(staged, "worker", "src"))).toBe(false);
 });
 
-test("operator SSH sends only a public key and launches the TUI against the embedded server", () => {
+test("operator setup installs only the TUI launcher, against the embedded server", () => {
   const root = fixture();
   const uploaded: string[] = [];
 
   const command: Command = (program, args) => {
-    if (program === "ssh-keygen") {
-      const key = args.at(-1)!;
-      writeFileSync(key, "private-key", { mode: 0o600 });
-      writeFileSync(`${key}.pub`, "ssh-ed25519 AAAATESTKEY test");
-    }
-
-    if (program === "which") return "/usr/local/bin/sprite";
+    if (program === "ssh-keygen") throw new Error("no operator key");
 
     if (args[0] === "file") uploaded.push(args.at(-2)!);
 
-    return args.at(-1)?.includes(".pub") ? "ssh-ed25519 AAAATESTKEY test" : "";
+    return "";
   };
 
   prepareOperator(command, selected, root);
-  expect(uploaded).toContain(path.join(root, ".dogfood", "operator-key.pub"));
-  expect(uploaded).not.toContain(path.join(root, ".dogfood", "operator-key"));
-  const launcher = readFileSync(path.join(root, ".dogfood", "dogfood"), "utf8");
-  expect(launcher).toContain("--server http://127.0.0.1:4096");
-  expect(launcher).not.toContain("--standalone");
-  const ssh = readFileSync(path.join(root, ".dogfood", "ssh-config"), "utf8");
-  expect(ssh).toContain("StrictHostKeyChecking yes");
-  expect(ssh).toContain("HostKeyAlias brain-dogfood");
+  const launcher = path.join(root, ".dogfood", "sprites-2", "dogfood");
+  expect(uploaded).toEqual([launcher]);
+  expect(readFileSync(launcher, "utf8")).toContain("--server http://127.0.0.1:4096");
+  expect(readFileSync(launcher, "utf8")).not.toContain("--standalone");
 });
 
 test("bootstrap preserves existing Working copies, pins SSH host keys and never forwards tokens to Sandbox", () => {
@@ -245,9 +235,6 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
   const result = provision(command, selected, state, runtimeFixture(), "private-token");
   expect(result.digest).toMatch(/^[a-f0-9]{64}$/);
   expect(JSON.stringify(calls.map((call) => call.args))).not.toContain("private-token");
-  const secrets = calls.filter((call) => call.input === "private-token");
-  expect(secrets).toHaveLength(1);
-  expect(secrets[0]?.args).toContain(selected.brain);
   const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
   expect(lines).toContain(`if [ ! -e '${selected.directory}' ]; then`);
   expect(lines).not.toContain("git reset");
@@ -393,7 +380,7 @@ test("Brain Service entrypoint fails closed when its runtime or credential files
   expect(result.stderr).toContain("Brain bootstrap prerequisite is missing");
 });
 
-test("Brain Service entrypoint passes the recorded organisation for Project creation", () => {
+test("Brain Service entrypoint passes the Brain's token file and routes", () => {
   const home = fixture();
   const config = path.join(home, ".config", "remote-opencode-dogfood");
   const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
@@ -402,13 +389,12 @@ test("Brain Service entrypoint passes the recorded organisation for Project crea
 
   for (const file of ["routes.json", "brain-password", "sandbox-token"])
     writeFileSync(path.join(config, file), "x");
-  writeFileSync(path.join(config, "sprites-org"), "example-org");
   // The entrypoint puts ~/.local/bin first; a no-op mkdir keeps it off this machine's /srv.
   mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
   writeFileSync(path.join(home, ".local", "bin", "mkdir"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   writeFileSync(
     path.join(bin, "brain-service"),
-    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SPRITES_ORG" "$BRAIN_SPRITE_CLI"\n',
+    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SANDBOX_TOKEN_FILE" "$BRAIN_ROUTES"\n',
     { mode: 0o700 },
   );
 
@@ -417,52 +403,14 @@ test("Brain Service entrypoint passes the recorded organisation for Project crea
     env: { ...process.env, HOME: home },
   });
 
-  expect(result.stdout).toBe(`example-org|${home}/.local/bin/sprite`);
+  expect(result.stdout).toBe(`${config}/sandbox-token|${config}/routes.json`);
 });
 
-test("SSH Service startup recreates volatile state and reconciles a stopped definition", () => {
-  const root = fixture();
-  const bin = path.join(root, "bin");
-  const config = path.join(root, "config");
-  const log = path.join(root, "services.log");
-  mkdirSync(bin);
-  writeFileSync(path.join(bin, "sudo"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
-  writeFileSync(
-    path.join(bin, "sprite-env"),
-    `#!/bin/sh
-if [ "$2" = list ]; then
-  printf '%s\\n' '[{"name":"sshd","state":{"status":"stopped"}}]'
-else
-  printf '%s\\n' "$*" >> '${log}'
-fi
-`,
-    { mode: 0o700 },
-  );
-  execFileSync("bash", [path.resolve("tooling/dogfood/setup-sshd.sh"), config], {
-    env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
-  });
-  const startup = readFileSync(path.join(config, "start-sshd.sh"), "utf8");
-  expect(startup).toContain("install -d -m 755 /run/sshd");
-  expect(startup).toContain('exec /usr/sbin/sshd -D -e -f "$1"');
-  // Every `sprite proxy` connection shares one source address, so penalties would block them all.
-  expect(readFileSync(path.join(config, "sshd_config"), "utf8")).toMatch(
-    /^PerSourcePenalties no$/m,
-  );
-  const commands = readFileSync(log, "utf8");
-  expect(commands).toContain("services delete sshd");
-  expect(commands).not.toContain("services stop sshd");
-  expect(commands).toContain(`/bin/bash,${config}/start-sshd.sh,${config}/sshd_config`);
-});
+const internal = settings({ DOGFOOD_ORG: "example-sprites-2" });
 
-const internal = settings({
-  DOGFOOD_ORG: "example-sprites-2",
-  DOGFOOD_TRANSPORT: "sprites-internal",
-});
-
-test("Sprites 2 targets are explicit, and an unknown transport is refused", () => {
-  expect(selected.transport).toBe("sprite-proxy");
-  expect(internal.transport).toBe("sprites-internal");
-  expect(() => settings({ DOGFOOD_TRANSPORT: "native-ssh" })).toThrow();
+test("the dogfood organisation defaults to the Sprites 2 one", () => {
+  expect(selected.organization).toBe("alessandro-cuppari-sprites-2");
+  expect(internal.organization).toBe("example-sprites-2");
 });
 
 test("Sprites 2 creates each Sprite with the label the org sshd grant joins", () => {
@@ -488,7 +436,6 @@ test("Sprites 2 reaches the Sandbox's sshd over the internal network, with no pr
   expect(config).toContain(`HostKeyAlias ${internal.sandbox}`);
   expect(config).toContain("ControlPath /tmp/ro-%C");
   expect(config).not.toContain("ProxyCommand");
-  expect(sshConfiguration(selected, "k").config).toContain("ProxyCommand");
 });
 
 test("Sprites 2 bootstrap keeps the root token local and installs the Brain's child through the admin tool", () => {
@@ -521,7 +468,7 @@ test("Sprites 2 bootstrap keeps the root token local and installs the Brain's ch
     ["rotate", "brain"],
   ]);
   const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
-  expect(lines).toContain("setup-sshd.sh '/home/sprite/.config/remote-opencode-dogfood' internal");
+  expect(lines).toContain("setup-sshd.sh '/home/sprite/.config/remote-opencode-dogfood'");
   expect(lines).toContain("sprite-env services create http ");
   expect(lines).not.toContain("sandbox-proxy");
   // Pushed files are root-owned on Sprites 2 until handed to the Sprite user.
@@ -551,7 +498,7 @@ test("an installed Brain child is not minted again by a rerun", () => {
   expect(programs.map((args) => args.at(-1))).toEqual(["setup"]);
 });
 
-test("Sprites 2 sshd listens for the internal network as a TCP Sprite service", () => {
+test("sshd listens for the internal network as a TCP Sprite service, with volatile state recreated", () => {
   const root = fixture();
   const bin = path.join(root, "bin");
   const config = path.join(root, "config");
@@ -561,42 +508,20 @@ test("Sprites 2 sshd listens for the internal network as a TCP Sprite service", 
   writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
     mode: 0o700,
   });
-  execFileSync("bash", [path.resolve("tooling/dogfood/setup-sshd.sh"), config, "internal"], {
+  execFileSync("bash", [path.resolve("tooling/dogfood/setup-sshd.sh"), config], {
     env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
   });
-  expect(readFileSync(path.join(config, "sshd_config"), "utf8")).toMatch(
-    /^ListenAddress 0\.0\.0\.0$/m,
-  );
+  const sshd = readFileSync(path.join(config, "sshd_config"), "utf8");
+  expect(sshd).toMatch(/^ListenAddress 0\.0\.0\.0$/m);
+  // Every internal-network connection shares one source address, so penalties would block them all.
+  expect(sshd).toMatch(/^PerSourcePenalties no$/m);
+  const startup = readFileSync(path.join(config, "start-sshd.sh"), "utf8");
+  expect(startup).toContain("install -d -m 755 /run/sshd");
+  expect(startup).toContain('exec /usr/sbin/sshd -D -e -f "$1"');
   const commands = readFileSync(log, "utf8");
   expect(commands).toContain("services create sshd");
   expect(commands).toContain("--port 2222 --protocol tcp");
   expect(commands).not.toContain("services delete");
-});
-
-test("Brain Service entrypoint selects the Sprites 2 transport and keep-awake holds from its recorded file", () => {
-  const home = fixture();
-  const config = path.join(home, ".config", "remote-opencode-dogfood");
-  const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
-  mkdirSync(config, { recursive: true });
-  mkdirSync(bin, { recursive: true });
-
-  for (const file of ["routes.json", "brain-password", "sandbox-token"])
-    writeFileSync(path.join(config, file), "x");
-  writeFileSync(path.join(config, "sandbox-transport"), "sprites-internal");
-  mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
-  writeFileSync(path.join(home, ".local", "bin", "mkdir"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
-  writeFileSync(
-    path.join(bin, "brain-service"),
-    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SANDBOX_TRANSPORT" "$BRAIN_SPRITE_HOLDS"\n',
-    { mode: 0o700 },
-  );
-
-  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
-    encoding: "utf8",
-    env: { ...process.env, HOME: home },
-  });
-
-  expect(result.stdout).toBe("sprites-internal|keep-awake");
 });
 
 test("deploy ownership comes from local state or DOGFOOD_OWNER, which must agree", () => {
@@ -756,7 +681,6 @@ test("the active release is read as a digest, and is absent before the first act
 test("the CLI reads the deploy token only for actions that reach a Sprite", () => {
   const environment = {
     ...process.env,
-    DOGFOOD_TRANSPORT: "sprites-internal",
     DOGFOOD_ORG: "example-sprites-2",
     SPRITES_DEPLOY_TOKEN_FILE: path.join(fixture(), "not-minted-yet"),
   };

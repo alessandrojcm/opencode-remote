@@ -1,13 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, expect, test } from "vite-plus/test";
 import { startHarness, type Harness } from "./harness.ts";
@@ -31,6 +23,8 @@ beforeAll(async () => {
         execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", key]);
       const recipients = keys.map((key) => readFileSync(`${key}.pub`, "utf8").trim());
       env.BRAIN_SANDBOX_TOKEN_FILE = path.join(root, "sandbox-token");
+      // The token file without Sprites provisioning: nothing here reaches the Sprites API.
+      env.BRAIN_SANDBOX_PROVISIONER = "none";
       writeFileSync(env.BRAIN_SANDBOX_TOKEN_FILE, "previous-local-token", { mode: 0o600 });
       git(root, "init", "--bare", "--initial-branch=main", bare);
       git(root, "clone", bare, repo);
@@ -80,7 +74,7 @@ beforeAll(async () => {
 
 afterAll(() => h?.stop());
 
-test("emitted brain.secrets RPC isolates Project storage and preserves system token handoff", async () => {
+test("emitted brain.secrets RPC isolates Project storage and leaves the Brain token to rotation", async () => {
   const secret = "integration-only-sensitive-value";
 
   const post = (method: string, input: { readonly [key: string]: string }) =>
@@ -208,18 +202,18 @@ test("emitted brain.secrets RPC isolates Project storage and preserves system to
   expect(calls).not.toContain(secret);
   expect(calls).not.toContain(other);
   const expiry = "2030-01-01T00:00:00.000Z";
+  // Rotation owns the Brain's token file: replacement is refused and the file is untouched.
   const replace = await post("replaceToken", { value: secret, expiresAt: expiry });
   expect(replace.status).toBe(200);
-  expect(replace.body).toEqual({ output: { ok: true } });
+  expect(replace.body).toMatchObject({
+    output: { ok: false, error: expect.stringContaining("rotate brain") },
+  });
   expect(replace.text).not.toContain(secret);
   const tokenFile = path.join(h.root, "sandbox-token");
-  expect(readFileSync(tokenFile, "utf8")).toBe(secret);
-  expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+  expect(readFileSync(tokenFile, "utf8")).toBe("previous-local-token");
   const status = await post("tokenStatus", {});
-  expect(status.text).toContain(expiry);
-  expect(status.text).toContain("restart-required");
-  expect(status.text).not.toContain(secret);
+  expect(status.body).toMatchObject({ output: { configured: true } });
   await h.restart();
-  expect(readFileSync(tokenFile, "utf8")).toBe(secret);
+  expect(readFileSync(tokenFile, "utf8")).toBe("previous-local-token");
   expect(h.output()).not.toContain(secret);
 }, 60000);

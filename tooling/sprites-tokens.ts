@@ -13,6 +13,7 @@ import {
 } from "@remote-opencode/sprites";
 import { type Duration, Effect, Layer, Option, Redacted, Result, Schedule, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { rootToken } from "./sprites-root-token.ts";
 
 /**
  * Sprites 2 credential administration with the root token (ticket 64):
@@ -754,7 +755,7 @@ export const readDeployToken = Effect.fn("SpritesTokens.readDeployToken")(functi
 export const presentedToken = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
   argv[0] === "health"
     ? readDeployToken(environment)
-    : Option.match(Option.fromNullishOr(environmentRoot(environment)), {
+    : Option.match(Option.fromNullishOr(rootToken(environment)), {
         onNone: () =>
           Effect.fail(
             new AdminError({
@@ -784,9 +785,4 @@ if (import.meta.main) {
     console.error(outcome.failure.reason);
     process.exitCode = 1;
   }
-}
-
-/** The root token: CI's `SPRITES2_ROOT_TOKEN`, else the operator's fnox `SPRITES2_TOKEN`. */
-export function environmentRoot(environment: NodeJS.ProcessEnv) {
-  return environment.SPRITES2_ROOT_TOKEN || environment.SPRITES2_TOKEN || undefined;
 }

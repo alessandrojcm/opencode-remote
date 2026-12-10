@@ -160,18 +160,18 @@ The offline bundle test executes emitted JavaScript in workerd/Miniflare with an
 injected outbound HTTP service. The opt-in live smoke creates a uniquely named
 `sbx-ticket65-*`, checks REST and WebSocket exec on Node (stdin, stderr and a
 nonzero exit, through `NodeSocket.layerWebSocketConstructor`) and REST and
-fetch-upgrade exec from the emitted workerd bundle. With a Sprites 2 (macaroon) token it then holds and
+fetch-upgrade exec from the emitted workerd bundle. It then holds and
 releases a keep-awake lease, replaces labels, creates a TCP service, checkpoints
 and forks, creates cluster and org grants, mints a child token, reads it back as
 that child, revokes it and checks it is refused. Cleanup revokes, deletes and
 destroys everything the run made, even on failure, and reports anything left.
-Run it against the Sprites 2 org:
+It reads the root token `SPRITES2_TOKEN` and refuses any other kind:
 
 ```sh
-mise exec -- fnox --no-daemon exec -- bash -c 'SPRITE_TOKEN="$SPRITES2_TOKEN" pnpm --filter @remote-opencode/sprites test:live'
+mise exec -- fnox --no-daemon exec -- pnpm --filter @remote-opencode/sprites test:live
 ```
 
-With a Sprites 1 token the Sprites 2 section reports `skipped`. It consumes two
+It consumes two
 creation slots and real Sprite resources. Credentials travel only in memory; no
 token is printed or written into the bundle, and failures print only the step and
 `SpritesError` code. This checks our integration, not Fly's restricted-token

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeServices } from "@effect/platform-node";
@@ -47,10 +47,7 @@ test.each(["main", "recovery-active-test"] as const)(
     if (branch !== "main") git(repo, "switch", "-c", branch, "--track", "origin/main");
     git(repo, "config", "remote.origin.push", "refs/heads/unrelated:refs/heads/unrelated");
 
-    const tokenFile = path.join(root, "sandbox-token");
-    writeFileSync(tokenFile, "old-token", { mode: 0o644 });
-
-    const layer = Secrets.layer(repo, tokenFile).pipe(
+    const layer = Secrets.layer(repo).pipe(
       Layer.provide(FnoxAge.layer(binary)),
       Layer.provide(ConfigRepoLock.layer),
       Layer.provide(NodeServices.layer),
@@ -110,45 +107,11 @@ test.each(["main", "recovery-active-test"] as const)(
       expect(await runtime.runPromise(Effect.flatMap(Secrets, (service) => service.names))).toEqual(
         [],
       );
-      const expiresAt = "2030-01-01T00:00:00.000Z";
-      await runtime.runPromise(
-        Effect.flatMap(Secrets, (service) =>
-          service.replaceToken(Redacted.make(secret), expiresAt),
-        ),
-      );
-      expect(
-        await runtime.runPromise(Effect.flatMap(Secrets, (service) => service.tokenStatus)),
-      ).toEqual({ configured: true, expiresAt, handoff: "restart-required" });
-      expect(readFileSync(path.join(repo, "fnox.toml"), "utf8")).not.toContain(secret);
-      expect(readFileSync(tokenFile, "utf8")).toBe(secret);
-      expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
-      writeFileSync(tokenFile, "old-token");
-      await runtime.runPromise(Effect.flatMap(Secrets, (service) => service.applyToken));
-      expect(readFileSync(tokenFile, "utf8")).toBe(secret);
-      const file = path.join(repo, "fnox.toml");
-      writeFileSync(
-        file,
-        readFileSync(file, "utf8").replace(key1, path.join(root, "missing-identity")),
-      );
-
-      const failure = await runtime.runPromise(
-        Effect.flatMap(Secrets, (service) => service.applyToken).pipe(Effect.flip),
-      );
-
-      expect(failure.reason).not.toContain(secret);
-      expect(readFileSync(tokenFile, "utf8")).toBe(secret);
       await expect(
         runtime.runPromise(
           Effect.flatMap(Secrets, (service) => service.set("SPRITE_TOKEN", Redacted.make(secret))),
         ),
-      ).rejects.toThrow("token replacement");
-      await expect(
-        runtime.runPromise(
-          Effect.flatMap(Secrets, (service) =>
-            service.replaceToken(Redacted.make(secret), "not-a-date"),
-          ),
-        ),
-      ).rejects.toThrow("Token expiry");
+      ).rejects.toThrow("rotate brain");
     } finally {
       await runtime.dispose();
       rmSync(root, { recursive: true, force: true });
@@ -219,13 +182,13 @@ test("refuses a missing upstream and preserves an encrypted commit after non-fas
   }
 });
 
-test("never applies the Config repo's token when rotation owns the token file", async () => {
+test("never applies the Config repo's token: rotation owns the token file", async () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "brain-secrets-rotation-"));
   const tokenFile = path.join(root, "sandbox-token");
   writeFileSync(tokenFile, "rotated-token", { mode: 0o600 });
 
   const runtime = ManagedRuntime.make(
-    Secrets.layer(root, tokenFile, "rotation").pipe(
+    Secrets.layer(root).pipe(
       Layer.provide(FnoxAge.layer("fnox")),
       Layer.provide(ConfigRepoLock.layer),
       Layer.provide(NodeServices.layer),

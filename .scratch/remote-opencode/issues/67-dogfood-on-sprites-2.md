@@ -1,7 +1,7 @@
 # Move the dogfood Brain and Sandbox to Sprites 2
 
 Type: task
-Status: open
+Status: resolved
 Blocked by: 64 (only its deployed-Worker check, which the phone check covers)
 Spec: [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)
 
@@ -24,8 +24,8 @@ Sprites 2 has no migration tool: we create new Sprites and copy what we need. Th
 
 ## Acceptance
 
-- [ ] The OpenCode app pairs and runs a Project turn on the Sprites 2 Brain. The Brain sleeps when idle and wakes from the phone.
-- [ ] No Sprites 1 dogfood resources remain once the User confirms the move.
+- [x] The OpenCode app pairs and runs a Project turn on the Sprites 2 Brain. The Brain sleeps when idle and wakes from the phone.
+- [x] No Sprites 1 dogfood resources remain once the User confirms the move.
 - [x] `mise exec -- pnpm run verify` passes.
 
 ## References
@@ -104,3 +104,14 @@ Then run `mise exec -- pnpm run infra:deploy`, with each secret injected from th
 2. The User pairs the phone (`pnpm run pair` with the Sprites 2 variables; the code lives 5 minutes) and checks a Project turn and wake from the phone. This also covers the deployed Worker path and the phone → `iad` latency measurement.
 3. Brain idle sleep: done in [69](69-idle-sleep.md) (both Sprites sleep ~2 min after last use; verified 2026-12-10).
 4. After the User confirms: destroy the Sprites 1 pair and retire `SPRITE_TOKEN` (not approved yet).
+
+### 2026-12-10: teardown and Sprites 1 cleanup done; resolved
+
+- **Phone check passed.** After logging in to a provider on the new Brain, the User ran turns from the phone through the relay. Idle sleep was already verified in [69](69-idle-sleep.md).
+- **Teardown.** `brain-dogfood`/`sbx-dogfood` in the Sprites 1 org `alessandro-cuppari` were destroyed; that org is empty. The Worker rollback to version `46e7a19e…` above no longer has a Brain to reach.
+- **Cleanup** (branch `sprites-1-cleanup`): `fnox.toml` no longer has `SPRITE_TOKEN`, `SPRITES_TOKEN`, `SPRITE_SPIKE_TOKEN`, `TIGRIS_PROBE_AWS_ACCESS_KEY_ID` or the `BRAIN_SPRITE_TOKEN`/`SANDBOX_SPRITE_TOKEN` aliases. The Brain lost the `sprite-proxy` transport, the Tasks API holds Layer, the Sprites 1 provisioner and its `.bashrc` guard, the Config-repo Brain token mode and the `BRAIN_SANDBOX_TRANSPORT`/`BRAIN_SPRITE_HOLDS`/`BRAIN_SPRITES_ORG`/`BRAIN_SPRITE_CLI` switches. The dogfood tooling targets the Sprites 2 org by default, with state only in `.dogfood/sprites-2/`. The User revokes the retired Sprites 1 token in the Fly dashboard.
+- Not measured: phone → `iad` latency through the relay.
+
+## Answer
+
+The dogfood Brain and Sandbox run in the Sprites 2 org `alessandro-cuppari-sprites-2`, behind the relay's proxy-only child token. The phone pairs and runs turns, both Sprites sleep about two minutes after last use, and the Sprites 1 pair is destroyed. Sprites 2 is the only path in the code.

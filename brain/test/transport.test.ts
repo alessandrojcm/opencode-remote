@@ -16,7 +16,6 @@ import { ConfigProvider, Effect, Exit, FileSystem, Layer, ManagedRuntime, Stream
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { BrainSpawner } from "../src/routing/spawner.ts";
 import {
-  SPRITE_PROXY_PATH,
   SPRITES_INTERNAL_PATH,
   spriteTransports,
   spritesInternalTarget,
@@ -158,10 +157,8 @@ transportContract("local", SandboxTransports.layerLocal);
 transportContract(
   "sprites-internal",
   spriteTransports({
-    kind: "sprites-internal",
     directory: "/brain/sandbox-ssh",
     listed: () => undefined,
-    provisioned: true,
     command: fake.command,
   }),
 );
@@ -171,10 +168,8 @@ describe("SandboxTransports: sprites-internal specifics", () => {
 
   const runtime = ManagedRuntime.make(
     spriteTransports({
-      kind: "sprites-internal",
       directory,
       listed: (sandbox) => (sandbox === "sbx-listed" ? { command: fake.command } : undefined),
-      provisioned: true,
       command: fake.command,
     }).pipe(Layer.provide(brain)),
   );
@@ -197,7 +192,7 @@ describe("SandboxTransports: sprites-internal specifics", () => {
     ).toEqual(["sshd--sbx-a.sprite.internal", "sbx-listed"]);
   });
 
-  test("every line and terminal gets the Sprites 2 tool PATH", async () => {
+  test("every line and terminal gets the Sprite image tool PATH", async () => {
     const before = fake.calls().length;
 
     await runtime.runPromise(run(transport("sbx-a"), "true"));
@@ -241,32 +236,6 @@ describe("SandboxTransports: sprites-internal specifics", () => {
       `UserKnownHostsFile=${directory}/known_hosts/sbx-p-1`,
     );
     expect(old.host).not.toBe(replacement.host);
-  });
-});
-
-describe("SandboxTransports: sprite-proxy", () => {
-  test("keeps routes-file settings and the Sprites 1 tool PATH", async () => {
-    const runtime = ManagedRuntime.make(
-      spriteTransports({
-        kind: "sprite-proxy",
-        directory: "/brain/sandbox-ssh",
-        listed: () => ({ command: fake.command }),
-        provisioned: true,
-      }).pipe(Layer.provide(brain)),
-    );
-
-    try {
-      const before = fake.calls().length;
-
-      await runtime.runPromise(run(runtime.runSync(SandboxTransports)("sbx-a"), "true"));
-
-      expect(fake.calls().slice(before)[0]).toEqual({
-        host: "sbx-a",
-        line: `export PATH="${[...SPRITE_PROXY_PATH, "$PATH"].join(":")}"; true`,
-      });
-    } finally {
-      await runtime.dispose();
-    }
   });
 });
 
