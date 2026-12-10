@@ -38,8 +38,8 @@ export const SANDBOX_SSH_PORT = 2222;
 
 /**
  * How long an idle ControlMaster stays after its last session. Over the internal network an
- * open connection holds the Sandbox awake, so this is also how long a Sandbox stays up after the
- * Brain's last session to it (it sleeps about 30 s after that).
+ * open connection holds both the Sandbox and the Brain awake, so this is also how long both stay
+ * up after the Brain's last session to the Sandbox (each sleeps about 30 s after that).
  */
 export const CONTROL_PERSIST_SECONDS = 60;
 
