@@ -20,6 +20,7 @@ import {
   DEPLOY_ACTIONS,
   deployMint,
   mintDeploy,
+  presentedToken,
   revokeDeploy,
   brainTokenSlot,
   relayMint,
@@ -465,6 +466,38 @@ describe("deploy token", () => {
     expect(revoked.size).toBe(1);
     expect(readFileSync(target, "utf8")).toBe("earlier");
     rmSync(path.dirname(target), { recursive: true, force: true });
+  });
+
+  test("health presents only the deploy token file, validated in one place", async () => {
+    const directory = mkdtempSync(path.join(os.tmpdir(), "deploy-token-"));
+    const file = path.join(directory, "deploy-token");
+
+    const presented = async (argv: readonly string[], environment: NodeJS.ProcessEnv) => {
+      const result = await Effect.runPromise(Effect.result(presentedToken(argv, environment)));
+
+      return Result.isSuccess(result) ? Redacted.value(result.success) : result.failure.reason;
+    };
+
+    const root = { SPRITES2_ROOT_TOKEN: "root" };
+
+    expect(await presented(["health"], { ...root })).toContain("absolute path");
+    expect(await presented(["health"], { ...root, SPRITES_DEPLOY_TOKEN_FILE: "token" })).toContain(
+      "absolute path",
+    );
+    expect(await presented(["health"], { ...root, SPRITES_DEPLOY_TOKEN_FILE: file })).toBe(
+      "SPRITES_DEPLOY_TOKEN_FILE must hold the deploy token",
+    );
+    writeFileSync(file, "  \n");
+    expect(await presented(["health"], { ...root, SPRITES_DEPLOY_TOKEN_FILE: file })).toBe(
+      "SPRITES_DEPLOY_TOKEN_FILE must hold the deploy token",
+    );
+    writeFileSync(file, "deploy-child\n");
+    expect(await presented(["health"], { ...root, SPRITES_DEPLOY_TOKEN_FILE: file })).toBe(
+      "deploy-child",
+    );
+    expect(await presented(["status"], { ...root, SPRITES_DEPLOY_TOKEN_FILE: file })).toBe("root");
+    expect(await presented(["status"], {})).toContain("is required");
+    rmSync(directory, { recursive: true, force: true });
   });
 
   test("health retries a cold Brain a bounded number of times", async () => {

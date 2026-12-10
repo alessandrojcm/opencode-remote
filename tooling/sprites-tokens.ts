@@ -630,7 +630,11 @@ const tokenReport = (name: string, info: TokenInfo) => ({
   maxSprites: info.maxSprites,
 });
 
-const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
+const program = (
+  argv: readonly string[],
+  environment: NodeJS.ProcessEnv,
+  presented: Redacted.Redacted<string>,
+) =>
   Effect.gen(function* () {
     const [command, target, ...flags] = argv;
     const value = yield* settings(environment);
@@ -689,16 +693,7 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
     if (command === "revoke" && target === "deploy")
       return yield* revokeDeploy(yield* deployTokenFile(environment), inspectWithPlatform);
 
-    if (command === "health") {
-      const file = yield* deployTokenFile(environment);
-
-      const token = yield* Effect.try({
-        try: () => Redacted.make(readFileSync(file, "utf8").trim()),
-        catch: () => new AdminError({ reason: "The deploy token file could not be read" }),
-      });
-
-      return yield* brainHealth(verifyRelay(value)(token));
-    }
+    if (command === "health") return yield* brainHealth(verifyRelay(value)(presented));
 
     if (command === "status") {
       const slot = yield* brainTokenSlot(value);
@@ -735,41 +730,59 @@ const program = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
     });
   });
 
+/** The deploy token in `SPRITES_DEPLOY_TOKEN_FILE`: absolute, readable and non-empty. */
+export const readDeployToken = Effect.fn("SpritesTokens.readDeployToken")(function* (
+  environment: NodeJS.ProcessEnv,
+) {
+  const file = yield* deployTokenFile(environment);
+
+  const missing = new AdminError({
+    reason: "SPRITES_DEPLOY_TOKEN_FILE must hold the deploy token",
+  });
+
+  const token = yield* Effect.try({
+    try: () => readFileSync(file, "utf8").trim(),
+    catch: () => missing,
+  });
+
+  if (token === "") return yield* missing;
+
+  return Redacted.make(token);
+});
+
+/** The token a command presents: `health` the deploy token (its file), never the root. */
+export const presentedToken = (argv: readonly string[], environment: NodeJS.ProcessEnv) =>
+  argv[0] === "health"
+    ? readDeployToken(environment)
+    : Option.match(Option.fromNullishOr(environmentRoot(environment)), {
+        onNone: () =>
+          Effect.fail(
+            new AdminError({
+              reason: "SPRITES2_ROOT_TOKEN (CI) or SPRITES2_TOKEN (fnox) is required",
+            }),
+          ),
+        onSome: (token) => Effect.succeed(Redacted.make(token)),
+      });
+
 if (import.meta.main) {
-  // `health` presents the deploy token (its file), never the root.
-  const health = process.argv[2] === "health";
+  const argv = process.argv.slice(2);
 
-  const presented = health
-    ? (() => {
-        try {
-          return readFileSync(process.env.SPRITES_DEPLOY_TOKEN_FILE ?? "", "utf8").trim();
-        } catch {
-          return "";
-        }
-      })()
-    : environmentRoot(process.env);
+  const outcome = await Effect.runPromise(
+    Effect.result(
+      Effect.gen(function* () {
+        const presented = yield* presentedToken(argv, process.env);
 
-  if (!presented) {
-    console.error(
-      health
-        ? "SPRITES_DEPLOY_TOKEN_FILE must hold the deploy token"
-        : "SPRITES2_ROOT_TOKEN (CI) or SPRITES2_TOKEN (fnox) is required",
-    );
+        return yield* program(argv, process.env, presented).pipe(
+          Effect.provide(SpritesSdk.layer(presented).pipe(Layer.provide(nodeExec))),
+        );
+      }),
+    ),
+  );
+
+  if (Result.isSuccess(outcome)) console.log(JSON.stringify(outcome.success, null, 2));
+  else {
+    console.error(outcome.failure.reason);
     process.exitCode = 1;
-  } else {
-    const outcome = await Effect.runPromise(
-      Effect.result(
-        program(process.argv.slice(2), process.env).pipe(
-          Effect.provide(SpritesSdk.layer(Redacted.make(presented)).pipe(Layer.provide(nodeExec))),
-        ),
-      ),
-    );
-
-    if (Result.isSuccess(outcome)) console.log(JSON.stringify(outcome.success, null, 2));
-    else {
-      console.error(outcome.failure.reason);
-      process.exitCode = 1;
-    }
   }
 }
 
