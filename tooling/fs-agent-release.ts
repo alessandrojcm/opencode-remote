@@ -317,10 +317,32 @@ function publishTarball(
   });
 }
 
+/**
+ * `FS_AGENT_PUBLISH_WAIT_MINUTES` lets a CI deploy wait for a publication running alongside it
+ * (the release workflow on the same merge) instead of racing it. Only "not published yet" is
+ * waited for; different published bytes or a registry error still fail at once.
+ */
+export function publicationWait(
+  environment: NodeJS.ProcessEnv,
+): Required<PublicationWaitOptions> | undefined {
+  const raw = environment.FS_AGENT_PUBLISH_WAIT_MINUTES;
+
+  if (raw === undefined || raw === "") return undefined;
+
+  const minutes = Number(raw);
+
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 120)
+    throw new Error("FS_AGENT_PUBLISH_WAIT_MINUTES must be a whole number of minutes, 1 to 120");
+
+  return { attempts: minutes * 2, intervalMs: 30_000 };
+}
+
 if (import.meta.main) {
   const artifact = await packFsAgent(process.cwd());
+  const wait = publicationWait(process.env);
 
-  if (!(await checkPublished(artifact)))
+  if (wait) await waitForPublication(artifact, NPM_REGISTRY, wait);
+  else if (!(await checkPublished(artifact)))
     throw new Error(`${artifact.name}@${artifact.version} is not published; release it first`);
 
   console.log(`Published fs agent matches the workspace: ${artifact.name}@${artifact.version}`);
