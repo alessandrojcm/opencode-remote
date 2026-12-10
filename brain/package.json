@@ -13,7 +13,7 @@
     "test:live:lifecycle": "vp test run --config test/live/lifecycle.config.ts"
   },
   "dependencies": {
-    "@alessandrojcm/remote-opencode-fs-agent": "workspace:0.3.0",
+    "@alessandrojcm/remote-opencode-fs-agent": "workspace:0.3.1",
     "@bgotink/kdl": "0.4.1",
     "@effect/platform-node": "4.1.0",
     "@opencode/core": "2.5.0",

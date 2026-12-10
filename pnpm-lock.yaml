@@ -235,7 +235,7 @@ importers:
   brain:
     dependencies:
       '@alessandrojcm/remote-opencode-fs-agent':
-        specifier: workspace:0.3.0
+        specifier: workspace:0.3.1
         version: link:../fs-agent
       '@bgotink/kdl':
         specifier: 0.4.1
