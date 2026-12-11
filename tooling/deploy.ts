@@ -14,17 +14,17 @@ import {
   settings,
   spriteToken,
   verify,
-} from "./dogfood/bootstrap.ts";
+} from "./deploy/bootstrap.ts";
 import {
   agentsRepository,
   syncAgentsConfig,
   trySyncAgentsConfig,
   type AgentsSync,
-} from "./dogfood/agents-config.ts";
+} from "./deploy/agents-config.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const selected = settings(process.env);
-const action = process.argv[2] ?? "plan";
+const action = process.argv[2];
 const state = path.join(localDirectory(root), "state.json");
 
 function reportAgentsSync(result: AgentsSync) {
@@ -39,7 +39,7 @@ function reportAgentsSync(result: AgentsSync) {
 /**
  * The `sprite` CLI (which reads `SPRITE_TOKEN`) acts with CI's short-lived deploy token (a file),
  * else the root token (fnox `SPRITES2_TOKEN`); it never reaches a Sprite. Only actions that reach
- * a Sprite select it, so the local `plan` and `digest` neither need nor read a token.
+ * a Sprite select it, so the local `digest` neither needs nor reads a token.
  */
 function selectSpriteToken() {
   const token = spriteToken(process.env);
@@ -49,28 +49,9 @@ function selectSpriteToken() {
 }
 
 try {
-  if (action !== "plan" && action !== "digest") selectSpriteToken();
+  if (action && action !== "digest") selectSpriteToken();
 
   switch (action) {
-    case "plan":
-      console.log(
-        JSON.stringify(
-          {
-            ...selected,
-            actions: [
-              "Create or verify ownership of two persistent Sprites (never destroy)",
-              "Install toolchains and key-only SSH; transfer only public SSH keys to Sandbox",
-              "Clone the committed source ref on Sandbox; preserve existing checkout on rerun",
-              "Install emitted Brain runtime, private credentials and Sprite Services",
-              "Clone or fast-forward the public agents-config into the Brain's ~/.agents (best effort)",
-              "Leave Cloudflare bindings, model auth and GitHub Connectors unchanged",
-            ],
-          },
-          null,
-          2,
-        ),
-      );
-      break;
     case "apply": {
       if (!process.env.SPRITE_TOKEN) throw new Error("SPRITES2_TOKEN is required");
       const owned = loadState(state, selected);
@@ -148,11 +129,11 @@ try {
       break;
     default:
       throw new Error(
-        "Usage: node tooling/dogfood.ts plan|apply|deploy|agents-sync|digest|active|rollback [<failed digest> [<replaced digest>]]|verify",
+        "Usage: node tooling/deploy.ts apply|deploy|agents-sync|digest|active|rollback [<failed digest> [<replaced digest>]]|verify",
       );
   }
 } catch (error) {
-  console.error(error instanceof Error ? error.message : "Dogfood bootstrap failed");
+  console.error(error instanceof Error ? error.message : "Deployment failed");
   console.error(
     "No automatic cleanup or destruction is performed. Retain .dogfood/sprites-2/state.json and rerun after correcting the failure.",
   );

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap the repeatable, non-secret base image for a dogfood Sprite.
+# Bootstrap the repeatable, non-secret base image for a deployment Sprite.
 set -euo pipefail
 
 usage() {

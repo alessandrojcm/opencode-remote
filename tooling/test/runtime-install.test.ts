@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vite-plus/test";
-import { runtimeInstallArgs, stageRuntime } from "../dogfood/bootstrap.ts";
+import { runtimeInstallArgs, stageRuntime } from "../deploy/bootstrap.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const roots: string[] = [];

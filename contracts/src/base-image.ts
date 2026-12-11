@@ -1,7 +1,7 @@
 /**
  * The base container image of the Brain and Sandbox Sprites (`images/base/`), built by the
  * `Base image` workflow and pinned here as `repository:tag@sha256:digest`. This is the only pin:
- * `tooling/sprites-tokens.ts` creates the Sandbox template and the dogfood hosts from it.
+ * `tooling/sprites-tokens.ts` creates the Sandbox template and the deployment hosts from it.
  *
  * `ref` is null until the first build on main is pinned; Sprites are then created from the
  * Sprites base image, as before. To bump it, copy the reference from the workflow run's summary

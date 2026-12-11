@@ -29,7 +29,7 @@ export const brainConfigState = "/srv/brain/config-state";
 const brainOwned = ["opencode.json", "blueprints"];
 
 export function agentsRepository(environment: NodeJS.ProcessEnv): string {
-  const repository = environment.DOGFOOD_AGENTS_REPOSITORY ?? defaultAgentsRepository;
+  const repository = environment.DEPLOY_AGENTS_REPOSITORY ?? defaultAgentsRepository;
 
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\.git)?$/.test(repository))
     throw new Error("The agents-config repository must be a credential-free GitHub HTTPS URL");

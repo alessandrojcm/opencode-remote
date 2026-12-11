@@ -5,7 +5,7 @@
 //
 // Reads the dogfood state from `.dogfood/sprites-2/`, opens the Brain's URL with the root token
 // (`SPRITES2_TOKEN` from fnox, or CI's `SPRITES2_ROOT_TOKEN`), reads the Brain password from the
-// Brain Sprite (the dogfood Brain's private file), asks the Brain for a single-use pairing code (5 minutes) and
+// Brain Sprite (the deployed Brain's private file), asks the Brain for a single-use pairing code (5 minutes) and
 // prints the link to paste into the OpenCode app's server field, plus a QR code for the app's
 // scanner. Nothing secret is printed except the one-time code inside the link and the QR code.
 import path from "node:path";
@@ -20,7 +20,7 @@ import {
   remote,
   run,
   settings,
-} from "./dogfood/bootstrap.ts";
+} from "./deploy/bootstrap.ts";
 import { rootToken } from "./sprites-root-token.ts";
 
 const PairingCode = Schema.Struct({ code: Schema.String, expires_in: Schema.Number });

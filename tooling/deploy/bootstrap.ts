@@ -42,6 +42,10 @@ export type State = typeof State.Type;
 export type Command = (program: string, args: readonly string[], input?: string) => string;
 
 export const home = "/home/sprite";
+
+// Host paths (`remote-opencode-dogfood`), the local `.dogfood/` state, the default Sprite names,
+// the Brain's `dogfood` launcher and the Sandbox's `dogfood` branch keep the deployment's former
+// name, so the existing Sprites and their ownership state keep working.
 export const configDirectory = `${home}/.config/remote-opencode-dogfood`;
 export const uploadDirectory = `${home}/remote-opencode-bootstrap`;
 export const runtimeDirectory = `${home}/remote-opencode-runtime`;
@@ -82,7 +86,7 @@ export const runtimeImportCheck =
   'await import("./fs-agent/dist/index.mjs"); await import("./brain/dist/sandbox-module.mjs");';
 
 /**
- * The dogfood pair in the Sprites organisation (`DOGFOOD_ORG`). The Brain reaches the Sandbox's
+ * The deployed Brain and Sandbox pair in the Sprites organisation (`DEPLOY_ORG`). The Brain reaches the Sandbox's
  * sshd, a TCP Sprite service, over the internal network through the org label grant. The
  * bootstrap labels both Sprites at creation, the Brain's file holds its `sbx-` child token (never
  * the root), and the Brain is the default `http` service, the only one the Sprite URL routes to.
@@ -91,13 +95,13 @@ export const runtimeImportCheck =
  */
 export function settings(environment: NodeJS.ProcessEnv): Settings {
   const value = Schema.decodeUnknownSync(Settings)({
-    organization: environment.DOGFOOD_ORG ?? "alessandro-cuppari-sprites-2",
-    brain: environment.DOGFOOD_BRAIN ?? "brain-dogfood",
-    sandbox: environment.DOGFOOD_SANDBOX ?? "sbx-dogfood",
+    organization: environment.DEPLOY_ORG ?? "alessandro-cuppari-sprites-2",
+    brain: environment.DEPLOY_BRAIN ?? "brain-dogfood",
+    sandbox: environment.DEPLOY_SANDBOX ?? "sbx-dogfood",
     repository:
-      environment.DOGFOOD_REPOSITORY ??
+      environment.DEPLOY_REPOSITORY ??
       "https://github.com/alessandrojcm/opencode-durable-objects.git",
-    ref: environment.DOGFOOD_REF ?? "HEAD",
+    ref: environment.DEPLOY_REF ?? "HEAD",
     directory: projectDirectory,
   });
 
@@ -105,7 +109,7 @@ export function settings(environment: NodeJS.ProcessEnv): Settings {
     if (!/^[a-z0-9][a-z0-9-]*$/.test(name)) throw new Error("Invalid organization or Sprite name");
 
   if (!value.brain.startsWith("brain-") || !value.sandbox.startsWith("sbx-"))
-    throw new Error("Dogfood names must use brain- and sbx- prefixes");
+    throw new Error("Deployment names must use brain- and sbx- prefixes");
 
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\.git)?$/.test(value.repository))
     throw new Error("Repository must be a credential-free GitHub HTTPS URL");
@@ -144,7 +148,7 @@ export function quote(value: string): string {
 
 export function loadState(file: string, selected: Settings, create = true): State {
   if (!existsSync(file)) {
-    if (!create) throw new Error("Existing dogfood ownership state is required for deploy");
+    if (!create) throw new Error("Existing deployment ownership state is required for deploy");
     const state = { ...selected, owner: randomUUID() };
     mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     writeFileSync(file, JSON.stringify(state, null, 2), { mode: 0o600, flag: "wx" });
@@ -155,7 +159,7 @@ export function loadState(file: string, selected: Settings, create = true): Stat
   const state = Schema.decodeUnknownSync(State)(JSON.parse(readFileSync(file, "utf8")));
 
   for (const key of ["organization", "brain", "sandbox", "repository", "directory"] as const)
-    if (state[key] !== selected[key]) throw new Error(`Dogfood state disagrees with ${key}`);
+    if (state[key] !== selected[key]) throw new Error(`Deployment state disagrees with ${key}`);
 
   if (!ownerPattern.test(state.owner)) throw new Error("Invalid ownership marker");
 
@@ -166,21 +170,21 @@ const ownerPattern = /^[a-f0-9-]{36}$/;
 
 /**
  * Ownership for `deploy` and `rollback`, which never create one: the local state file, else
- * `DOGFOOD_OWNER` (CI has no `.dogfood/`). Either way the remote marker must still match it.
+ * `DEPLOY_OWNER` (CI has no `.dogfood/`). Either way the remote marker must still match it.
  */
 export function ownedState(file: string, selected: Settings, environment: NodeJS.ProcessEnv) {
-  const owner = environment.DOGFOOD_OWNER?.trim();
+  const owner = environment.DEPLOY_OWNER?.trim();
 
   if (existsSync(file)) {
     const state = loadState(file, selected, false);
 
     if (owner && owner !== state.owner)
-      throw new Error("DOGFOOD_OWNER disagrees with the local ownership state");
+      throw new Error("DEPLOY_OWNER disagrees with the local ownership state");
 
     return state;
   }
 
-  if (!owner) throw new Error("Existing dogfood ownership state or DOGFOOD_OWNER is required");
+  if (!owner) throw new Error("Existing deployment ownership state or DEPLOY_OWNER is required");
 
   if (!ownerPattern.test(owner)) throw new Error("Invalid ownership marker");
 
@@ -207,7 +211,7 @@ export function spriteToken(environment: NodeJS.ProcessEnv): string | undefined 
 
 /** The digest `deploy` would activate for the local emitted build (its release directory name). */
 export function runtimeDigest(root: string): string {
-  const temp = mkdtempSync(path.join(os.tmpdir(), "dogfood-digest-"));
+  const temp = mkdtempSync(path.join(os.tmpdir(), "deploy-digest-"));
 
   try {
     return stageRuntime(root, path.join(temp, "runtime"));
@@ -526,7 +530,7 @@ export function activateRuntime(
 /** Update only an already-owned Brain; preserve Sandbox setup, routes, keys and credentials. */
 export function deployRuntime(command: Command, selected: Settings, state: State, root: string) {
   requireOwnedBrain(command, selected, state, "deploy to");
-  const temp = mkdtempSync(path.join(os.tmpdir(), "dogfood-deploy-"));
+  const temp = mkdtempSync(path.join(os.tmpdir(), "deploy-release-"));
 
   try {
     const runtime = path.join(temp, "runtime");
@@ -539,7 +543,7 @@ export function deployRuntime(command: Command, selected: Settings, state: State
       command,
       selected,
       selected.brain,
-      path.join(root, "tooling/dogfood/start-brain.sh"),
+      path.join(root, "tooling/deploy/start-brain.sh"),
       `${uploadDirectory}/start-brain.sh`,
     );
     activateRuntime(command, selected, `${releasesDirectory}/${digest}`, archiveDigest);
@@ -674,7 +678,7 @@ export function provision(
   const revision = command("git", ["rev-parse", "--verify", `${selected.ref}^{commit}`]);
 
   if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error("Source ref did not resolve to a commit");
-  const temp = mkdtempSync(path.join(os.tmpdir(), "dogfood-bootstrap-"));
+  const temp = mkdtempSync(path.join(os.tmpdir(), "deploy-bootstrap-"));
 
   try {
     const runtime = path.join(temp, "runtime");
@@ -709,7 +713,7 @@ export function provision(
           command,
           selected,
           host,
-          path.join(root, "tooling", "dogfood", script),
+          path.join(root, "tooling", "deploy", script),
           `${uploadDirectory}/${script}`,
         );
 
@@ -798,7 +802,7 @@ if (!ready) throw new Error('Brain readiness timed out');
 const file = await fetch('http://127.0.0.1:4096/api/fs/read/package.json', { headers, signal: AbortSignal.timeout(30000) });
 if (!file.ok || !(await file.text()).includes('remote-opencode')) throw new Error('Routed Project read failed');
 console.log('Authenticated Brain API, routed Project read and Sandbox SSH verified');
-const created = await fetch('http://127.0.0.1:4096/api/shell', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ command: 'pwd; test -z "\${SPRITE_TOKEN:-}" && printf DOGFOOD_NO_TOKEN' }), signal: AbortSignal.timeout(30000) });
+const created = await fetch('http://127.0.0.1:4096/api/shell', { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ command: 'pwd; test -z "\${SPRITE_TOKEN:-}" && printf DEPLOY_NO_TOKEN' }), signal: AbortSignal.timeout(30000) });
 if (!created.ok) throw new Error('Routed shell creation failed');
 const { data: { id } } = await created.json();
 let complete = false;
@@ -811,7 +815,7 @@ for (let attempt = 0; attempt < 60; attempt++) {
 if (!complete) throw new Error('Routed shell timed out');
 const output = await fetch('http://127.0.0.1:4096/api/shell/' + encodeURIComponent(id) + '/output', { headers, signal: AbortSignal.timeout(5000) });
 const { data: { output: text } } = await output.json();
-if (!text.includes('${selected.directory}') || !text.includes('DOGFOOD_NO_TOKEN')) throw new Error('Routed shell proof failed');
+if (!text.includes('${selected.directory}') || !text.includes('DEPLOY_NO_TOKEN')) throw new Error('Routed shell proof failed');
 await fetch('http://127.0.0.1:4096/api/shell/' + encodeURIComponent(id), { method: 'DELETE', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}' });
 console.log('Routed shell cwd and absent Sandbox Sprite token verified');
 `)}`,

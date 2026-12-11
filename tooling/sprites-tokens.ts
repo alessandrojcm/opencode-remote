@@ -22,7 +22,7 @@ import { rootToken } from "./sprites-root-token.ts";
  *   from the Brain's label to the Sandbox label, the Brain's label, and the labelled Sandbox
  *   template every Sandbox is forked from (the Brain builds and checkpoints its contents),
  *   created from the pinned base image (`BaseImage`).
- * - `create <name> <label>` creates one labelled Sprite from the pinned base image: the dogfood
+ * - `create <name> <label>` creates one labelled Sprite from the pinned base image: the deployment
  *   bootstrap's hosts.
  * - `rotate brain` mints the Brain's child token (`sbx-` only), checks it with `tokens/self`,
  *   writes it atomically to the Brain's token file (the Brain reads it before every call), checks
@@ -218,7 +218,7 @@ const HostName = Schema.String.check(Schema.isPattern(/^(brain|sbx)-[a-z0-9-]+$/
 
 /**
  * Creates `name`, labelled `label`, from the pinned base image; fails, creating nothing more,
- * when it exists. Only the root token may choose labels, so the dogfood bootstrap creates its
+ * when it exists. Only the root token may choose labels, so the deployment bootstrap creates its
  * hosts here.
  */
 export const createHost = Effect.fn("SpritesTokens.createHost")(function* (
@@ -594,7 +594,7 @@ export const relaySlot = (
 });
 
 /**
- * What a CI dogfood deploy does on the Brain Sprite, and nothing else: read it (its URL), exec
+ * What a CI Brain deploy does on the Brain Sprite, and nothing else: read it (its URL), exec
  * (`sprite exec`), fs (`sprite file push`) and proxy (`/healthz` through its private URL). It
  * names only the Brain, so it can neither create Sprites nor reach the Sandbox.
  */

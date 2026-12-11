@@ -1,6 +1,6 @@
-# Dogfood Sprite bootstrap scripts
+# Brain and Sandbox deployment
 
-Operator-only bootstrap for **one persistent Brain and one Sandbox**, before the
+Operator bootstrap and CI deploys for **one persistent Brain and one Sandbox**, before the
 Project lifecycle UI exists. This is not Alchemy state, a general Project lifecycle,
 or the future release pipeline. It never destroys a Sprite, resets a checkout,
 pushes Git branches, changes Connectors, or updates Cloudflare bindings.
@@ -12,9 +12,12 @@ org `alessandro-cuppari-sprites-2` (ticket 67), the default target. The `sprite`
 root `SPRITES2_TOKEN` from fnox:
 
 ```sh
-mise exec -- pnpm run dogfood:plan
-mise exec -- fnox --no-daemon exec -- pnpm run dogfood:apply   # or dogfood:deploy / dogfood:verify
+mise exec -- fnox --no-daemon exec -- pnpm run deploy:apply   # or deploy:verify
 ```
+
+The Sprites, their host paths (`~/.config/remote-opencode-dogfood/…`), the ignored local state
+(`.dogfood/`) and the Brain's `dogfood` launcher keep the deployment's former name, so the existing
+pair keeps working; they change only when the pair is replaced.
 
 `apply` first runs the full local `verify`. It then creates `brain-dogfood` and
 `sbx-dogfood`, installs the pinned toolchains, transfers an allowlisted emitted runtime to the
@@ -46,8 +49,8 @@ both Sprites sleep about two minutes after the Brain last used the Sandbox, once
 connected and nothing is held. An open terminal or a running remote command holds both. A
 sleeping Brain wakes through the relay, and the Sandbox on the Brain's next connection.
 
-Override `DOGFOOD_ORG`, `DOGFOOD_BRAIN`, `DOGFOOD_SANDBOX`, `DOGFOOD_REPOSITORY`,
-or `DOGFOOD_REF` explicitly when needed. Names must retain `brain-`/`sbx-` prefixes;
+Override `DEPLOY_ORG`, `DEPLOY_BRAIN`, `DEPLOY_SANDBOX`, `DEPLOY_REPOSITORY`,
+or `DEPLOY_REF` explicitly when needed. Names must retain `brain-`/`sbx-` prefixes;
 the repository URL must be credential-free GitHub HTTPS. The Project path is fixed
 at `/projects/remote-opencode`. No model/provider credentials are read from this
 machine or copied by the bootstrap.
@@ -70,18 +73,12 @@ deploys are unsupported.
 
 ## Update only the Brain runtime
 
-For an existing owned pair, use this instead of repeating host/Sandbox setup:
-
-```sh
-mise exec -- fnox --no-daemon exec -- pnpm run dogfood:deploy
-```
-
-This runs full local verification and checks the fs-agent artifact against its
-published version. It uploads the emitted runtime from the local working tree,
-installs production dependencies, checks runtime imports, and restarts only the
-Brain. Existing `.dogfood/sprites-2/state.json` (or `DOGFOOD_OWNER`) and the matching remote ownership marker
-are required. It does not update the Sandbox checkout/toolchain, routes, SSH keys
-or credentials. Do not deploy during an active turn.
+CI deploys the Brain runtime of an existing owned pair on every verified merge to `main`
+([CI deploys](#ci-deploys)), instead of repeating host/Sandbox setup. `deploy` uploads the emitted
+runtime from the built checkout, installs production dependencies, checks runtime imports, and
+restarts only the Brain. Existing `.dogfood/sprites-2/state.json` (or `DEPLOY_OWNER`) and the
+matching remote ownership marker are required. It does not update the Sandbox checkout/toolchain,
+routes, SSH keys or credentials. A deploy during an active turn interrupts it.
 
 Both `apply` and `deploy` check the fs-agent library and Sandbox module imports
 before marking a release ready or changing the active symlink, even for cached
@@ -89,40 +86,39 @@ releases. The deployed workspace root supplies Effect as a production dependency
 for the fs-agent library's optional peer; the standalone fs-agent CLI remains
 dependency-free. A failed import leaves the previous active release untouched.
 
-GitHub push.
-
 ### CI deploys
 
-Since ticket 70, `.github/workflows/deploy-dogfood.yml` runs this deploy for the pair
+Since ticket 70, `.github/workflows/deploy-brain.yml` runs this deploy for the pair
 after every successful `check.yml` push run on `main` (and on `workflow_dispatch`). It deploys the
 exact verified commit, and only while that commit is still `main`'s head. Deploys serialize and
 are never cancelled. The workflow skips until `sprites-admin` has variables `SPRITES_BRAIN` and
-`DOGFOOD_ORG` and secret `DOGFOOD_OWNER` ([infra README](../../infra/README.md#sprites-2-tokens)).
+`DEPLOY_ORG` and secret `DEPLOY_OWNER` ([infra README](../../infra/README.md#sprites-2-tokens)).
 
 The job builds without repeating `verify`, which `check.yml` already ran on that commit. Then it:
 
 1. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
    that bumps the pin waits for `fs-agent-release.yml` to publish it. Different published bytes
    still fail at once.
-2. Records the local build's digest (`node tooling/dogfood.ts digest`, which reads no token).
+2. Records the local build's digest (`node tooling/deploy.ts digest`, which reads no token).
 3. Mints a 30-minute token for the Brain Sprite only (`sprites-tokens.ts mint deploy`), writes it
    to `SPRITES_DEPLOY_TOKEN_FILE` and only then exports that path to later steps.
-4. Records the active release (`node tooling/dogfood.ts active`).
-5. Runs `node tooling/dogfood.ts deploy`, which activates the release and runs `dogfood:verify`.
+4. Records the active release (`node tooling/deploy.ts active`).
+5. Runs `node tooling/deploy.ts deploy`, which activates the release and runs `deploy:verify`.
 6. Checks `/healthz` through the private URL (`sprites-tokens.ts health`, with retries for a cold
    wake).
-7. On failure, runs `node tooling/dogfood.ts rollback <digest> <active>`, verifies again and fails
+7. On failure, runs `node tooling/deploy.ts rollback <digest> <active>`, verifies again and fails
    the run.
 8. Always revokes the token at the end.
 
-These commands also work locally with explicit inputs; no `sprite` login or `.dogfood/` state is
-needed:
+These commands also work locally with explicit inputs, for example to deploy while CI is down
+(`pnpm run verify && pnpm run fs-agent:check-published && node tooling/deploy.ts deploy`); no
+`sprite` login or `.dogfood/` state is needed:
 
 - `SPRITES_DEPLOY_TOKEN_FILE`: the `sprite` CLI uses this token instead of the root token.
-- `DOGFOOD_OWNER`: the ownership nonce, used when there is no local state file. If both are
+- `DEPLOY_OWNER`: the ownership nonce, used when there is no local state file. If both are
   present, they must agree.
 
-`node tooling/dogfood.ts digest` prints the release digest of the local build.
+`node tooling/deploy.ts digest` prints the release digest of the local build.
 
 Each activation records the release it replaced as `~/remote-opencode-runtime.previous`.
 Reactivating the active release keeps that record.
@@ -142,13 +138,13 @@ testing compatibility with this runtime.
 The Brain's OpenCode loads the User's public
 [agents-config](https://github.com/alessandrojcm/agents-config)
 ([ticket 72](../../.scratch/remote-opencode/issues/72-brain-personal-config.md)). Set
-`DOGFOOD_AGENTS_REPOSITORY` to a credential-free GitHub HTTPS URL to use another repository.
+`DEPLOY_AGENTS_REPOSITORY` to a credential-free GitHub HTTPS URL to use another repository.
 `deploy` and `apply` sync it before activating the release. If the sync fails, they print a
 warning (`::warning::` in CI), keep the previous config and carry on with the deploy. To resync on
 its own (same inputs as `deploy`, nonzero exit on failure):
 
 ```sh
-mise exec -- fnox --no-daemon exec -- pnpm run dogfood:agents-sync
+mise exec -- fnox --no-daemon exec -- pnpm run deploy:agents-sync
 ```
 
 On the Brain, the sync:
@@ -203,7 +199,7 @@ this is a one-off opt-in operation, not automatic bootstrap synchronization.
 ## Acceptance and recovery
 
 ```sh
-mise exec -- fnox --no-daemon exec -- pnpm run dogfood:verify
+mise exec -- fnox --no-daemon exec -- pnpm run deploy:verify
 ```
 
 This checks pinned-host-key Sandbox SSH, authenticated Brain readiness, a routed
@@ -258,7 +254,7 @@ API. Inspect `sprite-env services get http` and
 `/.sprite/logs/services/http.log`; the same command can restart the Service after
 a correction. Releases are under `~/remote-opencode-releases/`; the active link is
 `~/remote-opencode-runtime`, and the release it replaced is `~/remote-opencode-runtime.previous`.
-`node tooling/dogfood.ts rollback` switches to it and restarts the Brain; otherwise repoint the
+`node tooling/deploy.ts rollback` switches to it and restarts the Brain; otherwise repoint the
 link only to a known-good retained release and restart `http`, after checking database
 compatibility. No automatic reset,
 cleanup, backup or restore is promised. These persistent Sprites are intentionally

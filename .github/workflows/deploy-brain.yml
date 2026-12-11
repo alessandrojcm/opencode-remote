@@ -1,10 +1,10 @@
-# Deploys the dogfood Brain runtime after every verified push to main (ticket 70; interim until
+# Deploys the Brain runtime after every verified push to main (ticket 70; interim until
 # tickets 28 and 47). Only the Brain runtime: the Sandbox, routes, credentials and the relay
 # Worker are untouched, and Worker deploys stay manual (`infra:deploy`).
 # The root token lives only in the `sprites-admin` environment (deployment branches: main), and is
 # used only to mint and revoke a 30-minute deploy token limited to the Brain Sprite. This workflow
 # never runs on `pull_request`, and a `workflow_run` from a pull request's check is skipped.
-name: Deploy dogfood Brain
+name: Deploy Brain
 on:
   workflow_run:
     workflows: [Verify product scaffold]
@@ -15,7 +15,7 @@ permissions:
   contents: read
 concurrency:
   # Deploys serialize; a newer one waits rather than cancelling one mid-activation.
-  group: deploy-dogfood
+  group: deploy-brain
   cancel-in-progress: false
 jobs:
   # Environment variables and secrets are not visible to a job-level `if`, so a job inside the
@@ -34,7 +34,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - id: configured
-        run: echo "configured=${{ vars.SPRITES_BRAIN != '' && vars.DOGFOOD_ORG != '' && secrets.DOGFOOD_OWNER != '' }}" >> "$GITHUB_OUTPUT"
+        run: echo "configured=${{ vars.SPRITES_BRAIN != '' && vars.DEPLOY_ORG != '' && secrets.DEPLOY_OWNER != '' }}" >> "$GITHUB_OUTPUT"
       # Deploy exactly the commit the check verified, and only while it is still main's head: an
       # older commit whose check finished late must not replace a newer release.
       - id: sha
@@ -55,8 +55,8 @@ jobs:
     environment: sprites-admin
     timeout-minutes: 60
     env:
-      DOGFOOD_ORG: ${{ vars.DOGFOOD_ORG }}
-      DOGFOOD_BRAIN: ${{ vars.SPRITES_BRAIN }}
+      DEPLOY_ORG: ${{ vars.DEPLOY_ORG }}
+      DEPLOY_BRAIN: ${{ vars.SPRITES_BRAIN }}
       SPRITES_BRAIN: ${{ vars.SPRITES_BRAIN }}
     steps:
       - uses: actions/checkout@v6
@@ -91,7 +91,7 @@ jobs:
       # A separate assignment, so a failing digest stops the job instead of recording "".
       - id: release
         run: |
-          digest=$(node tooling/dogfood.ts digest)
+          digest=$(node tooling/deploy.ts digest)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       # The token file (outside the checkout; never in an env var, output or log) is exported to
       # later steps only once minting has written it. Revocation names the path itself.
@@ -107,16 +107,16 @@ jobs:
       # not roll back to the older release `.previous` still names.
       - id: replaced
         env:
-          DOGFOOD_OWNER: ${{ secrets.DOGFOOD_OWNER }}
+          DEPLOY_OWNER: ${{ secrets.DEPLOY_OWNER }}
         run: |
-          active=$(node tooling/dogfood.ts active)
+          active=$(node tooling/deploy.ts active)
           echo "digest=$active" >> "$GITHUB_OUTPUT"
-      # deploy checks the remote ownership marker against DOGFOOD_OWNER, activates the release,
-      # restarts the Brain and runs the authenticated readiness check (`dogfood:verify`).
+      # deploy checks the remote ownership marker against DEPLOY_OWNER, activates the release,
+      # restarts the Brain and runs the authenticated readiness check (`deploy:verify`).
       - id: deploy
         env:
-          DOGFOOD_OWNER: ${{ secrets.DOGFOOD_OWNER }}
-        run: node tooling/dogfood.ts deploy
+          DEPLOY_OWNER: ${{ secrets.DEPLOY_OWNER }}
+        run: node tooling/deploy.ts deploy
       - name: Check the Brain's /healthz through its private URL
         run: node tooling/sprites-tokens.ts health
       # Acts only while the failed release is the active one and it replaced another, so a deploy
@@ -125,17 +125,17 @@ jobs:
         name: Roll back to the previous release
         if: failure() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
         env:
-          DOGFOOD_OWNER: ${{ secrets.DOGFOOD_OWNER }}
-        run: node tooling/dogfood.ts rollback "${{ steps.release.outputs.digest }}" "${{ steps.replaced.outputs.digest }}"
+          DEPLOY_OWNER: ${{ secrets.DEPLOY_OWNER }}
+        run: node tooling/deploy.ts rollback "${{ steps.release.outputs.digest }}" "${{ steps.replaced.outputs.digest }}"
       - name: Check the rolled-back Brain
         if: failure() && steps.rollback.outcome == 'success'
         run: |
-          node tooling/dogfood.ts verify
+          node tooling/deploy.ts verify
           node tooling/sprites-tokens.ts health
       - name: Report the failed deploy
         if: failure()
         run: |
-          echo "::error::Dogfood deploy of ${{ needs.gate.outputs.sha }} failed (rollback: ${{ steps.rollback.outcome || 'not run' }}); inspect the Brain before the next merge"
+          echo "::error::Brain deploy of ${{ needs.gate.outputs.sha }} failed (rollback: ${{ steps.rollback.outcome || 'not run' }}); inspect the Brain before the next merge"
           exit 1
       - name: Revoke the deploy token
         if: always()

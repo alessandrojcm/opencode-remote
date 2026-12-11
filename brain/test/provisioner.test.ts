@@ -425,13 +425,13 @@ describe("infrastructure setup script", () => {
     expect(prunableCheckpoints(listed, "ro-new", 3)).toEqual(["ro-a", "ro-b"]);
   });
 
-  test("runs the same sshd configuration as the dogfood setup", () => {
-    const dogfood = readFileSync(
-      path.resolve(import.meta.dirname, "../../tooling/dogfood/setup-sshd.sh"),
+  test("runs the same sshd configuration as the deployment setup", () => {
+    const deployment = readFileSync(
+      path.resolve(import.meta.dirname, "../../tooling/deploy/setup-sshd.sh"),
       "utf8",
     );
 
-    const heredoc = /cat > "\$config" <<EOF\n([\s\S]*?)\nEOF/.exec(dogfood)?.[1];
+    const heredoc = /cat > "\$config" <<EOF\n([\s\S]*?)\nEOF/.exec(deployment)?.[1];
 
     expect(heredoc).toBe(SSHD_CONFIG);
   });

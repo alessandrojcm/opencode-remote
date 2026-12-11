@@ -25,8 +25,8 @@ import {
   defaultAgentsRepository,
   syncAgentsConfig,
   trySyncAgentsConfig,
-} from "../dogfood/agents-config.ts";
-import { configDirectory, home, quote, settings, type Command } from "../dogfood/bootstrap.ts";
+} from "../deploy/agents-config.ts";
+import { configDirectory, home, quote, settings, type Command } from "../deploy/bootstrap.ts";
 
 /** The fields these checks read from OpenCode's list endpoints (`{ data: [...] }`). */
 const Item = Schema.Struct({
@@ -415,12 +415,12 @@ test("the deploy's sync checks ownership first and reports a failure instead of 
 
 test("only a credential-free GitHub HTTPS agents-config repository is accepted", () => {
   expect(agentsRepository({})).toBe(defaultAgentsRepository);
-  expect(agentsRepository({ DOGFOOD_AGENTS_REPOSITORY: "https://github.com/o/r" })).toBe(
+  expect(agentsRepository({ DEPLOY_AGENTS_REPOSITORY: "https://github.com/o/r" })).toBe(
     "https://github.com/o/r",
   );
 
   for (const value of ["https://token@github.com/o/r.git", "git@github.com:o/r.git", "/tmp/r"])
-    expect(() => agentsRepository({ DOGFOOD_AGENTS_REPOSITORY: value })).toThrow("GitHub");
+    expect(() => agentsRepository({ DEPLOY_AGENTS_REPOSITORY: value })).toThrow("GitHub");
 });
 
 test("the Brain loads the synced personal config and plugins, without browse", async () => {

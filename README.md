@@ -52,18 +52,18 @@ the product formatter's scope.
 
 ## Development
 
-### Persistent SSH/TUI dogfood environment
+### Brain and Sandbox deployment
 
-`mise exec -- pnpm run dogfood:plan` previews an operator-managed Brain and one
-Sandbox for developing this repository. `dogfood:apply` runs verification before
-provisioning persistent Sprites; `dogfood:verify` checks the authenticated routed
-runtime. See [dogfood setup, SSH access and recovery](tooling/dogfood/README.md)
+One persistent Brain and one Sandbox run this repository's product. CI deploys the
+Brain runtime on every verified merge to `main`. `deploy:apply` runs verification
+before provisioning or reprovisioning the persistent Sprites; `deploy:verify` checks
+the authenticated routed runtime. See [deployment setup, SSH access and recovery](tooling/deploy/README.md)
 for credentials, ownership state, costs and remaining acceptance limits. These
 commands do not change the production Cloudflare gateway.
 
 ### Local Worker
 
-Run the gateway Worker locally (the Brain runs separately, for example the dogfood Brain):
+Run the gateway Worker locally (the Brain runs separately, for example the deployed Brain):
 
 ```sh
 cp worker/.dev.vars.example worker/.dev.vars

@@ -37,7 +37,7 @@ import {
   stageRuntime,
   verify,
   type Command,
-} from "../dogfood/bootstrap.ts";
+} from "../deploy/bootstrap.ts";
 
 const roots: string[] = [];
 const selected = settings({});
@@ -45,7 +45,7 @@ const owner = "12345678-1234-1234-1234-123456789012";
 const state = { ...selected, owner };
 
 function fixture() {
-  const root = mkdtempSync(path.join(os.tmpdir(), "dogfood-test-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "deploy-test-"));
   roots.push(root);
 
   return root;
@@ -59,12 +59,12 @@ test("validates names, credential-free repository URLs and refs before provision
   expect(selected.brain).toBe("brain-dogfood");
 
   for (const input of [
-    { DOGFOOD_BRAIN: "sbx-wrong" },
-    { DOGFOOD_SANDBOX: "sbx-okay;echo nope" },
-    { DOGFOOD_ORG: "org\nother" },
-    { DOGFOOD_REPOSITORY: "https://token@github.com/o/r.git" },
-    { DOGFOOD_REPOSITORY: "https://github.com/o/r?token=value" },
-    { DOGFOOD_REF: "--all" },
+    { DEPLOY_BRAIN: "sbx-wrong" },
+    { DEPLOY_SANDBOX: "sbx-okay;echo nope" },
+    { DEPLOY_ORG: "org\nother" },
+    { DEPLOY_REPOSITORY: "https://token@github.com/o/r.git" },
+    { DEPLOY_REPOSITORY: "https://github.com/o/r?token=value" },
+    { DEPLOY_REF: "--all" },
   ])
     expect(() => settings(input)).toThrow();
 });
@@ -81,7 +81,7 @@ test("private local ownership state survives reruns and rejects changed targets"
 
 test("runtime-only deploy requires existing local ownership state", () => {
   const file = path.join(fixture(), "state.json");
-  expect(() => loadState(file, selected, false)).toThrow("Existing dogfood ownership state");
+  expect(() => loadState(file, selected, false)).toThrow("Existing deployment ownership state");
   expect(existsSync(file)).toBe(false);
 });
 
@@ -375,7 +375,7 @@ test("remote setup scripts reject invalid invocations before touching the host",
     ["setup-host.sh", ["brain", "bad-version", "12.14.0", "2.1.2"]],
     ["setup-sshd.sh", ["relative-directory"]],
   ] as const) {
-    const result = spawnSync("bash", [path.resolve("tooling/dogfood", script), ...args], {
+    const result = spawnSync("bash", [path.resolve("tooling/deploy", script), ...args], {
       encoding: "utf8",
     });
 
@@ -384,7 +384,7 @@ test("remote setup scripts reject invalid invocations before touching the host",
 });
 
 test("Brain Service entrypoint fails closed when its runtime or credential files are absent", () => {
-  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
+  const result = spawnSync("bash", [path.resolve("tooling/deploy/start-brain.sh")], {
     encoding: "utf8",
     env: { ...process.env, HOME: fixture() },
   });
@@ -411,7 +411,7 @@ test("Brain Service entrypoint passes the Brain's token file and routes", () => 
     { mode: 0o700 },
   );
 
-  const result = spawnSync("bash", [path.resolve("tooling/dogfood/start-brain.sh")], {
+  const result = spawnSync("bash", [path.resolve("tooling/deploy/start-brain.sh")], {
     encoding: "utf8",
     env: { ...process.env, HOME: home },
   });
@@ -419,9 +419,9 @@ test("Brain Service entrypoint passes the Brain's token file and routes", () => 
   expect(result.stdout).toBe(`${config}/sandbox-token|${config}/routes.json`);
 });
 
-const internal = settings({ DOGFOOD_ORG: "example-sprites-2" });
+const internal = settings({ DEPLOY_ORG: "example-sprites-2" });
 
-test("the dogfood organisation defaults to the Sprites 2 one", () => {
+test("the deployment organisation defaults to the Sprites 2 one", () => {
   expect(selected.organization).toBe("alessandro-cuppari-sprites-2");
   expect(internal.organization).toBe("example-sprites-2");
 });
@@ -522,7 +522,7 @@ test("sshd listens for the internal network as a TCP Sprite service, with volati
   writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
     mode: 0o700,
   });
-  execFileSync("bash", [path.resolve("tooling/dogfood/setup-sshd.sh"), config], {
+  execFileSync("bash", [path.resolve("tooling/deploy/setup-sshd.sh"), config], {
     env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
   });
   const sshd = readFileSync(path.join(config, "sshd_config"), "utf8");
@@ -538,16 +538,16 @@ test("sshd listens for the internal network as a TCP Sprite service, with volati
   expect(commands).not.toContain("services delete");
 });
 
-test("deploy ownership comes from local state or DOGFOOD_OWNER, which must agree", () => {
+test("deploy ownership comes from local state or DEPLOY_OWNER, which must agree", () => {
   const file = path.join(fixture(), "state.json");
-  expect(() => ownedState(file, selected, {})).toThrow("DOGFOOD_OWNER is required");
-  expect(() => ownedState(file, selected, { DOGFOOD_OWNER: "not-a-uuid" })).toThrow("ownership");
-  expect(ownedState(file, selected, { DOGFOOD_OWNER: owner })).toEqual(state);
+  expect(() => ownedState(file, selected, {})).toThrow("DEPLOY_OWNER is required");
+  expect(() => ownedState(file, selected, { DEPLOY_OWNER: "not-a-uuid" })).toThrow("ownership");
+  expect(ownedState(file, selected, { DEPLOY_OWNER: owner })).toEqual(state);
   expect(existsSync(file)).toBe(false);
   writeFileSync(file, JSON.stringify(state));
   expect(ownedState(file, selected, {}).owner).toBe(owner);
   expect(() =>
-    ownedState(file, selected, { DOGFOOD_OWNER: "87654321-1234-1234-1234-123456789012" }),
+    ownedState(file, selected, { DEPLOY_OWNER: "87654321-1234-1234-1234-123456789012" }),
   ).toThrow("disagrees");
 });
 
@@ -695,17 +695,17 @@ test("the active release is read as a digest, and is absent before the first act
 test("the CLI reads the deploy token only for actions that reach a Sprite", () => {
   const environment = {
     ...process.env,
-    DOGFOOD_ORG: "example-sprites-2",
+    DEPLOY_ORG: "example-sprites-2",
     SPRITES_DEPLOY_TOKEN_FILE: path.join(fixture(), "not-minted-yet"),
   };
 
   const cli = (...args: string[]) =>
-    spawnSync(process.execPath, [path.resolve("tooling/dogfood.ts"), ...args], {
+    spawnSync(process.execPath, [path.resolve("tooling/deploy.ts"), ...args], {
       encoding: "utf8",
       env: environment,
     });
 
-  expect(cli("plan").status).toBe(0);
+  expect(cli().stderr).toContain("Usage: node tooling/deploy.ts");
   // CI computes the digest before minting; it must not fail on (or record "" for) the missing file.
   const digest = cli("digest");
   expect(digest.stderr).toBe("");
@@ -757,7 +757,7 @@ test("rollback refuses an unowned Brain and a malformed digest before changing a
 });
 
 test("activation removes Config recovery's old ~/remote-opencode link, never a real directory", () => {
-  const root = mkdtempSync(path.join(os.tmpdir(), "dogfood-recovery-link-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "deploy-recovery-link-"));
 
   try {
     const link = path.join(root, "remote-opencode");

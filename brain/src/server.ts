@@ -223,7 +223,7 @@ const awaitConfigSyncLock = Effect.fn("Brain.awaitConfigSyncLock")(function* (lo
 export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfig) {
   yield* ensureNodePluginRuntime.pipe(Effect.provide(NodeFileSystem.layer));
 
-  // An out-of-band sync (the dogfood agents-config sync) holds this lock while it updates the
+  // An out-of-band sync (the deployment's agents-config sync) holds this lock while it updates the
   // Config repos. A Brain the Sprite runtime starts meanwhile (crash backoff or an HTTP wake)
   // must not touch Git until it is gone.
   yield* awaitConfigSyncLock(path.join(config.brainDirectory, "config-state", "sync.lock")).pipe(
