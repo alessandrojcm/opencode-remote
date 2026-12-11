@@ -86,12 +86,12 @@ Brain. The reviewed plan updated only `Gateway`:
 
 - `BRAIN_ORIGIN` named the first Sprites 2 Brain (org `alessandro-cuppari-sprites-2`), since
   replaced by `brain-main`.
-- `BRAIN_PASSWORD` is that Brain's own password.
-- `BRAIN_RELAY_TOKEN` is created: the proxy-only child from `rotate relay --keychain`.
-- `BRAIN_SPRITE_TOKEN` is unbound.
-- Access, the Organization and the policies are noop.
+- `BRAIN_PASSWORD` was that Brain's own password.
+- `BRAIN_RELAY_TOKEN` was created: the proxy-only child from `rotate relay --keychain`.
+- `BRAIN_SPRITE_TOKEN` was unbound.
+- Access, the Organization and the policies were noop.
 
-The Worker version is `cf7bd092-4846-4e99-9676-e64ed27a5e25`. The Sprites 1 Brain the previous
+That Worker version was `cf7bd092-4846-4e99-9676-e64ed27a5e25`. The Sprites 1 Brain the previous
 version served was destroyed on 2026-12-10, so there is no rollback to it
 ([ticket 67](../.scratch/remote-opencode/issues/67-dogfood-on-sprites-2.md)). No root `.env`
 existed. The non-secret inputs came from Alchemy state:
@@ -103,9 +103,24 @@ existed. The non-secret inputs came from Alchemy state:
 
 On 2026-12-10 Config recovery was removed ([spec §5](../.scratch/remote-opencode/spec.md)), and
 with it the Worker's `/api/recovery/config` route and the stack's `BRAIN_SPRITE_NAME` and
-`BRAIN_SPRITE_TOKEN` inputs. The deployed Worker still has the empty `BRAIN_SPRITE_NAME` binding
-and the old route until the next User-approved deploy, whose plan removes that binding from
-`Gateway`; expect it. The Worker now holds no Sprites token beyond the proxy-only relay token.
+`BRAIN_SPRITE_TOKEN` inputs. The Worker holds no Sprites token beyond the proxy-only relay token.
+
+On 2026-12-11 the User replaced the deployment pair with a fresh one, carrying nothing over
+(no provider auth, sessions, Projects or Secrets). `deploy:apply` created `brain-main` and
+`sbx-main` from the pinned base image; the previous pair was then destroyed. A User-approved
+production deploy repointed the relay; its plan updated only `Gateway`:
+
+- `BRAIN_ORIGIN` is `https://brain-main-b7mrd.sprites.app`.
+- `BRAIN_PASSWORD` is `brain-main`'s own password (also in the keychain).
+- `BRAIN_RELAY_TOKEN` is a new proxy-only child for `brain-main` (`rotate relay --keychain`;
+  `infra:deploy` installed it, so `--worker` was not needed). The previous one was revoked.
+- `BRAIN_SPRITE_NAME` is unbound, which also removed the Config recovery route.
+- Access, the Organization and the policies are noop.
+
+The Worker version is `00d3d8f8-2ffe-4c86-94f2-35fdd62b72b9`; the inputs came from Alchemy state
+and fnox as above. `alchemy deploy` needs `--yes` when it has no terminal to confirm in. The
+`sprites-admin` environment now has `SPRITES_BRAIN=brain-main`, the new token file path,
+`DEPLOY_ORG` and the new `DEPLOY_OWNER`.
 
 ## Provisioning inputs
 
