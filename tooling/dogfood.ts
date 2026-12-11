@@ -15,11 +15,27 @@ import {
   spriteToken,
   verify,
 } from "./dogfood/bootstrap.ts";
+import {
+  agentsRepository,
+  syncAgentsConfig,
+  trySyncAgentsConfig,
+  type AgentsSync,
+} from "./dogfood/agents-config.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const selected = settings(process.env);
 const action = process.argv[2] ?? "plan";
 const state = path.join(localDirectory(root), "state.json");
+
+/** A failed agents-config sync warns; it never fails or rolls back the Brain release. */
+function reportAgentsSync(result: AgentsSync) {
+  if (result.outcome === "synced") console.log(`Synced agents-config ${result.revision}`);
+  else
+    console.warn(
+      // A workflow annotation in CI, so the warning is visible on a green deploy.
+      `${process.env.GITHUB_ACTIONS ? "::warning::" : "Warning: "}agents-config sync failed (${result.reason}); the Brain keeps its previous synced config`,
+    );
+}
 
 /**
  * The `sprite` CLI (which reads `SPRITE_TOKEN`) acts with CI's short-lived deploy token (a file),
@@ -47,6 +63,7 @@ try {
               "Install toolchains and key-only SSH; transfer only public SSH keys to Sandbox",
               "Clone the committed source ref on Sandbox; preserve existing checkout on rerun",
               "Install emitted Brain runtime, private credentials and Sprite Services",
+              "Clone or fast-forward the public agents-config into the Brain's ~/.agents (best effort)",
               "Leave Cloudflare bindings, model auth and GitHub Connectors unchanged",
             ],
           },
@@ -58,7 +75,13 @@ try {
     case "apply": {
       if (!process.env.SPRITE_TOKEN) throw new Error("SPRITES2_TOKEN is required");
       const owned = loadState(state, selected);
-      const result = provision(run, selected, owned, root, process.env.SPRITE_TOKEN);
+      const repository = agentsRepository(process.env);
+
+      // Before activation, as in `deploy`: the restarted Brain's startup pull must not race it.
+      const result = provision(run, selected, owned, root, process.env.SPRITE_TOKEN, () =>
+        reportAgentsSync(trySyncAgentsConfig(run, selected, owned, repository)),
+      );
+
       prepareOperator(run, selected, root);
       console.log(
         `Provisioned ${selected.brain} and ${selected.sandbox}; source ${result.revision}, runtime ${result.digest}`,
@@ -71,9 +94,26 @@ try {
     }
 
     case "deploy": {
-      const digest = deployRuntime(run, selected, ownedState(state, selected, process.env), root);
+      const owned = ownedState(state, selected, process.env);
+      const repository = agentsRepository(process.env);
+
+      // Before activation, so the restarted Brain's own startup pull of ~/.agents cannot race it.
+      reportAgentsSync(trySyncAgentsConfig(run, selected, owned, repository));
+      const digest = deployRuntime(run, selected, owned, root);
       console.log(`Deployed Brain runtime ${digest} to ${selected.brain}; Sandbox unchanged`);
       console.log(verify(run, selected));
+      break;
+    }
+
+    case "agents-sync": {
+      const revision = syncAgentsConfig(
+        run,
+        selected,
+        ownedState(state, selected, process.env),
+        agentsRepository(process.env),
+      );
+
+      console.log(`Synced agents-config ${revision} on ${selected.brain}`);
       break;
     }
 
@@ -109,7 +149,7 @@ try {
       break;
     default:
       throw new Error(
-        "Usage: node tooling/dogfood.ts plan|apply|deploy|digest|active|rollback [<failed digest> [<replaced digest>]]|verify",
+        "Usage: node tooling/dogfood.ts plan|apply|deploy|agents-sync|digest|active|rollback [<failed digest> [<replaced digest>]]|verify",
       );
   }
 } catch (error) {

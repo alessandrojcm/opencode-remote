@@ -16,6 +16,7 @@
     "dogfood:apply": "pnpm run verify && node tooling/dogfood.ts apply",
     "dogfood:deploy": "pnpm run verify && pnpm run fs-agent:check-published && node tooling/dogfood.ts deploy",
     "dogfood:verify": "node tooling/dogfood.ts verify",
+    "dogfood:agents-sync": "node tooling/dogfood.ts agents-sync",
     "pair": "node tooling/pair.ts",
     "typecheck": "vp run --filter '!remote-opencode' typecheck && tsc -p tooling/tsconfig.json && pnpm run lint:effect",
     "test": "vp test run",

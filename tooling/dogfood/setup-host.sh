@@ -145,13 +145,13 @@ if [[ "$ROLE" == brain || "$ROLE" == sandbox ]]; then
   curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$mise_workdir/install.sh.sig" https://mise.jdx.dev/install.sh.sig
   gpg --batch --output "$mise_workdir/install.sh" --decrypt "$mise_workdir/install.sh.sig"
   MISE_INSTALL_PATH="$local_dir/bin/mise" MISE_INSTALL_SKIP_IF_EXISTS=1 sh "$mise_workdir/install.sh"
-  if [[ "$ROLE" == sandbox ]]; then
-    "$local_dir/bin/mise" install ast-grep@0.51.0 fnox
-  else
-    "$local_dir/bin/mise" install fnox
-  fi
+  "$local_dir/bin/mise" install ast-grep@0.51.0 fnox
   "$local_dir/bin/mise" use --global fnox
   ln -sfn "$("$local_dir/bin/mise" which fnox)" "$local_dir/bin/fnox"
+  # The personal `astgrep` plugin runs ast-grep on the machine that holds a directory: a Project's
+  # Sandbox, or the Brain for its own. ~/.local/bin is on the Sandbox transport's PATH and the
+  # Brain Service's, and neither activates mise.
+  ln -sfn "$("$local_dir/bin/mise" where ast-grep@0.51.0)/ast-grep" "$local_dir/bin/ast-grep"
 fi
 
 state_dir="$HOME/.local/state/remote-opencode-dogfood"
