@@ -8,7 +8,7 @@ OpenCode app ─ Cloudflare One client ─ Access ─ this Worker ─ private Sp
 
 The stock OpenCode clients reach the Brain's full OpenCode API through it. There is no route
 allowlist, no Project authorization at the edge and no product UI; the Worker serves nothing
-of its own except `/api/healthz` and `/api/recovery/config`. The runtime is an Effect
+of its own except `/api/healthz`. The runtime is an Effect
 `HttpRouter` with request-scoped `WorkerEnv` bindings.
 
 ## Authentication
@@ -50,8 +50,8 @@ Sprite URL, through `FetchHttpClient.Fetch`:
   caller-supplied `auth_token` is replaced; the Sprite bearer, `BRAIN_RELAY_TOKEN`, goes in
   `Authorization`. On Sprites 2 it is a child token with only `proxy` on the Brain Sprite: it
   opens the Brain's private URL, is refused on every other Sprite's URL and cannot exec
-  ([ticket 64](../.scratch/remote-opencode/issues/64-sprites-2-scoped-tokens.md)). The relay
-  never falls back to `BRAIN_SPRITE_TOKEN`;
+  ([ticket 64](../.scratch/remote-opencode/issues/64-sprites-2-scoped-tokens.md)). The Worker
+  holds no other Sprites token;
 - cookies, `cf-*`, `x-forwarded-*`, `x-real-ip` and `host` headers are dropped;
 - request bodies, responses (SSE included) and WebSocket upgrades stream through unbuffered,
   redirects are not followed, and nothing is replayed after a failure;
@@ -69,24 +69,6 @@ Automatic URL-bearing traces and invocation logs are disabled because Cloudflare
 include `url.full`/`url.query`, which would retain `auth_token`. The relay logs only the method,
 path (pairing codes replaced by `:code`), status and duration; never queries, headers, bodies or
 upstream errors. See [production provisioning](../infra/README.md).
-
-## Config repo recovery
-
-`POST /api/recovery/config` is out-of-band recovery for a Brain that cannot boot, so it cannot be
-a Brain tool. It needs Access and the OpenCode credential, accepts only an empty body and no
-query, and runs one fixed command (`brain/bin/brain-recover.mjs`) on the operator-configured
-`BRAIN_SPRITE_NAME` using `BRAIN_SPRITE_TOKEN`, a separate exec-capable token (the relay's
-proxy-only token cannot exec). Before exec, the Sprites metadata API must resolve
-that name to the configured `BRAIN_ORIGIN`; the name must have the `brain-` prefix and is never
-derived from the URL. It does not call OpenCode or expose arbitrary exec. Exec or restart failures
-are generic and may have an unknown outcome; never retry automatically. An empty
-`BRAIN_SPRITE_NAME` or `BRAIN_SPRITE_TOKEN` disables it. From an enrolled device:
-
-```sh
-curl -X POST -u "opencode:<password or session token>" https://opencode.alessandrojcm.dev/api/recovery/config
-```
-
-See [Brain recovery](../brain/README.md#config-repos-and-recovery).
 
 ## Pairing
 

@@ -50,9 +50,14 @@ export const releasesDirectory = `${home}/remote-opencode-releases`;
 /** The release the last activation replaced; `rollback` reactivates it. */
 export const previousRuntime = `${runtimeDirectory}.previous`;
 
-/** Fixed install path of the Control plane's recovery command (`worker/src/config-recovery.ts`). */
-export const recoveryInstallDirectory = `${home}/remote-opencode`;
 export const projectDirectory = "/projects/remote-opencode";
+
+/**
+ * Removes the link earlier releases made for Config recovery's fixed command (removed on
+ * 2026-12-10). Idempotent; only ever a symlink, never a real directory at that path.
+ */
+export const removeRecoveryLink = (root = home) =>
+  `if [ -L ${quote(`${root}/remote-opencode`)} ]; then rm ${quote(`${root}/remote-opencode`)}; fi`;
 
 const workspaces = [
   "brain",
@@ -510,9 +515,7 @@ export function activateRuntime(
       `if [ -n "$active" ] && [ "$active" != ${release} ]; then ln -sfn "$active" ${previousRuntime}.next; mv -Tf ${previousRuntime}.next ${previousRuntime}; fi`,
       `ln -sfn ${release} ${runtimeDirectory}.next`,
       `mv -Tf ${runtimeDirectory}.next ${runtimeDirectory}`,
-      `if [ -e ${recoveryInstallDirectory} ] && [ ! -L ${recoveryInstallDirectory} ]; then echo 'Refusing to overwrite a non-symlink recovery install' >&2; exit 1; fi`,
-      `ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`,
-      `mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`,
+      removeRecoveryLink(),
       `chmod 700 ${uploadDirectory}/start-brain.sh`,
       ...brainService(),
       `rm ${uploadDirectory}/runtime.tar.gz`,
@@ -656,8 +659,7 @@ const brainTokenCheck = `test -s ${configDirectory}/sandbox-token && echo presen
 
 /**
  * Creates or reruns setup of the owned pair and activates the runtime. `beforeActivation` runs
- * once both hosts are set up and the old Brain (if any) still runs, as a deploy's agents-config
- * sync does: activation restarts the Brain, whose startup pull of `~/.agents` must not race it.
+ * after both hosts are set up and before activation restarts the Brain.
  */
 export function provision(
   command: Command,

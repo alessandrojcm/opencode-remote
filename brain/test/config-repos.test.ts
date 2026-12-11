@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { NodeServices } from "@effect/platform-node";
@@ -38,7 +38,6 @@ const setup = (backend: "production" | "test") => {
   const paths: ConfigRepoPaths = {
     skills: path.join(root, "skills"),
     opencode: path.join(root, "opencode"),
-    state: path.join(root, "state"),
   };
 
   const deps = NodeServices.layer;
@@ -104,7 +103,6 @@ describe.each(["production", "test"] as const)("Config repo lifecycle: %s", (bac
       expect(
         await f.run(Effect.flatMap(ConfigRepos, (service) => service.discoverBlueprints)),
       ).toEqual(["example"]);
-      expect(existsSync(path.join(f.paths.state, "known-good.json"))).toBe(false);
     } finally {
       await f.runtime.dispose();
     }

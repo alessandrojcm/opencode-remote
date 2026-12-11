@@ -102,6 +102,12 @@ existed. The non-secret inputs came from Alchemy state:
   (`OwnerThroughCloudflareOne`).
 - The secrets came from fnox and the Brain's password file.
 
+On 2026-12-10 Config recovery was removed ([spec §5](../.scratch/remote-opencode/spec.md)), and
+with it the Worker's `/api/recovery/config` route and the stack's `BRAIN_SPRITE_NAME` and
+`BRAIN_SPRITE_TOKEN` inputs. The deployed Worker still has the empty `BRAIN_SPRITE_NAME` binding
+and the old route until the next User-approved deploy, whose plan removes that binding from
+`Gateway`; expect it. The Worker now holds no Sprites token beyond the proxy-only relay token.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill
@@ -119,9 +125,7 @@ is your established local workflow. Never commit the populated file.
 | `ACCESS_GATEWAY_POSTURE_ID`                              | The ID (UUID) of the existing Gateway device posture rule (Zero Trust → Reusable components → Posture checks), which passes when traffic arrives through the Cloudflare One client. The relay's Access policy requires it; the stack never declares, changes or deletes it.                                                                                             |
 | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | Managed (bootstrap) mode, read only when `ACCESS_GITHUB_IDP_ID` is unset. OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value.                           |
 | `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                                                                                                                       |
-| `BRAIN_SPRITE_NAME`                                      | Optional exact Sprite API name beginning `brain-`, not a name inferred from the URL hostname. Enables dedicated out-of-band Config repo recovery using the existing Brain credential. Install the fixed recovery scripts first; see [Brain recovery](../brain/README.md). Omission disables that operation without affecting the gateway.                               |
 | `BRAIN_RELAY_TOKEN`, `BRAIN_PASSWORD`                    | The relay's Sprite bearer and the OpenCode password, redacted Worker secret bindings and never stack outputs. On Sprites 2 the relay token is a child with only `proxy` on the Brain Sprite ([Sprites 2 tokens](#sprites-2-tokens)).                                                                                                                                    |
-| `BRAIN_SPRITE_TOKEN`                                     | Optional. An exec-capable Brain token used only by out-of-band Config recovery, and required with `BRAIN_SPRITE_NAME`. Without recovery leave it unset: the Worker then holds nothing beyond the proxy-only relay token.                                                                                                                                                |
 
 Before the first apply, confirm the Alchemy profile's active account ID and
 that it owns both the supplied zone and the Access Organization. Do not rely on

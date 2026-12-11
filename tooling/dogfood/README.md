@@ -139,66 +139,47 @@ testing compatibility with this runtime.
 
 ### Personal OpenCode config (agents-config)
 
-Since [ticket 72](../../.scratch/remote-opencode/issues/72-brain-personal-config.md), the Brain's
-OpenCode uses the User's public [agents-config](https://github.com/alessandrojcm/agents-config)
-(override with `DOGFOOD_AGENTS_REPOSITORY`, a credential-free GitHub HTTPS URL). `deploy` and
-`apply` sync it **before** activating the release; a sync failure prints a warning (a `::warning::`
-annotation in CI) and never fails or rolls back the deploy. To resync without a deploy:
+The Brain's OpenCode loads the User's public
+[agents-config](https://github.com/alessandrojcm/agents-config)
+([ticket 72](../../.scratch/remote-opencode/issues/72-brain-personal-config.md)). Set
+`DOGFOOD_AGENTS_REPOSITORY` to a credential-free GitHub HTTPS URL to use another repository.
+`deploy` and `apply` sync it before activating the release. If the sync fails, they print a
+warning (`::warning::` in CI), keep the previous config and carry on with the deploy. To resync on
+its own (same inputs as `deploy`, nonzero exit on failure):
 
 ```sh
 mise exec -- fnox --no-daemon exec -- pnpm run dogfood:agents-sync
 ```
 
-It takes the same inputs as `deploy` (`.dogfood/sprites-2/state.json` or `DOGFOOD_OWNER`, and
-`SPRITES_DEPLOY_TOKEN_FILE` in CI) and fails loudly.
+On the Brain, the sync:
 
-`~/.agents` and the Brain's config directory are also the Brain's Config repos. The sync holds
-Config recovery's lock (`/srv/brain/config-state/recovery.lock`, the directory
-`brain-recover.mjs` creates) throughout, so it never runs beside a recovery and a Brain restarting
-meanwhile waits before its startup sync touches Git. It refuses while that lock is held, and while
-recovery has pinned either Config repo (`config-state/recovery-pins/{skills,opencode}.json`):
-after a recovery only the User's explicit Config repo Sync resumes updates, so a deploy only warns.
-Its links make the config directory nonempty, so attaching a separate OpenCode Config repo there
-is refused, by design. On the Brain, the sync:
-
-1. Clones `~/.agents` the first time, or fetches and fast-forwards it to the default branch. It
-   refuses a `~/.agents` that isn't a checkout of that repository, and a nonempty real
-   `~/.config/opencode` (an empty one is replaced).
-2. Links `~/.config/opencode` to `~/.agents/opencode`, as the repo's `bootstrap.sh` does: dotagents
-   writes the agents there, and the personal config reads `{env:HOME}/.config/opencode/...`.
-3. Runs the headless part of `bootstrap.sh` in `~/.agents`: `mise install` (tools scoped to that
-   directory, not linked into the global mise config), `dotagents install`, and
-   `bun install --frozen-lockfile` in `opencode/`. `bootstrap.sh` itself is not run (it links
-   `latest` tools into every shell's mise config).
-4. Only after all of that succeeds: links each entry of `~/.agents/opencode` into the Brain's
-   config directory (`~/.config/remote-opencode-dogfood/opencode`, `$XDG_CONFIG_HOME/opencode`),
-   never over a real file or directory the Brain owns there (`blueprints/`), drops links to
-   removed entries, writes the Brain's `opencode.json`, and records the commit in
+1. Clones `~/.agents`, or fetches and fast-forwards it to the default branch. It refuses a
+   `~/.agents` checked out from another repository and a nonempty real `~/.config/opencode`.
+2. Links `~/.config/opencode` to `~/.agents/opencode`, as `bootstrap.sh` does.
+3. Runs `mise install`, `dotagents install` and `bun install --frozen-lockfile` in the checkout.
+   If one fails, it restores the previous commit (or removes a fresh clone) and stops.
+4. Links each entry of `~/.agents/opencode` into the Brain's config directory
+   (`~/.config/remote-opencode-dogfood/opencode`), skipping what the Brain owns there
+   (`opencode.json`, `blueprints/`). It also writes the Brain's `opencode.json`, which denies the
+   Mac-only `browse` MCP server, and records the commit in
    `~/.config/remote-opencode-dogfood/agents-config-revision`.
 
-A failed step resets the checkout to the previous commit (`git reset --keep`, so local edits stay)
-and reruns `dotagents install`, or removes a clone this run made, so the Brain keeps the previous
-synced config. Skills come from `~/.agents/skills` through OpenCode's `~/.agents` compatibility
-root, so they appear as soon as the checkout exists.
+To undo a bad agents-config push, revert it upstream and resync.
 
-The Brain's `opencode.json` is the Brain's machine-only config. It denies the Mac-only `browse`
-MCP server through `experimental.policies`. A policy is used because `opencode.jsonc` outranks
-`opencode.json` in one directory and MCP servers are replaced, not merged, per document, so a
-`disabled` entry would lose; the lowest-priority authored policy wins, so it holds over the
-personal and any Project config. Guarded Brain plugins can't be removed by config either way.
+The sync holds `/srv/brain/config-state/sync.lock` (a directory), and the Brain waits for it
+before its startup pull of `~/.agents`. A killed sync leaves the lock behind and blocks Brain
+startup: remove it once no sync is running ([Config repos](../../brain/README.md#config-repos)).
+Because of the links, the config directory is never empty, so attaching a separate OpenCode Config
+repo there is refused.
 
-The personal plugins (`astgrep`, `git-guardian`, `session-retro`) load on the Brain: agents-config
-keeps them runtime-neutral (`node:` APIs, explicit `.ts` relative imports), because the Mac's
-OpenCode runs them under Bun and the Brain under Node. `astgrep` and the `git-guardian` repository
-probe run their commands through `@remote-opencode/sandbox`, so a Project's run on its Sandbox;
-`session-retro` keeps its database in the Brain's data directory. The plugin loader therefore warns
-that they import `node:` file or process APIs; for these plugins that is expected. ast-grep
-0.51.0 is linked into `~/.local/bin` on both hosts by `setup-host.sh`, the one directory on the
-Sandbox transport's and the Brain Service's PATH (neither activates mise).
+The Brain still pulls `~/.agents` at every boot, so a restart can move the checkout past the
+recorded commit without running `dotagents install`. The next sync catches up.
 
-The Brain also pulls `~/.agents` at every boot as its skills Config repo (`brain.config`), so a
-restart can move the checkout past the recorded commit without rerunning `dotagents install`; the
-next sync catches up.
+The personal plugins (`astgrep`, `git-guardian`, `session-retro`) run under the Brain's Node and
+run their Project commands on the Sandbox through `@remote-opencode/sandbox`. The plugin loader's
+warning about their `node:` file and process imports is expected. `setup-host.sh` links ast-grep
+0.51.0 into `~/.local/bin` on both hosts, because that directory is on the Sandbox transport's PATH
+and the Brain Service's.
 
 ### Explicit provider auth transfer
 

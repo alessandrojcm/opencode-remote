@@ -4,7 +4,6 @@ import brainPackage from "../../package.json" with { type: "json" };
 import type { TaskHoldsInterface } from "../holds/task-holds.ts";
 import type { ConfigReposInterface, ConfigRepoKind } from "../config-repos/config-repos.ts";
 import type { SecretsInterface } from "../config-repos/secrets.ts";
-import type { ConfigRecoveryInterface } from "../config-recovery/checkpoint.ts";
 import type { ProjectSecretsInterface } from "../config-repos/project-secrets.ts";
 import type { ProjectLifecycleInterface } from "../lifecycle/lifecycle.ts";
 
@@ -20,7 +19,7 @@ export const OPENCODE_VERSION = brainPackage.dependencies["@opencode/server"];
  * release. The loader refuses a file whose `serverVersion` differs, so a plugin built for
  * another server never runs. Bump the leading number when `BrainHostInterface` changes.
  */
-export const BRAIN_HOST_VERSION = `9+opencode-${OPENCODE_VERSION}`;
+export const BRAIN_HOST_VERSION = `10+opencode-${OPENCODE_VERSION}`;
 
 /**
  * Brain plugins whose loss breaks the app, Control plane features included. Config `remove`s
@@ -51,7 +50,6 @@ export interface BrainHostInterface {
   /** Every Session this process is executing, across Locations (the plugin API has no list). */
   readonly activeSessions: Effect.Effect<ReadonlySet<string>>;
   readonly configRepos: ConfigReposInterface;
-  readonly configRecovery: ConfigRecoveryInterface;
   readonly secrets: SecretsInterface;
   readonly projectSecrets: ProjectSecretsInterface;
   readonly configSyncErrors: Effect.Effect<Readonly<Partial<Record<ConfigRepoKind, string>>>>;

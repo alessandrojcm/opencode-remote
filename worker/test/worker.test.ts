@@ -113,7 +113,7 @@ test("every path, including / and alternate spellings, is relayed only behind Ac
     "/%61pi/info",
     "/api//session",
     "/auth/connect/code",
-    "/api/recovery/config/",
+    "/api/recovery/config",
   ]) {
     const denied = await exports.default.fetch(`http://localhost${path}`, {
       headers: { Accept: "text/html" },

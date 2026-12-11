@@ -14,58 +14,30 @@ everything the Brain needs keeps working.
 
 ## Design
 
-- **Where OpenCode looks.** `start-brain.sh` sets `XDG_CONFIG_HOME=~/.config/remote-opencode-dogfood`,
-  so OpenCode's global config directory is `~/.config/remote-opencode-dogfood/opencode`. The Brain
-  doesn't pass `config.directory`/`file` to `createRoutes`, so `OPENCODE_CONFIG_DIR` and
-  `OPENCODE_CONFIG` are not honoured, and OpenCode has one global config directory (plus the
-  `~/.agents` and `~/.claude` compatibility roots, which supply skills). The Brain itself writes
-  `blueprints/` there and reads `fnox` Secrets from it; nothing it writes was present on the live
-  Brain (the directory was empty).
-- **Wiring.** The sync links each entry of `~/.agents/opencode` into that directory, never over a
-  real file the Brain owns, and writes the Brain's own `opencode.json` beside them. It also links
-  `~/.config/opencode` to `~/.agents/opencode` as `bootstrap.sh` does, because dotagents writes
-  agents there and the personal config reads `{env:HOME}/.config/opencode/instructions/...`.
-  Skills load from `~/.agents/skills` through OpenCode's `~/.agents` root.
-- **Precedence.** In one directory `opencode.jsonc` (personal) outranks `opencode.json` (Brain),
-  and MCP servers are replaced, not merged, per document, so a Brain `disabled: true` would lose.
-  The Brain config therefore uses `experimental.policies` (`integration.use` deny). Policy
-  statements are collected from every document and the lowest-priority authored one wins, so they
-  hold over the personal and any Project config. Brain plugins are guarded (`guardOperations`), so
-  config can't remove them either way.
-- **Disabled.** Only `mcp:browse` (needs `~/.local/bin/browse` and Chrome on a Mac).
-- **Personal plugins.** `astgrep`, `git-guardian` and `session-retro` load on the Brain.
-  agents-config keeps them runtime-neutral (`node:sqlite`, `node:child_process`, `process.env`,
-  explicit `.ts` relative imports), because the Mac's OpenCode runs plugins under its embedded Bun
-  and the Brain under Node. A shared helper (`tools/project-process.ts`) runs `ast-grep` and the
-  `git-guardian` repository probe through `@remote-opencode/sandbox` under Node, so a Project's
-  commands run on its Sandbox; under Bun it runs them locally and never imports that (unowned npm)
-  name. `session-retro` keeps its SQLite database in the Brain's own data directory. The plugin
-  loader's "direct file or process APIs" warning for these three is expected. `setup-host.sh`
-  links ast-grep 0.51.0 into `~/.local/bin` on both hosts, the directory the Sandbox transport and
-  the Brain Service put on PATH.
-- **Sync** (`tooling/dogfood/agents-config.ts`). On the Brain: clone or fetch and fast-forward
-  `~/.agents` to `origin/HEAD`; `mise install` scoped to `~/.agents` (not linked into the global
-  mise config), `dotagents install`, `bun install --frozen-lockfile` in `opencode/`; then the
-  links, `opencode.json` and the record `~/.config/remote-opencode-dogfood/agents-config-revision`.
-  A failed step resets the checkout (`git reset --keep`) and reruns `dotagents install`, or
-  removes a fresh clone, so the previous synced config stays. It refuses a `~/.agents` that isn't
-  that repository's checkout and a nonempty real `~/.config/opencode`. `flock` serializes syncs.
-  It holds Config recovery's `config-state/recovery.lock` throughout (refusing while recovery holds
-  it), and refuses while either Config repo is recovery-pinned, so it neither races a recovery nor
-  undoes one; only the User's explicit Sync resumes updates. The links make the Brain's config
-  directory nonempty, so attaching a separate OpenCode Config repo there is refused.
-- **`bootstrap.sh` is not run.** It is headless, but it links `mise.toml` (`latest` node, bun, uv,
-  ast-grep) into `~/.config/mise/conf.d`, changing every shell's tools on the Brain, and falls back
-  to `curl https://mise.run | sh`. The steps are reproduced instead; the tools come from that
-  `mise.toml`, so `setup-host.sh` needs no change.
-- **Deploys.** `deploy` and `apply` sync before activating the release, so the restarted Brain's
-  own startup pull of `~/.agents` can't race it. A failure warns (a `::warning::` in CI) and never
-  fails or rolls back the deploy: a personal-config problem shouldn't block product releases, and
-  the Brain keeps its previous config. `dogfood.ts agents-sync` (`pnpm run dogfood:agents-sync`)
-  resyncs alone and fails loudly; it takes the deploy's inputs (`DOGFOOD_OWNER`,
-  `SPRITES_DEPLOY_TOKEN_FILE`), so CI can run it too.
-- **No secrets.** The repository is public and fetched anonymously; nothing secret is written.
-  Provider logins remain the explicit `auth export`/`auth import` transfer.
+`tooling/dogfood/agents-config.ts` does the sync; the
+[dogfood README](../../../tooling/dogfood/README.md#personal-opencode-config-agents-config) lists
+its steps.
+
+- OpenCode has a single global config directory on the Brain:
+  `~/.config/remote-opencode-dogfood/opencode`, from the `XDG_CONFIG_HOME` that `start-brain.sh`
+  sets. The Brain doesn't pass `config.directory` or `file` to `createRoutes`, so
+  `OPENCODE_CONFIG_DIR` and `OPENCODE_CONFIG` are ignored. Skills come separately, from
+  `~/.agents/skills` through OpenCode's `~/.agents` root. The sync links the personal entries into
+  that directory next to the Brain's own `blueprints/` and `opencode.json`.
+- The Brain's `opencode.json` turns off only `mcp:browse`, with a policy rather than
+  `disabled: true` (the reason is in `brainOpencodeConfig`). Brain plugins are guarded
+  (`guardOperations`), so the personal config can't remove them.
+- `astgrep`, `git-guardian` and `session-retro` load on the Brain. agents-config keeps them
+  runtime-neutral, because the Mac runs plugins under Bun and the Brain under Node. Under Node,
+  `tools/project-process.ts` runs their Project commands on the Sandbox through
+  `@remote-opencode/sandbox`; under Bun it runs them locally and never imports that package.
+- `bootstrap.sh` isn't run, because it changes every shell's mise tools. The sync repeats its
+  headless steps instead.
+- `deploy` and `apply` sync before activation, so the restarted Brain's startup pull can't race
+  them. A sync failure only warns, because a personal-config problem shouldn't block a product
+  release. `dogfood:agents-sync` resyncs alone and fails loudly.
+- No secrets are involved: the repository is public and fetched anonymously. Provider logins still
+  go through the explicit `auth export`/`auth import` transfer.
 
 ## Limits
 
@@ -105,7 +77,7 @@ tools in its `mise.toml` stay unpinned.
 
 [67](67-dogfood-on-sprites-2.md), [69](69-idle-sleep.md), [70](70-ci-dogfood-deploys.md),
 [dogfood README](../../../tooling/dogfood/README.md#personal-opencode-config-agents-config),
-[Brain config repos](../../../brain/README.md#config-repos-and-recovery).
+[Brain config repos](../../../brain/README.md#config-repos).
 
 ## Comments
 
@@ -146,3 +118,11 @@ tools in its `mise.toml` stay unpinned.
     the Project, a file only the Sandbox has, and `astgrep_test_pattern` matched a stdin snippet.
   - `pnpm run dogfood:verify` passed. About two minutes after the last call both Sprites reported
     `warm` (asleep).
+- 2026-12-10 (follow-up, PR #48, stacked on this ticket's PR #45): the User
+  dropped Config recovery ("Roll back config", [spec §5](../spec.md#5-customizations-secrets-and-recovery)).
+  Recovery from a bad agents-config push is now revert-and-resync (`dogfood:agents-sync`). That
+  removes the checkpoint's refusal of the linked config directory (Entire trail 58, Medium) and
+  this sync's recovery-pin check; the lock it held is kept, renamed `config-state/sync.lock`,
+  because the Brain still pulls `~/.agents` at startup and must not race the sync. The
+  `~/.config/opencode` link is now made only once the checkout exists, and a failed first sync
+  removes it with the clone (trail 58, Low).

@@ -11,7 +11,6 @@ export interface ConfigRepoStatus {
   readonly revision?: string;
   readonly dirty: boolean;
   readonly conflict: boolean;
-  readonly recoveryPinned?: boolean;
 }
 
 export class ConfigRepoError extends Schema.TaggedError<ConfigRepoError>()("ConfigRepoError", {
@@ -26,7 +25,6 @@ export interface ConfigReposInterface {
   readonly attach: (kind: ConfigRepoKind, url: string) => Effect.Effect<void, ConfigRepoError>;
   readonly status: (kind: ConfigRepoKind) => Effect.Effect<ConfigRepoStatus, ConfigRepoError>;
   readonly sync: (kind: ConfigRepoKind) => Effect.Effect<ConfigRepoStatus, ConfigRepoError>;
-  readonly startupSync: (kind: ConfigRepoKind) => Effect.Effect<ConfigRepoStatus, ConfigRepoError>;
   readonly syncAll: Effect.Effect<readonly ConfigRepoStatus[], ConfigRepoError>;
   /** Names only; the Blueprint format and version contract are intentionally unspecified. */
   readonly discoverBlueprints: Effect.Effect<readonly string[], ConfigRepoError>;
@@ -37,7 +35,6 @@ export interface ConfigReposInterface {
 export interface ConfigRepoPaths {
   readonly skills: string;
   readonly opencode: string;
-  readonly state: string;
 }
 
 /** Serializes all product mutations of Config repos, including Secret writes. */
@@ -80,23 +77,6 @@ const makeLayer = (paths: ConfigRepoPaths) =>
       const lock = yield* ConfigRepoLock;
       const failure = (reason: string) => new ConfigRepoError({ reason });
 
-      const pinPath = (kind: ConfigRepoKind) =>
-        path.join(paths.state, "recovery-pins", `${kind}.json`);
-
-      const pinned = (kind: ConfigRepoKind) =>
-        fs
-          .exists(pinPath(kind))
-          .pipe(
-            Effect.mapError(() => failure("Cannot inspect recovery pin; startup sync refused")),
-          );
-
-      const clearPin = Effect.fn("ConfigRepos.clearRecoveryPin")(function* (kind: ConfigRepoKind) {
-        if (yield* pinned(kind))
-          yield* fs
-            .remove(pinPath(kind))
-            .pipe(Effect.mapError(() => failure("Cannot clear recovery pin")));
-      });
-
       // Never propagate git output: it can include credentials, file contents or remote URLs.
       const git = Effect.fn("ConfigRepos.git")(function* (cwd: string, args: readonly string[]) {
         const result = yield* Effect.scoped(
@@ -136,18 +116,8 @@ const makeLayer = (paths: ConfigRepoPaths) =>
           .pipe(Effect.mapError(() => failure("Cannot inspect Config repo")));
 
       const status = Effect.fn("ConfigRepos.status")(function* (kind: ConfigRepoKind) {
-        const recoveryPinned = yield* pinned(kind);
-
-        const addPin = (value: ConfigRepoStatus): ConfigRepoStatus =>
-          recoveryPinned ? { ...value, recoveryPinned: true } : value;
-
         if (!(yield* present(kind)))
-          return addPin({
-            kind,
-            attached: false,
-            dirty: false,
-            conflict: false,
-          });
+          return { kind, attached: false, dirty: false, conflict: false };
         const root = paths[kind];
 
         const [head, changes, unmerged, rebaseMerge, rebaseApply] = yield* Effect.all([
@@ -161,13 +131,13 @@ const makeLayer = (paths: ConfigRepoPaths) =>
         if (head.code || changes.code || unmerged.code || !sha.test(head.stdout))
           return yield* failure("Cannot inspect Config repo; check Git state");
 
-        return addPin({
+        return {
           kind,
           attached: true,
           revision: head.stdout,
           dirty: !!changes.stdout,
           conflict: rebaseMerge || rebaseApply || !!unmerged.stdout,
-        });
+        };
       });
 
       const sync = Effect.fn("ConfigRepos.sync")(function* (kind: ConfigRepoKind) {
@@ -234,37 +204,11 @@ const makeLayer = (paths: ConfigRepoPaths) =>
                 return yield* failure(
                   `${kind} clone failed; check Connector access and repository URL`,
                 );
-              yield* clearPin(kind);
             }),
           ),
         status,
-        startupSync: (kind) =>
-          lock.withLock(
-            Effect.gen(function* () {
-              if (yield* pinned(kind)) return yield* status(kind);
-
-              return yield* sync(kind);
-            }),
-          ),
-        sync: (kind) =>
-          lock.withLock(
-            Effect.gen(function* () {
-              yield* sync(kind);
-              yield* clearPin(kind);
-
-              return yield* status(kind);
-            }),
-          ),
-        syncAll: lock.withLock(
-          Effect.forEach(kinds, (kind) =>
-            Effect.gen(function* () {
-              yield* sync(kind);
-              yield* clearPin(kind);
-
-              return yield* status(kind);
-            }),
-          ),
-        ),
+        sync: (kind) => lock.withLock(sync(kind)),
+        syncAll: lock.withLock(Effect.forEach(kinds, sync)),
         origin: Effect.fn("ConfigRepos.origin")(function* (kind: ConfigRepoKind) {
           if (!(yield* present(kind))) return undefined;
 

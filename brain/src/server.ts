@@ -42,7 +42,6 @@ import { Seams } from "./seams.ts";
 import { ConfigRepoLock, ConfigRepos, type ConfigRepoKind } from "./config-repos/config-repos.ts";
 import { FnoxAge } from "./config-repos/fnox-age.ts";
 import { SecretError, Secrets } from "./config-repos/secrets.ts";
-import { ConfigRecovery } from "./config-recovery/checkpoint.ts";
 import { SandboxBaseSetup } from "./lifecycle/base-setup.ts";
 import { Blueprints } from "./lifecycle/blueprints.ts";
 import { GitHubRepositories } from "./lifecycle/github.ts";
@@ -194,13 +193,18 @@ const sandboxProvisioner = Effect.fn("Brain.sandboxProvisioner")(function* (
   };
 });
 
-/** Waits, without a timeout, until no out-of-band recovery holds `lock`. */
-const awaitRecoveryLock = Effect.fn("Brain.awaitRecoveryLock")(function* (lock: string) {
+/** Waits, without a timeout, until no out-of-band Config repo sync holds `lock`. */
+const awaitConfigSyncLock = Effect.fn("Brain.awaitConfigSyncLock")(function* (lock: string) {
   const fs = yield* FileSystem.FileSystem;
   const held = fs.exists(lock).pipe(Effect.orElseSucceed(() => true));
 
   if (!(yield* held)) return;
-  yield* Effect.logWarning("Config recovery in progress; waiting before startup sync", { lock });
+  yield* Effect.logWarning(
+    "Out-of-band Config repo sync in progress; waiting before startup sync",
+    {
+      lock,
+    },
+  );
   yield* held.pipe(
     Effect.repeat({ while: (exists) => exists, schedule: Schedule.spaced("250 millis") }),
   );
@@ -219,22 +223,22 @@ const awaitRecoveryLock = Effect.fn("Brain.awaitRecoveryLock")(function* (lock: 
 export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfig) {
   yield* ensureNodePluginRuntime.pipe(Effect.provide(NodeFileSystem.layer));
 
-  // Out-of-band recovery holds this lock while it restores Config repos. A Brain the Sprite
-  // runtime starts meanwhile (crash backoff or an HTTP wake) must not touch Git until it is gone.
-  yield* awaitRecoveryLock(path.join(config.brainDirectory, "config-state", "recovery.lock")).pipe(
+  // An out-of-band sync (the dogfood agents-config sync) holds this lock while it updates the
+  // Config repos. A Brain the Sprite runtime starts meanwhile (crash backoff or an HTTP wake)
+  // must not touch Git until it is gone.
+  yield* awaitConfigSyncLock(path.join(config.brainDirectory, "config-state", "sync.lock")).pipe(
     Effect.provide(NodeFileSystem.layer),
   );
 
   const configPaths = {
     skills: path.join(Global.Path.home, ".agents"),
     opencode: Global.Path.config,
-    state: path.join(config.brainDirectory, "config-state"),
   };
 
   const configContext = yield* Layer.build(
     Layer.merge(ConfigRepos.layer(configPaths), Secrets.layer(Global.Path.config)).pipe(
       Layer.provide(FnoxAge.layer("fnox")),
-      Layer.provideMerge(ConfigRepoLock.layer),
+      Layer.provide(ConfigRepoLock.layer),
       Layer.provide(NodeServices.layer),
     ),
   );
@@ -242,7 +246,6 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   const configRepos = Context.get(configContext, ConfigRepos);
   const secrets = Context.get(configContext, Secrets);
   const configErrors = yield* Ref.make<Partial<Record<ConfigRepoKind, string>>>({});
-  const configSyncFailed = yield* Ref.make(false);
 
   const setConfigSyncError = (kind: ConfigRepoKind, message?: string) =>
     Ref.update(configErrors, (errors) => {
@@ -257,35 +260,18 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   // Sync before OpenCode loads customizations. Each failure is retained for status; the other
   // repository still gets its chance, and a broken remote cannot prevent the Brain starting.
   for (const kind of ["skills", "opencode"] as const) {
-    yield* configRepos.startupSync(kind).pipe(
-      Effect.tap((status) =>
-        status.recoveryPinned
-          ? setConfigSyncError(
-              kind,
-              `${kind} is recovery-pinned; startup sync is paused. Use Sync to resume remote pulls.`,
-            )
-          : Effect.void,
-      ),
-      Effect.catch((error) =>
-        Ref.set(configSyncFailed, true).pipe(
-          Effect.andThen(setConfigSyncError(kind, error.reason)),
-          Effect.andThen(
-            Effect.logWarning("Config repo startup sync failed", { kind, reason: error.reason }),
+    yield* configRepos
+      .sync(kind)
+      .pipe(
+        Effect.catch((error) =>
+          setConfigSyncError(kind, error.reason).pipe(
+            Effect.andThen(
+              Effect.logWarning("Config repo startup sync failed", { kind, reason: error.reason }),
+            ),
           ),
         ),
-      ),
-    );
+      );
   }
-
-  const recoveryContext = yield* Layer.build(
-    ConfigRecovery.layer(configPaths, !(yield* Ref.get(configSyncFailed))).pipe(
-      Layer.provide(Layer.succeed(ConfigRepos, configRepos)),
-      Layer.provide(Layer.succeed(ConfigRepoLock, Context.get(configContext, ConfigRepoLock))),
-      Layer.provide(NodeFileSystem.layer),
-    ),
-  );
-
-  const recovery = Context.get(recoveryContext, ConfigRecovery);
 
   // Project records route their Working copies from boot, before any seam or sweep starts.
   const lifecycleState = path.join(Global.Path.state, "remote-opencode");
@@ -444,7 +430,6 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               version: BRAIN_HOST_VERSION,
               brainDirectory: config.brainDirectory,
               activeSessions: sessions.active,
-              configRecovery: recovery,
               projectSecrets: {
                 names: (directory) =>
                   authorizeProject(config.brainDirectory, directory).pipe(
@@ -474,13 +459,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
                     ),
                   ),
               },
-              configRepos: {
-                ...configRepos,
-                attach: (kind, url) =>
-                  recovery.invalidate.pipe(Effect.andThen(configRepos.attach(kind, url))),
-                sync: (kind) => recovery.invalidate.pipe(Effect.andThen(configRepos.sync(kind))),
-                syncAll: recovery.invalidate.pipe(Effect.andThen(configRepos.syncAll)),
-              },
+              configRepos,
               secrets: {
                 ...secrets,
                 tokenStatus: Effect.zipWith(
@@ -488,11 +467,6 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
                   Ref.get(tokenWarning),
                   (status, warning) => (warning === undefined ? status : { ...status, warning }),
                 ),
-                set: (name, value) =>
-                  recovery.invalidate.pipe(Effect.andThen(secrets.set(name, value))),
-                remove: (name) => recovery.invalidate.pipe(Effect.andThen(secrets.remove(name))),
-                replaceToken: (value, expiresAt) =>
-                  recovery.invalidate.pipe(Effect.andThen(secrets.replaceToken(value, expiresAt))),
               },
               configSyncErrors: Ref.get(configErrors),
               setConfigSyncError,
@@ -554,7 +528,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   return {
     url,
     seams,
-    plugins: { ...plugins, reload: recovery.invalidate.pipe(Effect.andThen(plugins.reload)) },
+    plugins,
     holds: Context.get(brainPlugins, TaskHolds),
   };
 });

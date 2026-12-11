@@ -28,8 +28,8 @@ import {
   provision,
   prepareOperator,
   quote,
-  recoveryInstallDirectory,
   remote,
+  removeRecoveryLink,
   runtimeDirectory,
   run,
   settings,
@@ -258,10 +258,7 @@ test("bootstrap preserves existing Working copies, pins SSH host keys and never 
   expect(lines).toContain("--frozen-lockfile");
   expect(lines).toContain("mv -Tf");
   expect(lines).toContain(`${configDirectory}/known_hosts`);
-  // The Control plane's fixed recovery command reaches the active release through this link.
-  expect(lines).toContain(`ln -sfn ${runtimeDirectory} ${recoveryInstallDirectory}.next`);
-  expect(lines).toContain(`mv -Tf ${recoveryInstallDirectory}.next ${recoveryInstallDirectory}`);
-  expect(recoveryInstallDirectory).toBe("/home/sprite/remote-opencode");
+  expect(lines).toContain(removeRecoveryLink());
 });
 
 test("runtime-only deploy targets the owned Brain without touching Sandbox setup or credentials", () => {
@@ -757,4 +754,27 @@ test("rollback refuses an unowned Brain and a malformed digest before changing a
   expect(calls).toEqual([]);
   expect(() => rollbackRuntime(command, internal, state, first)).toThrow("unowned");
   expect(calls).toHaveLength(1);
+});
+
+test("activation removes Config recovery's old ~/remote-opencode link, never a real directory", () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "dogfood-recovery-link-"));
+
+  try {
+    const link = path.join(root, "remote-opencode");
+    const run = () => execFileSync("bash", ["-euc", removeRecoveryLink(root)]);
+
+    // Absent: nothing to do.
+    run();
+    symlinkSync(path.join(root, "runtime"), link);
+    run();
+    expect(existsSync(link)).toBe(false);
+    expect(() => readlinkSync(link)).toThrow();
+
+    mkdirSync(link);
+    writeFileSync(path.join(link, "kept"), "");
+    run();
+    expect(existsSync(path.join(link, "kept"))).toBe(true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

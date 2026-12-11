@@ -153,7 +153,6 @@ function layer(at: World, seams: Seams = {}) {
   const configPaths = {
     skills: path.join(root, "home", ".agents"),
     opencode: path.join(at.directory, "opencode"),
-    state: path.join(at.directory, "config-state"),
   };
 
   const router = SandboxRouter.layer({

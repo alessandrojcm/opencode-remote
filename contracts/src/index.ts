@@ -6,14 +6,7 @@ export { isCanonicalDirectory, privateSpriteOrigin, safePathCharacters } from ".
 
 export { BrainTaskRpc, HoldInfo, HoldOwner } from "./brain-task.ts";
 
-export {
-  BrainConfigRpc,
-  ConfigRepoKind,
-  ConfigRepoStatus,
-  ConfigRevisions,
-  ConfigCheckpoint,
-  ConfigCandidate,
-} from "./brain-config.ts";
+export { BrainConfigRpc, ConfigRepoKind, ConfigRepoStatus } from "./brain-config.ts";
 
 export { BrainSecretsRpc, SecretName } from "./brain-secrets.ts";
 
