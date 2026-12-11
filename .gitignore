@@ -12,5 +12,5 @@ build/
 .env.local
 .dev.vars
 .alchemy/
-.dogfood/
+.deploy/
 worker/worker-configuration.d.ts

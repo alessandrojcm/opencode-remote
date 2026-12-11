@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 test("validates names, credential-free repository URLs and refs before provisioning", () => {
-  expect(selected.brain).toBe("brain-dogfood");
+  expect(selected.brain).toBe("brain-main");
 
   for (const input of [
     { DEPLOY_BRAIN: "sbx-wrong" },
@@ -213,7 +213,7 @@ test("operator setup installs only the TUI launcher, against the embedded server
   };
 
   prepareOperator(command, selected, root);
-  const launcher = path.join(root, ".dogfood", "sprites-2", "dogfood");
+  const launcher = path.join(root, ".deploy", "opencode-tui");
   expect(uploaded).toEqual([launcher]);
   expect(readFileSync(launcher, "utf8")).toContain("--server http://127.0.0.1:4096");
   expect(readFileSync(launcher, "utf8")).not.toContain("--standalone");
@@ -395,7 +395,7 @@ test("Brain Service entrypoint fails closed when its runtime or credential files
 
 test("Brain Service entrypoint passes the Brain's token file and routes", () => {
   const home = fixture();
-  const config = path.join(home, ".config", "remote-opencode-dogfood");
+  const config = path.join(home, ".config", "remote-opencode");
   const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
   mkdirSync(config, { recursive: true });
   mkdirSync(bin, { recursive: true });
@@ -482,7 +482,7 @@ test("Sprites 2 bootstrap keeps the root token local and installs the Brain's ch
     ["rotate", "brain"],
   ]);
   const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
-  expect(lines).toContain("setup-sshd.sh '/home/sprite/.config/remote-opencode-dogfood'");
+  expect(lines).toContain("setup-sshd.sh '/home/sprite/.config/remote-opencode'");
   expect(lines).toContain("sprite-env services create http ");
   expect(lines).not.toContain("sandbox-proxy");
   // Pushed files are root-owned on Sprites 2 until handed to the Sprite user.

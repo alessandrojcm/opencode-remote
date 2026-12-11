@@ -7,20 +7,16 @@ pushes Git branches, changes Connectors, or updates Cloudflare bindings.
 
 ## Run from this repository
 
-Since 2026-12-09 the production relay serves `brain-dogfood`/`sbx-dogfood` in the Sprites 2
-org `alessandro-cuppari-sprites-2` (ticket 67), the default target. The `sprite` CLI acts with the
-root `SPRITES2_TOKEN` from fnox:
+The production relay serves `brain-main`/`sbx-main` in the Sprites 2 org
+`alessandro-cuppari-sprites-2`, the default target. The `sprite` CLI acts with the root
+`SPRITES2_TOKEN` from fnox:
 
 ```sh
 mise exec -- fnox --no-daemon exec -- pnpm run deploy:apply   # or deploy:verify
 ```
 
-The Sprites, their host paths (`~/.config/remote-opencode-dogfood/…`), the ignored local state
-(`.dogfood/`) and the Brain's `dogfood` launcher keep the deployment's former name, so the existing
-pair keeps working; they change only when the pair is replaced.
-
-`apply` first runs the full local `verify`. It then creates `brain-dogfood` and
-`sbx-dogfood`, installs the pinned toolchains, transfers an allowlisted emitted runtime to the
+`apply` first runs the full local `verify`. It then creates `brain-main` and
+`sbx-main`, installs the pinned toolchains, transfers an allowlisted emitted runtime to the
 Brain, and seeds the Sandbox from a Git bundle of the **committed** local `HEAD`. Uncommitted
 changes and local credentials are not included in that bundle; no GitHub push is needed for local
 commits to reach the Sandbox. The runtime is built from the verified local working tree, not the
@@ -32,14 +28,14 @@ bundle. Record this distinction when testing uncommitted runtime changes.
   root token never reaches a Sprite. Later rotations are monthly in CI
   ([infra README](../../infra/README.md#sprites-2-tokens)).
 - **sshd.** The Sandbox's sshd listens on `0.0.0.0:2222` as a TCP Sprite service
-  (`setup-sshd.sh <dir>`). The Brain reaches it at `sshd--sbx-dogfood.sprite.internal` with no
+  (`setup-sshd.sh <dir>`). The Brain reaches it at `sshd--sbx-main.sprite.internal` with no
   ProxyCommand and `ControlPath /tmp/ro-%C`.
 - **Brain service.** The Brain is the Sprite's default `http` service on port 4096: the Sprite URL
   routes only to `http`, which can't be deleted, and `services create http` replaces its
   definition.
 - **Pushed files.** `sprite file push` writes files as root, so each push is chowned to `sprite`.
 - **No operator SSH.** `sprite proxy` fails on Sprites 2 (`websocket: bad handshake`). Use
-  `sprite console -o alessandro-cuppari-sprites-2 -s brain-dogfood`, then `dogfood`.
+  `sprite console -o alessandro-cuppari-sprites-2 -s brain-main`, then `opencode-tui`.
 - **Pairing.** Run `mise exec -- fnox --no-daemon exec -- pnpm run pair`.
 
 **Idle sleep** ([ticket 69](../../.scratch/remote-opencode/issues/69-idle-sleep.md)). An open
@@ -55,12 +51,12 @@ the repository URL must be credential-free GitHub HTTPS. The Project path is fix
 at `/projects/remote-opencode`. No model/provider credentials are read from this
 machine or copied by the bootstrap.
 
-Local `.dogfood/sprites-2/state.json` records an ownership nonce. Existing Sprites must
+Local `.deploy/state.json` records an ownership nonce. Existing Sprites must
 contain that same marker or apply fails closed; prefix matches are not ownership.
 Keep this ignored state for reruns. A failure immediately after resource creation
 but before the marker write needs operator inspection; the tool will not silently
 adopt the unmarked resource. Failures retain resources and existing work, never
-auto-delete them. Child diagnostics are saved privately under `.dogfood/logs/`,
+auto-delete them. Child diagnostics are saved privately under `.deploy/logs/`,
 not printed; treat those files as sensitive before sharing.
 
 Reruns of `apply` preserve the existing Sandbox Git checkout and the Brain's
@@ -76,7 +72,7 @@ deploys are unsupported.
 CI deploys the Brain runtime of an existing owned pair on every verified merge to `main`
 ([CI deploys](#ci-deploys)), instead of repeating host/Sandbox setup. `deploy` uploads the emitted
 runtime from the built checkout, installs production dependencies, checks runtime imports, and
-restarts only the Brain. Existing `.dogfood/sprites-2/state.json` (or `DEPLOY_OWNER`) and the
+restarts only the Brain. Existing `.deploy/state.json` (or `DEPLOY_OWNER`) and the
 matching remote ownership marker are required. It does not update the Sandbox checkout/toolchain,
 routes, SSH keys or credentials. A deploy during an active turn interrupts it.
 
@@ -112,7 +108,7 @@ The job builds without repeating `verify`, which `check.yml` already ran on that
 
 These commands also work locally with explicit inputs, for example to deploy while CI is down
 (`pnpm run verify && pnpm run fs-agent:check-published && node tooling/deploy.ts deploy`); no
-`sprite` login or `.dogfood/` state is needed:
+`sprite` login or `.deploy/` state is needed:
 
 - `SPRITES_DEPLOY_TOKEN_FILE`: the `sprite` CLI uses this token instead of the root token.
 - `DEPLOY_OWNER`: the ownership nonce, used when there is no local state file. If both are
@@ -155,10 +151,10 @@ On the Brain, the sync:
 3. Runs `mise install`, `dotagents install` and `bun install --frozen-lockfile` in the checkout.
    If one fails, it restores the previous commit (or removes a fresh clone) and stops.
 4. Links each entry of `~/.agents/opencode` into the Brain's config directory
-   (`~/.config/remote-opencode-dogfood/opencode`), skipping what the Brain owns there
+   (`~/.config/remote-opencode/opencode`), skipping what the Brain owns there
    (`opencode.json`, `blueprints/`). It also writes the Brain's `opencode.json`, which denies the
    Mac-only `browse` MCP server, and records the commit in
-   `~/.config/remote-opencode-dogfood/agents-config-revision`.
+   `~/.config/remote-opencode/agents-config-revision`.
 
 To undo a bad agents-config push, revert it upstream and resync.
 
@@ -188,7 +184,7 @@ command. Load the Brain password from its existing private file. Verify stored
 values and active selections without printing them. Leave MCP credentials and
 existing destination accounts untouched unless separately authorized.
 
-On 2026-10-28, the User authorized this transfer to `brain-dogfood`. Five provider
+On 2026-10-28, the User authorized this transfer to the Sprites 1 Brain (since destroyed). Five provider
 credentials (GitHub Copilot, OpenCode Go, Tensorix, OpenAI and OpenCode) were
 imported and their stored values/active selections verified. Existing credentials
 were preserved; no MCP credential, export file, local database or Sandbox copy was
@@ -218,7 +214,7 @@ tests; it does not disable them.
 
 The persistent pair passed authenticated API, routed file/shell, pinned-host-key
 SSH and no-copy/token checks. The pinned 2.1.2 TUI rendered over real operator SSH
-at `/projects/remote-opencode:dogfood`; no model prompt or GitHub push is claimed.
+at `/projects/remote-opencode`; no model prompt or GitHub push is claimed.
 Removing the empty `/run/sshd` while each SSH Service was stopped and starting it
 again recreated that directory and restored access. This exercises volatile-state
 recovery, not a whole-VM cold boot.
@@ -310,12 +306,12 @@ workspace manifests, and `node_modules`.
 
 The only fixed configuration paths are:
 
-- `~/.config/remote-opencode-dogfood/routes.json` (non-secret routes; its SSH
-  options should use `-F /home/sprite/.config/remote-opencode-dogfood/ssh-config`
+- `~/.config/remote-opencode/routes.json` (non-secret routes; its SSH
+  options should use `-F /home/sprite/.config/remote-opencode/ssh-config`
   when a private SSH configuration is required)
-- `~/.config/remote-opencode-dogfood/brain-password`
-- `~/.config/remote-opencode-dogfood/sandbox-token`
-- `~/.config/remote-opencode-dogfood/ssh-key` and `ssh-config` (owned by the
+- `~/.config/remote-opencode/brain-password`
+- `~/.config/remote-opencode/sandbox-token`
+- `~/.config/remote-opencode/ssh-key` and `ssh-config` (owned by the
   parent; the entrypoint neither reads nor copies them)
 
 The entrypoint exports only paths for the two secret files, binds the Brain to

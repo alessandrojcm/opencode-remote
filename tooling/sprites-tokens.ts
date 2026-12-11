@@ -90,8 +90,7 @@ export const settings = (environment: NodeJS.ProcessEnv) =>
   Schema.decodeUnknownEffect(Settings)({
     brain: environment.SPRITES_BRAIN || "",
     tokenFile:
-      environment.SPRITES_BRAIN_TOKEN_FILE ||
-      "/home/sprite/.config/remote-opencode-dogfood/sandbox-token",
+      environment.SPRITES_BRAIN_TOKEN_FILE || "/home/sprite/.config/remote-opencode/sandbox-token",
     sandboxPrefix: environment.SPRITES_SANDBOX_PREFIX || "sbx-",
     template: environment.SPRITES_TEMPLATE || SandboxNetwork.template,
     grant: environment.SPRITES_GRANT || SandboxNetwork.grant,

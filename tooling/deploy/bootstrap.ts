@@ -43,10 +43,7 @@ export type Command = (program: string, args: readonly string[], input?: string)
 
 export const home = "/home/sprite";
 
-// Host paths (`remote-opencode-dogfood`), the local `.dogfood/` state, the default Sprite names,
-// the Brain's `dogfood` launcher and the Sandbox's `dogfood` branch keep the deployment's former
-// name, so the existing Sprites and their ownership state keep working.
-export const configDirectory = `${home}/.config/remote-opencode-dogfood`;
+export const configDirectory = `${home}/.config/remote-opencode`;
 export const uploadDirectory = `${home}/remote-opencode-bootstrap`;
 export const runtimeDirectory = `${home}/remote-opencode-runtime`;
 export const releasesDirectory = `${home}/remote-opencode-releases`;
@@ -96,8 +93,8 @@ export const runtimeImportCheck =
 export function settings(environment: NodeJS.ProcessEnv): Settings {
   const value = Schema.decodeUnknownSync(Settings)({
     organization: environment.DEPLOY_ORG ?? "alessandro-cuppari-sprites-2",
-    brain: environment.DEPLOY_BRAIN ?? "brain-dogfood",
-    sandbox: environment.DEPLOY_SANDBOX ?? "sbx-dogfood",
+    brain: environment.DEPLOY_BRAIN ?? "brain-main",
+    sandbox: environment.DEPLOY_SANDBOX ?? "sbx-main",
     repository:
       environment.DEPLOY_REPOSITORY ??
       "https://github.com/alessandrojcm/opencode-durable-objects.git",
@@ -129,7 +126,7 @@ export function run(program: string, args: readonly string[], input?: string): s
 
   // Never include argv, stdin, child output or inherited credentials in an error.
   if (result.error || result.status !== 0) {
-    const logs = path.resolve(".dogfood", "logs");
+    const logs = path.resolve(".deploy", "logs");
     mkdirSync(logs, { recursive: true, mode: 0o700 });
     const log = path.join(logs, `${Date.now()}-${randomUUID()}.log`);
     writeFileSync(log, `${result.stdout ?? ""}\n${result.stderr ?? ""}`, { mode: 0o600 });
@@ -170,7 +167,7 @@ const ownerPattern = /^[a-f0-9-]{36}$/;
 
 /**
  * Ownership for `deploy` and `rollback`, which never create one: the local state file, else
- * `DEPLOY_OWNER` (CI has no `.dogfood/`). Either way the remote marker must still match it.
+ * `DEPLOY_OWNER` (CI has no `.deploy/`). Either way the remote marker must still match it.
  */
 export function ownedState(file: string, selected: Settings, environment: NodeJS.ProcessEnv) {
   const owner = environment.DEPLOY_OWNER?.trim();
@@ -313,9 +310,9 @@ export function ensureSprite(
   );
 }
 
-/** Where the local ownership state and operator files live (ignored `.dogfood/sprites-2/`). */
+/** Where the local ownership state and operator files live (ignored `.deploy/`). */
 export function localDirectory(root: string) {
-  return path.join(root, ".dogfood", "sprites-2");
+  return path.join(root, ".deploy");
 }
 
 function push(
@@ -426,9 +423,9 @@ export function prepareOperator(command: Command, selected: Settings, root: stri
   installLauncher(command, selected, directory);
 }
 
-/** The Brain's `dogfood` TUI launcher and the logical Project directory (never a checkout). */
+/** The Brain's `opencode-tui` launcher and the logical Project directory (never a checkout). */
 function installLauncher(command: Command, selected: Settings, directory: string) {
-  const launcher = path.join(directory, "dogfood");
+  const launcher = path.join(directory, "opencode-tui");
   writeFileSync(
     launcher,
     [
@@ -442,12 +439,12 @@ function installLauncher(command: Command, selected: Settings, directory: string
     ].join("\n"),
     { mode: 0o700 },
   );
-  push(command, selected, selected.brain, launcher, `${home}/.local/bin/dogfood`);
+  push(command, selected, selected.brain, launcher, `${home}/.local/bin/opencode-tui`);
   remote(
     command,
     selected,
     selected.brain,
-    `chmod 700 ${home}/.local/bin/dogfood; sudo install -d -o sprite -g sprite /projects; sudo install -d -o sprite -g sprite ${quote(selected.directory)}`,
+    `chmod 700 ${home}/.local/bin/opencode-tui; sudo install -d -o sprite -g sprite /projects; sudo install -d -o sprite -g sprite ${quote(selected.directory)}`,
   );
 }
 
@@ -464,7 +461,7 @@ function installProject(command: Command, selected: Settings, bundle: string, re
       `sudo install -d -o sprite -g sprite /projects`,
       `if [ ! -e ${quote(selected.directory)} ]; then`,
       `git clone ${uploadDirectory}/source.bundle ${quote(selected.directory)}`,
-      `git -C ${quote(selected.directory)} checkout -b dogfood ${quote(revision)}`,
+      `git -C ${quote(selected.directory)} checkout -b main-work ${quote(revision)}`,
       `git -C ${quote(selected.directory)} remote set-url origin ${quote(selected.repository)}`,
       "fi",
       `test "$(git -C ${quote(selected.directory)} remote get-url origin)" = ${quote(selected.repository)}`,

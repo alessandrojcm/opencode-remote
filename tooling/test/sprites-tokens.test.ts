@@ -208,29 +208,27 @@ describe("setup", () => {
 
     const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const made = yield* createHost("sbx-dogfood", SandboxNetwork.sandboxLabel, { ref: image });
+        const made = yield* createHost("sbx-main", SandboxNetwork.sandboxLabel, { ref: image });
 
-        const unpinned = yield* createHost("brain-dogfood", SandboxNetwork.brainLabel, {
+        const unpinned = yield* createHost("brain-main", SandboxNetwork.brainLabel, {
           ref: null,
         });
 
         const outside = yield* createHost("other", SandboxNetwork.sandboxLabel).pipe(Effect.flip);
 
-        const again = yield* createHost("sbx-dogfood", SandboxNetwork.sandboxLabel).pipe(
-          Effect.flip,
-        );
+        const again = yield* createHost("sbx-main", SandboxNetwork.sandboxLabel).pipe(Effect.flip);
 
         return {
           made,
           unpinned,
           outside,
           again,
-          info: yield* (yield* SpritesSdk).get("sbx-dogfood"),
+          info: yield* (yield* SpritesSdk).get("sbx-main"),
         };
       }).pipe(Effect.provide(layer)),
     );
 
-    expect(result.made).toEqual({ created: "sbx-dogfood", image });
+    expect(result.made).toEqual({ created: "sbx-main", image });
     expect(result.unpinned.image).toBe("the Sprites base image");
     expect(result.info.labels).toEqual([SandboxNetwork.sandboxLabel]);
     expect(result.outside.reason).toContain("brain- or sbx-");

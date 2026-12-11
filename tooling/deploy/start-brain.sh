@@ -4,7 +4,7 @@ set -euo pipefail
 
 home=${HOME:?HOME is required}
 runtime="$home/remote-opencode-runtime"
-config="$home/.config/remote-opencode-dogfood"
+config="$home/.config/remote-opencode"
 
 export PATH="$home/.local/bin:$home/.local/node/bin:/.sprite/bin:$home/.sprite/bin:/usr/local/bin:/usr/bin:/bin"
 export BRAIN_DIRECTORY=/srv/brain
@@ -13,10 +13,10 @@ export PORT=4096
 export BRAIN_ROUTES="$config/routes.json"
 export BRAIN_PASSWORD_FILE="$config/brain-password"
 export BRAIN_SANDBOX_TOKEN_FILE="$config/sandbox-token"
-export XDG_DATA_HOME="$home/.local/share/remote-opencode-dogfood"
-export XDG_STATE_HOME="$home/.local/state/remote-opencode-dogfood"
+export XDG_DATA_HOME="$home/.local/share/remote-opencode"
+export XDG_STATE_HOME="$home/.local/state/remote-opencode"
 export XDG_CONFIG_HOME="$config"
-export XDG_CACHE_HOME="$home/.cache/remote-opencode-dogfood"
+export XDG_CACHE_HOME="$home/.cache/remote-opencode"
 for required in "$runtime/brain/bin/brain-service" "$BRAIN_ROUTES" "$BRAIN_PASSWORD_FILE" "$BRAIN_SANDBOX_TOKEN_FILE"; do
   [[ -r "$required" ]] || { echo "Brain bootstrap prerequisite is missing: $required" >&2; exit 1; }
 done

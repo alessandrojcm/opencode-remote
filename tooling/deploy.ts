@@ -68,7 +68,7 @@ try {
       );
       console.log(verify(run, selected));
       console.log(
-        `Connect: sprite console -o ${selected.organization} -s ${selected.brain}, then run dogfood`,
+        `Connect: sprite console -o ${selected.organization} -s ${selected.brain}, then run opencode-tui`,
       );
       break;
     }
@@ -135,7 +135,7 @@ try {
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Deployment failed");
   console.error(
-    "No automatic cleanup or destruction is performed. Retain .dogfood/sprites-2/state.json and rerun after correcting the failure.",
+    "No automatic cleanup or destruction is performed. Retain .deploy/state.json and rerun after correcting the failure.",
   );
   process.exitCode = 1;
 }

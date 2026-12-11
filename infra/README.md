@@ -38,13 +38,11 @@ Alchemy state backend remain. Worker `/api/healthz` checks only the gateway,
 not a live Brain. See [ticket 34](../.scratch/remote-opencode/issues/34-session-pwa-and-live-state.md)
 for browser, Task-hold, shell-cache and deterministic real-turn evidence.
 
-On 2026-10-28 the operator deployment bootstrap provisioned persistent
-`brain-dogfood` and `sbx-dogfood` in `alessandro-cuppari`. They are intentionally
-retained for SSH/TUI self-development, not temporary acceptance fixtures. The
-Brain runs the emitted runtime; `/projects/remote-opencode` is checked out only
-on the Sandbox. Operator keys/state are local in ignored `.dogfood/`. Cloudflare
-bindings and Connector grants were not changed, so these Sprites do not restore
-the PWA's backend. See the [bootstrap evidence and limits](../tooling/deploy/README.md).
+On 2026-10-28 the operator deployment bootstrap provisioned a persistent Brain and
+Sandbox pair in the Sprites 1 org `alessandro-cuppari` (destroyed on 2026-12-10) for SSH/TUI
+self-development. The Brain ran the emitted runtime; `/projects/remote-opencode` was checked out
+only on the Sandbox. Cloudflare bindings and Connector grants were not changed, so that pair did
+not restore the PWA's backend. See the [bootstrap evidence and limits](../tooling/deploy/README.md).
 
 On 2026-11-05 ticket 35's deployed acceptance made two User-approved Gateway
 writes (`alchemy deploy --stage production` from reviewed plans): a test deploy
@@ -64,8 +62,8 @@ unchanged. See the [live 35 evidence](../.scratch/remote-opencode/research/live-
 
 On 2026-11-11 a User-approved production deploy (`alchemy deploy --stage production`,
 reviewed plan: the Gateway alone updated) shipped the current build. It pointed `BRAIN_ORIGIN` at
-the persistent `https://brain-dogfood-xmsi.sprites.app` and sent that Brain's own password,
-read from `~/.config/remote-opencode-dogfood/brain-password` on the Sprite. The keychain
+that persistent Sprites 1 Brain and sent that Brain's own password,
+read from `~/.config/remote-opencode/brain-password` on the Sprite. The keychain
 `BRAIN_PASSWORD` is a different, older value, so do not redeploy from it alone.
 `BRAIN_SPRITE_TOKEN`, Access, PIN, the policies and the empty `BRAIN_SPRITE_NAME` were noop.
 `/api/oc/api/info`, Project and Session listing and the live Session view then worked through
@@ -73,7 +71,7 @@ Access from a browser. The ignored root `.env` now names the deployment origin; 
 are separate and were failing at the time.
 
 On 2026-12-07 a User-approved production deploy (ticket 56) replaced the PWA gateway with
-the relay. The `Gateway` Worker runs the relay build against `https://brain-dogfood-xmsi.sprites.app`
+the relay. The `Gateway` Worker ran the relay build against the Sprites 1 Brain
 with that Brain's own password; `BRAIN_SPRITE_NAME` stays empty, so recovery is still disabled.
 `GatewayAccess` now covers the whole hostname with the owner email + Gateway posture policy;
 the stack adopted the account's `warp` enrollment app (`e3e7b48a…`) and gave it the GitHub
@@ -86,7 +84,8 @@ Without the Cloudflare One client every path answers with Access's 403.
 On 2026-12-09 a User-approved production deploy (ticket 67) moved the relay to the Sprites 2
 Brain. The reviewed plan updated only `Gateway`:
 
-- `BRAIN_ORIGIN` is now `https://brain-dogfood-b7mrd.sprites.app` (org `alessandro-cuppari-sprites-2`).
+- `BRAIN_ORIGIN` named the first Sprites 2 Brain (org `alessandro-cuppari-sprites-2`), since
+  replaced by `brain-main`.
 - `BRAIN_PASSWORD` is that Brain's own password.
 - `BRAIN_RELAY_TOKEN` is created: the proxy-only child from `rotate relay --keychain`.
 - `BRAIN_SPRITE_TOKEN` is unbound.
@@ -235,8 +234,8 @@ branch and holds secret `SPRITES2_ROOT_TOKEN` (the root token) and variables
 `SPRITES_BRAIN` and `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token,
 which is all the workflow rotates. A `gate` job inside the environment skips the rotation
 until `SPRITES_BRAIN` is set, because environment variables are not visible to a
-job-level `if`. The environment was created on 2026-12-09 (branch policy `main`; `SPRITES_BRAIN=brain-dogfood`,
-`SPRITES_BRAIN_TOKEN_FILE=/home/sprite/.config/remote-opencode-dogfood/sandbox-token`). Its first
+job-level `if`. The environment was created on 2026-12-09 (branch policy `main`; `SPRITES_BRAIN=brain-main`,
+`SPRITES_BRAIN_TOKEN_FILE=/home/sprite/.config/remote-opencode/sandbox-token`). Its first
 dispatched run ([48342979188](https://github.com/alessandrojcm/opencode-durable-objects/actions/runs/48342979188))
 rotated the Brain token and revoked the previous one, and the Brain kept working.
 
@@ -244,7 +243,7 @@ rotated the Brain token and revoked the previous one, and the Brain kept working
 Brain runtime after each verified push to `main`. With the root token it does only two
 things: `sprites-tokens.ts mint deploy` (the 30-minute deploy child above) and `revoke deploy` in an
 always-run last step. It also needs variable `DEPLOY_ORG` (`alessandro-cuppari-sprites-2`) and
-secret `DEPLOY_OWNER` (the ownership nonce from `.dogfood/sprites-2/state.json`, which must equal
+secret `DEPLOY_OWNER` (the ownership nonce from `.deploy/state.json`, which must equal
 the Brain's remote marker). It skips until both are set. The Worker is not deployed from CI:
 `infra:deploy` stays manual. See [CI deploys](../tooling/deploy/README.md#ci-deploys).
 
@@ -273,21 +272,21 @@ created while it is missing):
 2. `sprites-tokens.ts setup`: it creates the template from the pin, with the Sandbox label.
 3. The next Project creation builds and checkpoints the template (about 10 s on the image).
 
-**The Brain (a Brain move; needs the User's go-ahead).** `brain-dogfood` was created from the stock
-image and can't change image in place. Moving it means a new Brain Sprite:
+**The Brain (a Brain move; needs the User's go-ahead).** A Sprite's image is fixed at creation, so
+`brain-main` can't change image in place. Moving it means a new Brain Sprite:
 
 1. Take a Brain backup and export provider auth (`auth export`, [deployment
    README](../tooling/deploy/README.md#explicit-provider-auth-transfer)).
-2. Pick a new name (for example `brain-dogfood-2`); create it with
-   `sprites-tokens.ts create brain-dogfood-2 remote-opencode-brain`, then run `deploy:apply`
+2. Pick a new name (for example `brain-main-2`); create it with
+   `sprites-tokens.ts create brain-main-2 remote-opencode-brain`, then run `deploy:apply`
    against it (it records ownership and runs host setup, which finds the image's tools in place).
-3. `sprites-tokens.ts rotate brain` with `SPRITES_BRAIN=brain-dogfood-2`, then restore the Brain
+3. `sprites-tokens.ts rotate brain` with `SPRITES_BRAIN=brain-main-2`, then restore the Brain
    backup and `auth import --server`.
 4. Point the relay at it: `rotate relay --worker --keychain` (the relay token names one Brain) and
    update `SPRITES_BRAIN` in the `sprites-admin` environment, so CI deploys go there.
-5. Verify with `deploy:verify`, then destroy `brain-dogfood` once the User is satisfied.
+5. Verify with `deploy:verify`, then destroy `brain-main` once the User is satisfied.
 
-`sbx-dogfood` moves the same way (create, `deploy:apply`, update the Brain's routes), or can be
+`sbx-main` moves the same way (create, `deploy:apply`, update the Brain's routes), or can be
 replaced by a Project Sandbox forked from the new template.
 
 ## Commands

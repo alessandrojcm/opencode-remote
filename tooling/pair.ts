@@ -3,7 +3,7 @@
 //
 //   mise exec -- fnox --no-daemon exec -- pnpm run pair
 //
-// Reads the dogfood state from `.dogfood/sprites-2/`, opens the Brain's URL with the root token
+// Reads the deployment state from `.deploy/`, opens the Brain's URL with the root token
 // (`SPRITES2_TOKEN` from fnox, or CI's `SPRITES2_ROOT_TOKEN`), reads the Brain password from the
 // Brain Sprite (the deployed Brain's private file), asks the Brain for a single-use pairing code (5 minutes) and
 // prints the link to paste into the OpenCode app's server field, plus a QR code for the app's

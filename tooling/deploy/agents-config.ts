@@ -69,8 +69,8 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
   return [
     "set -Eeuo pipefail",
     `export PATH="${home}/.local/bin:/.sprite/bin:$PATH"`,
-    `mkdir -p ${home}/.cache/remote-opencode-dogfood ${brainConfig} ${home}/.config`,
-    `exec 9>${home}/.cache/remote-opencode-dogfood/agents-sync.lock`,
+    `mkdir -p ${home}/.cache/remote-opencode ${brainConfig} ${home}/.config`,
+    `exec 9>${home}/.cache/remote-opencode/agents-sync.lock`,
     "flock -n 9 || { echo 'Another agents-config sync is running' >&2; exit 1; }",
     // The Brain waits at startup while this exists. A killed sync leaves it behind and blocks
     // startup until someone removes it.
