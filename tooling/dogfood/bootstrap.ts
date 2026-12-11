@@ -659,8 +659,7 @@ const brainTokenCheck = `test -s ${configDirectory}/sandbox-token && echo presen
 
 /**
  * Creates or reruns setup of the owned pair and activates the runtime. `beforeActivation` runs
- * once both hosts are set up and the old Brain (if any) still runs, as a deploy's agents-config
- * sync does: activation restarts the Brain, whose startup pull of `~/.agents` must not race it.
+ * after both hosts are set up and before activation restarts the Brain.
  */
 export function provision(
   command: Command,

@@ -11,28 +11,21 @@ import {
 
 // effect-boundary: operator-only Node provisioning entrypoint, outside the product runtime.
 
-/** The User's personal OpenCode configuration, a public repository (ticket 72). */
 export const defaultAgentsRepository = "https://github.com/alessandrojcm/agents-config.git";
 
-/** Its checkout: `dotagents` and the config's own `{env:HOME}` references expect this path. */
+/** dotagents and the config's `{env:HOME}` references expect the checkout here. */
 export const agentsDirectory = `${home}/.agents`;
 
-/** The Brain's OpenCode global config directory (`$XDG_CONFIG_HOME/opencode` in `start-brain.sh`). */
+/** `$XDG_CONFIG_HOME/opencode`, as `start-brain.sh` sets it. */
 export const brainOpencodeDirectory = `${configDirectory}/opencode`;
 
 /** The commit the last successful sync installed. */
 export const agentsRevisionFile = `${configDirectory}/agents-config-revision`;
 
-/**
- * The Brain's Config repo state (`$BRAIN_DIRECTORY/config-state`, `BRAIN_DIRECTORY=/srv/brain` in
- * `start-brain.sh`), where the out-of-band sync lock lives (brain/README.md, "Config repos").
- */
+/** `$BRAIN_DIRECTORY/config-state`, which holds the Brain's sync lock. */
 export const brainConfigState = "/srv/brain/config-state";
 
-/**
- * Entries of the Brain's config directory the sync never links over: the Brain's own machine-only
- * config, and what the Brain itself writes there (Blueprints).
- */
+/** Entries of the Brain's config directory that the sync never links over. */
 const brainOwned = ["opencode.json", "blueprints"];
 
 export function agentsRepository(environment: NodeJS.ProcessEnv): string {
@@ -45,16 +38,9 @@ export function agentsRepository(environment: NodeJS.ProcessEnv): string {
 }
 
 /**
- * The Brain's machine-only OpenCode config, the counterpart of the Mac's gitignored
- * `opencode.json`. A policy, not an override: OpenCode replaces an MCP server per document rather
- * than merging it, and `opencode.jsonc` outranks `opencode.json` in one directory, so a
- * `disabled` entry here would lose to the personal definition. Policy statements are collected
- * from every document and the lowest-priority authored one wins, so this holds whatever the
- * personal or a Project config says.
- *
- * `browse` needs `~/.local/bin/browse` and Chrome on a Mac. The personal plugins load on the
- * Brain's Node (agents-config keeps them runtime-neutral), and run their Project commands on the
- * Sandbox through `@remote-opencode/sandbox`.
+ * The Brain's machine-only `opencode.json`. It denies `browse` (Mac-only) with a policy because
+ * `opencode.jsonc` outranks `opencode.json` in the same directory and MCP servers are replaced per
+ * document, so a `disabled: true` here would lose. Policies are collected from every document.
  */
 export function brainOpencodeConfig() {
   return {
@@ -66,20 +52,12 @@ export function brainOpencodeConfig() {
 }
 
 /**
- * Clones (first time) or fast-forwards the agents-config checkout to its default branch, runs the
- * headless part of its `bootstrap.sh` (mise tools, `dotagents install`, `bun install`), then wires
- * it into the Brain's config directory and records the commit. Any failure before the wiring
- * restores the previous checkout (or removes a fresh clone), so the Brain keeps the previous
- * synced config; the links and the record change only after every step succeeded.
+ * Clones or fast-forwards `~/.agents`, installs it, then links it into the Brain's config directory
+ * and records the commit. A failed install step restores the previous checkout (or removes a fresh
+ * clone), and the links and record change only after every step succeeds.
  *
- * `~/.agents` and the Brain's config directory are also the Brain's Config repos. The sync holds
- * Config recovery's own lock (`config-state/recovery.lock`), so it never runs beside a recovery and
- * a Brain that restarts meanwhile waits before its startup sync touches Git. It refuses while
- * recovery has pinned either repo: only the User's explicit Sync resumes updates after a recovery.
- *
- * `bootstrap.sh` itself is not run: it links the repo's `mise.toml` (with `latest` tools) into the
- * global mise config, which every shell on the Brain would then pick up, and installs mise with
- * `curl | sh` when missing. The steps here keep its order and scope the tools to the checkout.
+ * It repeats `bootstrap.sh`'s headless steps instead of running it, because `bootstrap.sh` links
+ * the repo's `latest` mise tools into the global mise config and so into every shell on the Brain.
  */
 export function agentsSyncScript(repository: string, state = brainConfigState) {
   const repo = quote(agentsDirectory);
@@ -94,13 +72,12 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
     `mkdir -p ${home}/.cache/remote-opencode-dogfood ${brainConfig} ${home}/.config`,
     `exec 9>${home}/.cache/remote-opencode-dogfood/agents-sync.lock`,
     "flock -n 9 || { echo 'Another agents-config sync is running' >&2; exit 1; }",
-    // The Brain waits at startup while this exists (`mkdir` is atomic). A stale one, from a sync
-    // that was killed, blocks Brain startup until an operator removes it.
+    // The Brain waits at startup while this exists. A killed sync leaves it behind and blocks
+    // startup until someone removes it.
     `mkdir -p ${quote(state)}`,
     `sync_lock=${syncLock}`,
     `mkdir "$sync_lock" 2>/dev/null || { echo "$sync_lock exists: a Config repo sync holds it, or a killed one left it; not syncing" >&2; exit 1; }`,
     `trap 'rmdir "$sync_lock" 2>/dev/null || true' EXIT`,
-    // Checked before anything changes; the link itself is made once a checkout exists.
     `if [ -d ${link} ] && [ ! -L ${link} ] && [ -n "$(ls -A ${link})" ]; then`,
     "  echo '~/.config/opencode is a nonempty directory; not syncing' >&2; exit 1",
     "fi",
@@ -111,23 +88,18 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
     "else",
     `  [ -d ${repo}/.git ] || { echo '~/.agents exists but is not a Git checkout; not syncing' >&2; exit 1; }`,
     `  [ "$(git -C ${repo} remote get-url origin)" = ${quote(repository)} ] || { echo '~/.agents tracks another repository; not syncing' >&2; exit 1; }`,
-    // dotagents re-resolves skills without a pinned ref to their upstream heads on every install
-    // and rewrites the committed `agents.lock`; that rewrite is its output, not a local edit, so
-    // it never blocks the fast-forward. Every other local change still does.
+    // dotagents rewrites the committed `agents.lock` on every install (unpinned skills move to
+    // their upstream heads); discard that so it can't block the fast-forward.
     `  git -C ${repo} diff --quiet HEAD -- agents.lock 2>/dev/null || git -C ${repo} checkout --quiet HEAD -- agents.lock`,
     `  git -C ${repo} fetch --quiet origin`,
     `  git -C ${repo} remote set-head origin --auto >/dev/null`,
     "fi",
     `previous=$(git -C ${repo} rev-parse HEAD)`,
-    // dotagents writes the agents into ~/.config/opencode, and the personal config reads
-    // `{env:HOME}/.config/opencode/...`: both need the link `bootstrap.sh` makes. Made only now
-    // that `~/.agents/opencode` exists, replacing an empty directory.
+    // dotagents and the personal config's `{env:HOME}` paths both use ~/.config/opencode.
     "linked=",
     `if [ ! -L ${link} ]; then rmdir ${link} 2>/dev/null || true; linked=1; fi`,
     `ln -sfn ../.agents/opencode ${link}`,
-    // A failed step puts the previous checkout and its generated files back (`--keep` never
-    // discards local edits); a fresh clone that failed is removed again, with the link this sync
-    // made, so it never dangles.
+    // `--keep` never discards local edits. A failed fresh clone goes, with the link it made.
     "restore() {",
     `  if [ -n "$created" ]; then rm -rf ${repo}; if [ -n "$linked" ]; then rm -f ${link}; fi; return; fi`,
     `  git -C ${repo} reset --quiet --keep "$previous" || true`,
@@ -184,10 +156,7 @@ export type AgentsSync =
   | { readonly outcome: "synced"; readonly revision: string }
   | { readonly outcome: "failed"; readonly reason: string };
 
-/**
- * The deploy's sync: a failure is reported, never thrown, so it cannot fail or roll back a Brain
- * release. The Brain keeps the previously synced config.
- */
+/** The deploy's sync: it reports a failure instead of throwing, so it can't fail a release. */
 export function trySyncAgentsConfig(
   command: Command,
   selected: Settings,

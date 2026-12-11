@@ -27,12 +27,11 @@ const selected = settings(process.env);
 const action = process.argv[2] ?? "plan";
 const state = path.join(localDirectory(root), "state.json");
 
-/** A failed agents-config sync warns; it never fails or rolls back the Brain release. */
 function reportAgentsSync(result: AgentsSync) {
   if (result.outcome === "synced") console.log(`Synced agents-config ${result.revision}`);
   else
     console.warn(
-      // A workflow annotation in CI, so the warning is visible on a green deploy.
+      // An annotation, so CI shows the warning on a green deploy.
       `${process.env.GITHUB_ACTIONS ? "::warning::" : "Warning: "}agents-config sync failed (${result.reason}); the Brain keeps its previous synced config`,
     );
 }
@@ -77,7 +76,7 @@ try {
       const owned = loadState(state, selected);
       const repository = agentsRepository(process.env);
 
-      // Before activation, as in `deploy`: the restarted Brain's startup pull must not race it.
+      // Sync before activation, as `deploy` does.
       const result = provision(run, selected, owned, root, process.env.SPRITE_TOKEN, () =>
         reportAgentsSync(trySyncAgentsConfig(run, selected, owned, repository)),
       );
@@ -97,7 +96,7 @@ try {
       const owned = ownedState(state, selected, process.env);
       const repository = agentsRepository(process.env);
 
-      // Before activation, so the restarted Brain's own startup pull of ~/.agents cannot race it.
+      // Before activation, so the restarted Brain's startup pull of ~/.agents can't race it.
       reportAgentsSync(trySyncAgentsConfig(run, selected, owned, repository));
       const digest = deployRuntime(run, selected, owned, root);
       console.log(`Deployed Brain runtime ${digest} to ${selected.brain}; Sandbox unchanged`);
