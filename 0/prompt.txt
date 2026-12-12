@@ -1,0 +1,9 @@
+Okay can you pull changes and tell me what's the status of the work? Is the custom docker image ready? Could we start using opencode from the sprites?
+
+---
+
+Okay when you're done, can we remove all the dogfood scaffolding? We have ci now so we wouldn't need it, am I correct?
+
+---
+
+Okay, then let's just rename 'dogfood' was a term that I used to refer to the application when it didn't have a working ci/cd. So let's rename it and remove any local-only scripts like the two you mentioned
