@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01JLAKjYSH7WTCnq7dh55VAr",
+  "agent_id": "ses_d9f669f25ffeJ253IYAPr9nQbH",
+  "subagent_type": "build",
+  "task_description": "Agents-config on the Brain",
+  "token_usage": {
+    "input_tokens": 102,
+    "cache_creation_tokens": 148446,
+    "cache_read_tokens": 6431873,
+    "output_tokens": 10369,
+    "api_call_count": 51
+  },
+  "started_at": "2026-12-10T15:36:34.26Z",
+  "completed_at": "2026-12-10T15:47:23.239376Z"
+}

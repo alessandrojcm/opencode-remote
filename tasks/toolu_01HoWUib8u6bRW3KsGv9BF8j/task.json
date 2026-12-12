@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01HoWUib8u6bRW3KsGv9BF8j",
+  "agent_id": "ses_da051d15cffeKY34kgPcoyzEHK",
+  "subagent_type": "build",
+  "task_description": "Make dogfood Sprites sleep",
+  "token_usage": {
+    "input_tokens": 72,
+    "cache_creation_tokens": 111096,
+    "cache_read_tokens": 3171422,
+    "output_tokens": 11431,
+    "api_call_count": 36
+  },
+  "started_at": "2026-12-10T11:19:40.445Z",
+  "completed_at": "2026-12-10T12:37:28.298465Z"
+}

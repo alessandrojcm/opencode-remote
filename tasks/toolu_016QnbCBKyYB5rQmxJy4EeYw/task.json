@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_016QnbCBKyYB5rQmxJy4EeYw",
+  "agent_id": "ses_d9ff2da1bffePTDvE880r1ED6I",
+  "subagent_type": "build",
+  "task_description": "Fix idle-watch race findings",
+  "token_usage": {
+    "input_tokens": 270,
+    "cache_creation_tokens": 186998,
+    "cache_read_tokens": 19216518,
+    "output_tokens": 56497,
+    "api_call_count": 134
+  },
+  "started_at": "2026-12-10T13:03:24.125Z",
+  "completed_at": "2026-12-10T13:58:29.876752Z"
+}

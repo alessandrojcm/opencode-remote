@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Jjc4bpg6JeYTQegL93UeU8",
+  "agent_id": "ses_daa089272ffe9YWrJZtrAica9q",
+  "subagent_type": "build",
+  "task_description": "Ticket 62 keep-awake holds",
+  "token_usage": {
+    "input_tokens": 148,
+    "cache_creation_tokens": 133731,
+    "cache_read_tokens": 8033313,
+    "output_tokens": 36527,
+    "api_call_count": 74
+  },
+  "started_at": "2026-12-08T14:03:28.52Z",
+  "completed_at": "2026-12-08T14:25:48.883568Z"
+}

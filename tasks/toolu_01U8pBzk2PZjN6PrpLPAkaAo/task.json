@@ -1,0 +1,30 @@
+{
+  "tool_use_id": "toolu_01U8pBzk2PZjN6PrpLPAkaAo",
+  "agent_id": "ses_da9844656ffe80Flzaf7I82p4c",
+  "subagent_type": "build",
+  "task_description": "Rework Sprites API client",
+  "files": [
+    "brain/README.md",
+    "sprites-api/.gitignore",
+    "sprites-api/package.json",
+    "sprites-api/scripts/generate.ts",
+    "sprites-api/scripts/patches.ts",
+    "sprites-api/src/api-version.ts",
+    "sprites-api/src/index.ts",
+    "sprites-api/tsconfig.json",
+    "sprites-api/vite.config.ts",
+    "sprites/src/exec.ts",
+    "sprites/test/exec-contract.ts",
+    "sprites/test/exec.test.ts",
+    "worker/test/sprites.test.ts"
+  ],
+  "token_usage": {
+    "input_tokens": 314,
+    "cache_creation_tokens": 370603,
+    "cache_read_tokens": 41837549,
+    "output_tokens": 89276,
+    "api_call_count": 157
+  },
+  "started_at": "2026-12-08T16:27:58.755Z",
+  "completed_at": "2026-12-08T16:50:30.22095Z"
+}

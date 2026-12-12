@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01GXfw8SWY1AeLhBeboh4j3F",
+  "agent_id": "ses_da55f8d10ffe79F9GICwkRI3o2",
+  "subagent_type": "build",
+  "task_description": "Resume ticket 67 cutover",
+  "token_usage": {
+    "input_tokens": 86,
+    "cache_creation_tokens": 276359,
+    "cache_read_tokens": 10699299,
+    "output_tokens": 23725,
+    "api_call_count": 42
+  },
+  "started_at": "2026-12-09T15:43:44.076Z",
+  "completed_at": "2026-12-09T16:02:27.706469Z"
+}

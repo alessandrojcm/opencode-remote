@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01M2s6UPChaBNrne46GoF2wQ",
+  "agent_id": "ses_d9f3bf5bbffe1m42J6Q4SYyTyH",
+  "subagent_type": "build",
+  "task_description": "Fix agents-config for Brain",
+  "token_usage": {
+    "input_tokens": 42,
+    "cache_creation_tokens": 80860,
+    "cache_read_tokens": 1184802,
+    "output_tokens": 3682,
+    "api_call_count": 21
+  },
+  "started_at": "2026-12-10T16:23:10.14Z",
+  "completed_at": "2026-12-10T16:24:31.122482Z"
+}

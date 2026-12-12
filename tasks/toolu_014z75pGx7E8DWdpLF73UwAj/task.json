@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_014z75pGx7E8DWdpLF73UwAj",
+  "agent_id": "ses_da9944370ffeKBuutJuq6zb1XK",
+  "subagent_type": "build",
+  "task_description": "Investigate flaky CI",
+  "token_usage": {
+    "input_tokens": 40,
+    "cache_creation_tokens": 78099,
+    "cache_read_tokens": 1687017,
+    "output_tokens": 6586,
+    "api_call_count": 20
+  },
+  "started_at": "2026-12-08T16:10:30.922Z",
+  "completed_at": "2026-12-08T16:13:26.162337Z"
+}

@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01SDQApRpKcbQ6ysLJAiGeh6",
+  "agent_id": "ses_da9b1ea46ffeNy7YdwMGkbL7bg",
+  "subagent_type": "build",
+  "task_description": "Ticket 64 scoped tokens",
+  "token_usage": {
+    "input_tokens": 250,
+    "cache_creation_tokens": 293332,
+    "cache_read_tokens": 27032088,
+    "output_tokens": 79764,
+    "api_call_count": 125
+  },
+  "started_at": "2026-12-08T15:38:07.668Z",
+  "completed_at": "2026-12-08T16:01:25.877963Z"
+}

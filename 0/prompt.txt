@@ -1,0 +1,242 @@
+Okay before we continue with this something a bit annoying, I got access to Stripes v2 (check their docs, also accesible through the fly cli rather than the sprite cli) I think that solves a lot of our gripes with sprites can you check?
+
+---
+
+Yeah let's do a small spike lmk if you need anything from me, as per the SDK, check if there is a beta version. I don't think they've dropped the tasks api. If the sdks doesn't have a beta version, fly says everything that's doable from their dashboard is doable from their api, so we could generate our own SDK with hey api against their open api spec
+
+---
+
+The new org slug is alessandro-cuppari-sprites-2 I'll paste the token now
+
+---
+
+Done work away
+
+---
+
+Can't do that via ssh the keychain won't let me
+
+---
+
+Done
+
+---
+
+Yep, write down what we need to rework. Before you do that, though, it would seem weird to me that the tasks api is gone, can you check if there is a roadmap? Or is there something that replaces the tasks api?
+
+---
+
+Okay makes sense write those tickets, commit and open a pr so we have the tickets in source control. Same with the fnox fileb
+
+---
+
+Okay merge that pr, if the spike code is not useful just delete it
+
+---
+
+Grand so what would be the next ticket
+
+---
+
+Okay can you orchestrate opus 5.5 medium subagents to handle all of that, stack each change. Lmk if you need anything else from me
+
+---
+
+Yes push, also for ticket 64, what makes more sense? What do we need the token for btw?
+
+---
+
+Makes sense it should also probably be on ci
+
+---
+
+Yeah the ci is a bit bockety can you spawn a subagent to investigate
+
+---
+
+Okay what's going on now
+
+---
+
+So yes to 2 and 3 I'll do 1
+
+---
+
+Okay I've checked that I've opinions on ticket 65:
+
+The generator script is not using effect
+The SDK is not a separate package, also do we need the SDK? I thought you said the current SDK worked fine
+We should not commit generated files either just make sure they get generated when needed
+
+---
+
+Okay now on that or
+Make sure the effect and opencode versions are pinned to the latest
+Update to the latest typescript
+
+---
+
+Okay when you're done, can you access the entire trails trough its cli? So you can address its findings
+
+---
+
+Okay, fix the small ones as well
+
+---
+
+Okay all good? What do you need from me?
+
+---
+
+Okay all merged you can pull, what's next?
+
+---
+
+Yeah go on
+
+---
+
+Try again
+
+---
+
+It may be a tailacale quirk I can't fix it as I'm not there you'd have to run tailscale down and then tailscale up
+
+---
+
+Answer me
+
+---
+
+Hello
+
+---
+
+you ok now
+
+---
+
+okay make me another code
+
+---
+
+okay bt can you show me the qr
+
+---
+
+oay it coknents but i get loads of errors is this a provider error or what
+
+---
+
+okay yeah it works, now the fact that sprites do not sleep does bother me the idea of this is that we dont get charged
+
+---
+
+im not using the brain so don tworry
+
+---
+
+why is it taking so long?
+
+---
+
+yeah destroy them thats fine, how do i publish again
+
+---
+
+Okay, entire race, an interesting trail there. Can you check it?
+
+---
+
+zWhat's going on here now?
+
+---
+
+> CI Brain deploys (tickets 28 and 47): should I write up the plan?
+
+i thought this was ready?
+
+---
+
+okay can we implement that so we get ci/cd deploys
+
+---
+
+Entire is complaining can you fix its trails?
+
+---
+
+Yeah, start the cleanup.
+
+---
+
+Okay, all merge pull that. I think so the last thing we need to do for us to start doc footing this is to come up with a base Docker image. So the Docker image should have the base tools that we used to develop as well as my base OpenCode configuration. Although that will be only for the brain (https://github.com/alessandrojcm/agents-config) Plus any other tools we use for developing generally. I'm thinking GitButler, Miss, FNOX probably as well. I know Sprites come up with a bunch of things installed under the hood. So let's just do an inventory of what that Docker image needs. This would be for the brain and probably be used as a base for any other adhoc sandboxes though any extra dev tooling needed by the sandbox could be added via Mise
+
+---
+
+1. yep
+2. cool
+3. no those are mostly TUI stuff and project specific stiff; now, installing the rex server would be very interesting so lets do that
+4. yep
+
+---
+
+> Three problems in agents-config. I confirmed all three in ~/.agents:
+
+Can we span a sub agent in that repo to fix this? That should have been fixed. That's stupid.
+
+> git-guardian imports "./policy" without the .ts extension, which Node can't resolve.
+
+Fix this as well.
+
+> report-issue.md tells agents to call report_issue, which comes from session-retro. That plugin is off on the Brain, so the instruction points at a tool that doesn't exist there.
+
+Fix this as well. We should have all the plugins.
+
+> Which model should the Brain default to?
+
+I'll set up this in the brain. At some point, we'll figure out how to do this automatically, but whatever, not now.
+
+---
+
+the package is public now
+
+---
+
+whats that agent doing that i am a bit lost
+
+---
+
+> It's waiting about 3 minutes to see whether both Sprites go to sleep
+
+I thought we already established that they did. Why are we waiting?
+
+---
+
+No, and I was it's waiting on a fucking CI run to finish, but that seems stuck. Can you cancel it? 149347393656
+
+---
+
+> The sync from #45 makes the Brain's config folder look like exactly that, so after any sync you can no longer confirm a recovery point.
+
+i dont get it
+
+---
+
+I think this is a bit overblown. As you said, my OpenCode config is already a Git repo, so yeah, what else do we need to do here?
+
+---
+
+what
+
+---
+
+Sorry, what is all this checkpointing thing with the config? I completely forgot about it. I think it's kinda stupid.
+
+---
+
+Yeah stack it on top of 45
+
+---
+
+Yeah

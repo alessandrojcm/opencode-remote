@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01Yavf4z6VJ3RPZipt7X6diE",
+  "agent_id": "ses_da588246affeG2mc2UZiDrwqTM",
+  "subagent_type": "build",
+  "task_description": "Fix Entire trail findings",
+  "token_usage": {
+    "input_tokens": 370,
+    "cache_creation_tokens": 250783,
+    "cache_read_tokens": 32357094,
+    "output_tokens": 68822,
+    "api_call_count": 185
+  },
+  "started_at": "2026-12-09T11:02:14.159Z",
+  "completed_at": "2026-12-09T11:25:08.985062Z"
+}
