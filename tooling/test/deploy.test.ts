@@ -308,7 +308,11 @@ test.each([false, true])(
     if (cached) writeFileSync(path.join(release, ".ready"), "");
 
     for (const program of ["tar", "pnpm", "sha256sum"])
-      writeFileSync(path.join(bin, program), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+      // Stubs read their stdin: the script pipes into `sha256sum` under `pipefail`, and a stub that
+      // exits first can kill the writer with SIGPIPE before the step under test runs.
+      writeFileSync(path.join(bin, program), "#!/bin/sh\ncat >/dev/null\nexit 0\n", {
+        mode: 0o700,
+      });
     let result: ReturnType<typeof spawnSync> | undefined;
 
     const command: Command = (_program, args) => {
@@ -432,8 +436,11 @@ function brainHome(releases: readonly string[]) {
   mkdirSync(path.join(root, "remote-opencode-bootstrap"));
   writeFileSync(path.join(root, "services.log"), "");
 
+  // Stubs read their stdin, so the piped `sha256sum` check can't SIGPIPE its writer.
   for (const program of ["tar", "pnpm", "sha256sum"])
-    writeFileSync(path.join(bin, program), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+    writeFileSync(path.join(bin, program), "#!/bin/sh\ncat >/dev/null\nexit 0\n", {
+      mode: 0o700,
+    });
   // GNU `mv -T` (the Brain is Linux): replace the link itself, never move into its target.
   writeFileSync(
     path.join(bin, "mv"),
