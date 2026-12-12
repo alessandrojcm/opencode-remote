@@ -1,5 +1,5 @@
 # Deploys the Brain runtime after every verified push to main (ticket 70; interim until
-# tickets 28 and 47). Only the Brain runtime: the Sandbox, routes, credentials and the relay
+# ticket 73). Only the Brain runtime: the Sandbox, routes, credentials and the relay
 # Worker are untouched, and Worker deploys stay manual (`infra:deploy`).
 # The root token lives only in the `sprites-admin` environment (deployment branches: main), and is
 # used only to mint and revoke a 30-minute deploy token limited to the Brain Sprite. This workflow

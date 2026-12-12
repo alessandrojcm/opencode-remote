@@ -330,8 +330,8 @@ file, cache-busted by content hash, and refuses one that fails to import, export
 plugin, or has a `serverVersion` other than `BRAIN_HOST_VERSION` (`host.ts`; bump it when
 `BrainHostInterface` changes). A refused file never registers, so the running version stays.
 Unchanged files are not registered again: re-registering restarts that plugin and every plugin
-after it in every Location. `SIGHUP` (forwarded by the Service wrapper) reloads; a release path
-that triggers it is ticket 47's. A setup that fails is OpenCode's: it re-runs the previous
+after it in every Location. `SIGHUP` (forwarded by the Service wrapper) reloads; no release path
+triggers it (releases restart the Brain). A setup that fails is OpenCode's: it re-runs the previous
 version and `/api/plugin` reports the plugin `failed` until a good release.
 
 Setups get `BrainHost` from context: the Brain directory, the process's executing Sessions (the

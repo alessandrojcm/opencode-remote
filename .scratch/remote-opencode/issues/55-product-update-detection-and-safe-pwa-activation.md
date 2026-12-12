@@ -59,10 +59,10 @@ to bypass while ticket 28 remains open.
 
 - [Coordinated product update proposal](../../../docs/product-updates.md)
 - [OpenCode updater research](../research/opencode-auto-update.md)
-- [Brain release contract](28-brain-release-contract.md)
-- [Release pipeline and emergency rollback](47-release-pipeline-and-emergency-rollback.md)
+- Brain release contract
+- Release pipeline and emergency rollback
 - [Current PWA boundaries](../../../pwa/README.md)
 
 ## Answer
 
-Superseded on 2026-12-07 by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md): the PWA was dropped in favour of the stock OpenCode clients. There is no product browser client to refresh; the stock OpenCode apps update themselves. Brain release coordination stays with [28](28-brain-release-contract.md) and [47](47-release-pipeline-and-emergency-rollback.md).
+Superseded on 2026-12-07 by [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md): the PWA was dropped in favour of the stock OpenCode clients. There is no product browser client to refresh; the stock OpenCode apps update themselves. Brain release coordination stays with 28 and 47.
