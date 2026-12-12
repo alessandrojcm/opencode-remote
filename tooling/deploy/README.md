@@ -40,6 +40,28 @@ The `sprites-admin` environment (deployment branch `main`) holds:
 
 The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
 
+**The Cloudflare deploy token.** `CLOUDFLARE_API_TOKEN` is an account-owned token
+(`remote-opencode-deploy`) with exactly these permissions:
+
+| Permission                                                  | Scope                    | Why                                                                                    |
+| ----------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------- |
+| Workers Scripts: Edit                                       | Account                  | The relay Worker, its settings and custom domain, and the state store's preview Worker |
+| Access: Apps and Policies: Edit                             | Account                  | The relay and device-enrollment apps and their policies                                |
+| Access: Organizations, Identity Providers, and Groups: Edit | Account                  | The Access organization settings                                                       |
+| Access: Organizations: Edit                                 | Account                  | The same, under its narrower name                                                      |
+| Secrets Store: Read and **Edit**                            | Account                  | Finding the state store's token; Edit is needed to bind it into the preview Worker     |
+| Account Settings: Read                                      | Account                  | Account lookups                                                                        |
+| Zone: Read                                                  | Zone `alessandrojcm.dev` | Zone lookups for the custom domain                                                     |
+
+In CI Alchemy has no cached state-store credentials, so it reads the store's auth token through
+a short-lived preview Worker bound to the Secrets Store secret. With Secrets Store Read only, that
+fails as `Edge-preview secret read failed: Failed to create edge preview session` (found on
+2026-12-12: Read alone fails, adding Edit fixes it). A local deploy uses the profile's cached
+credentials and never takes this path, so it can't reveal a missing permission.
+
+Minting or changing this token needs a credential with the account-level **API Tokens: Edit**
+permission; create one with a short expiry only when needed, and revoke it afterwards.
+
 To deploy from a Mac (for example while CI is down), with the Alchemy Cloudflare profile and the
 stack inputs in `.env` or the environment. Like CI, it runs the fs-agent publication gate first:
 

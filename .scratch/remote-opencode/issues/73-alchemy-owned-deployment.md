@@ -74,14 +74,14 @@ the Brain-generated password and a new relay token into the Worker by hand.
 
 - [ ] With no Brain in the org, one workflow run creates everything, and the relay serves the
       Brain through Cloudflare One.
-- [ ] A push that changes only Brain code updates only the release resource; the plan shows the
+- [x] A push that changes only Brain code updates only the release resource; the plan shows the
       Worker and Access as noop.
 - [ ] Deleting the Brain Sprite and rerunning the workflow recreates it, and the Worker gets the
       new URL, password and token without any manual step.
 - [ ] A release that fails its checks is rolled back to the previous one and the run fails.
 - [x] No ownership nonce, local deploy state, keychain copy or Sprites-related GitHub variable
       remains; CI needs only the root token and the Cloudflare/Alchemy credentials.
-- [ ] No secret value appears in CI logs or plan output.
+- [x] No secret value appears in CI logs or plan output.
 - [x] `infra/README.md`, `tooling/deploy/README.md` (replaced or removed) and `AGENTS.md` describe
       the new flow; obsolete scripts and tests are deleted.
 
@@ -120,3 +120,19 @@ the Brain-generated password and a new relay token into the Worker by hand.
   the workflow (third; done once locally), a live failed-release rollback (fourth; the rollback
   script is unit-tested) and CI logs (sixth).
 - Setup reported that `sbx-template` still runs the stock Sprites image, not the pin.
+
+### 2026-12-12 — First CI deploy
+
+PR #50 merged as `0a6a1d7`. The first Deploy run (48991548584) failed before changing anything:
+`Edge-preview secret read failed`. In CI Alchemy reads the state store's token through a preview
+Worker bound to the Secrets Store secret, which needs **Secrets Store Edit**; the token had Read.
+Reproduced locally with a throwaway token (Read fails, Read and Edit succeeds, control rerun still
+fails), then added Edit to the deploy token in place; the throwaway tokens were revoked. The rerun
+succeeded: it created `AgentsConfigSync`, dropped the old `AgentsConfig` action and rereleased the
+Brain, with the Worker, Access, Sprite and tokens noop. The sync reported no warning, the log holds
+no token-shaped string or root token, and `deploy.ts verify` passes on release `93d2b3c9…`. The
+required permissions are now in the deployment README.
+
+Still open: a workflow run creating everything from an empty org (first and third boxes; done
+once locally) and a live failed-release rollback (fourth; unit-tested).
+
