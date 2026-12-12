@@ -41,17 +41,17 @@ The `sprites-admin` environment (deployment branch `main`) holds:
 The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
 
 **The Cloudflare deploy token.** `CLOUDFLARE_API_TOKEN` is an account-owned token
-(`remote-opencode-deploy`) with exactly these permissions:
+(`remote-opencode-deploy`) with these permissions:
 
-| Permission                                                  | Scope                    | Why                                                                                    |
-| ----------------------------------------------------------- | ------------------------ | -------------------------------------------------------------------------------------- |
-| Workers Scripts: Edit                                       | Account                  | The relay Worker, its settings and custom domain, and the state store's preview Worker |
-| Access: Apps and Policies: Edit                             | Account                  | The relay and device-enrollment apps and their policies                                |
-| Access: Organizations, Identity Providers, and Groups: Edit | Account                  | The Access organization settings                                                       |
-| Access: Organizations: Edit                                 | Account                  | The same, under its narrower name                                                      |
-| Secrets Store: Read and **Edit**                            | Account                  | Finding the state store's token; Edit is needed to bind it into the preview Worker     |
-| Account Settings: Read                                      | Account                  | Account lookups                                                                        |
-| Zone: Read                                                  | Zone `alessandrojcm.dev` | Zone lookups for the custom domain                                                     |
+| Permission                                                  | Scope                    | Why                                                                                        |
+| ----------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| Workers Scripts: Edit                                       | Account                  | The relay Worker, its settings and custom domain, and the state store's preview Worker     |
+| Access: Apps and Policies: Edit                             | Account                  | The relay and device-enrollment apps and their policies                                    |
+| Access: Organizations, Identity Providers, and Groups: Edit | Account                  | The Access organization settings                                                           |
+| Access: Organizations: Edit                                 | Account                  | Granted alongside the combined permission above; whether either alone suffices is untested |
+| Secrets Store: Read and **Edit**                            | Account                  | Finding the state store's token; Edit is needed to bind it into the preview Worker         |
+| Account Settings: Read                                      | Account                  | Account lookups                                                                            |
+| Zone: Read                                                  | Zone `alessandrojcm.dev` | Zone lookups for the custom domain                                                         |
 
 In CI Alchemy has no cached state-store credentials, so it reads the store's auth token through
 a short-lived preview Worker bound to the Secrets Store secret. With Secrets Store Read only, that
