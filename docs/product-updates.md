@@ -33,7 +33,7 @@ Use that separation for product releases. Keep OpenCode upgrades pinned, audited
 and coordinated with the client and Effect versions; an independently updated
 TUI or npm dependency does not constitute a Brain release. See the
 [internals audit](../brain/README.md#opencode-internals-audit) and
-[deployment client boundary](../tooling/deploy/README.md#connect-over-ssh).
+[deployment client boundary](../tooling/deploy/README.md#operator-commands).
 
 ## Proposed release sequence
 
@@ -56,10 +56,11 @@ TUI or npm dependency does not constitute a Brain release. See the
 7. Let old browser clients detect the available compatible build and refresh
    without losing unsent input. A browser refresh does not interrupt a Brain turn.
 
-The [deployment bootstrap](../tooling/deploy/README.md) already demonstrates release
-directories, archive verification and an active symlink switch. It is not the
-production pipeline: concurrent applies are unsupported, active turns must be
-avoided, and retained code is not a migration rollback guarantee.
+The [deployment](../tooling/deploy/README.md) (ticket 73) is the production pipeline: CI
+applies one Alchemy stack, serialized by its concurrency group, whose release action stages a
+content-addressed release directory, switches the active link and rolls back a release that fails.
+It does not wait for active turns to finish, and retained code is not a migration rollback
+guarantee.
 
 ## Release identity and browser activation
 

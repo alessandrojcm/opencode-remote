@@ -178,8 +178,9 @@ export interface SpriteTokenAttributes {
 
 /**
  * A child of the root token. It is replaced (a new token minted, the old one revoked once nothing
- * uses it) when its purpose or Brain changes or it is within `TOKEN_RENEW_DAYS` of expiry, so the
- * monthly scheduled deploy keeps both tokens valid.
+ * uses it) when its purpose or Brain changes, it is within `TOKEN_RENEW_DAYS` of expiry, or the
+ * platform refuses it (its parent root token was replaced), so the monthly scheduled deploy keeps
+ * both tokens valid.
  */
 export type SpriteToken = Resource<
   "RemoteOpenCode.SpriteToken",
@@ -221,8 +222,16 @@ export const SpriteTokenProvider = (inspect: Inspect = inspectWithPlatform) =>
           if (olds.purpose !== news.purpose || olds.brain !== news.brain)
             return { action: "replace" } as const;
 
-          if (output && tokenDue(output.expiresAt, yield* Clock.currentTimeMillis))
+          if (output === undefined) return undefined;
+
+          if (tokenDue(output.expiresAt, yield* Clock.currentTimeMillis))
             return { action: "replace" } as const;
+
+          // A child dies with its parent: after the root token is replaced, every stored child is
+          // refused, whatever its expiry says. Replace any token the platform no longer accepts.
+          const accepted = yield* Effect.result(inspect(output.token));
+
+          if (Result.isFailure(accepted)) return { action: "replace" } as const;
         }),
         read: ({ output }) => Effect.succeed(output),
         reconcile: Effect.fn(function* ({ news, output }) {

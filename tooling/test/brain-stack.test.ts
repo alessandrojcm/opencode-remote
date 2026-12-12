@@ -304,6 +304,23 @@ describe("SpriteToken", () => {
       undefined,
     ]);
   });
+
+  test("a token the platform refuses is replaced, whatever its expiry (a replaced root token)", async () => {
+    const self = tokensSelf();
+
+    const diff = await run(
+      Effect.gen(function* () {
+        const provider = yield* tokenProvider(self.inspect);
+        const output = { id: "t", token: Redacted.make("t"), expiresAt: "2999-01-01T00:00:00Z" };
+
+        yield* self.revoke("t");
+
+        return yield* provider.diff!({ ...lifecycle, olds: relay, news: relay, output });
+      }),
+    );
+
+    expect(diff).toEqual({ action: "replace" });
+  });
 });
 
 describe("releaseBrain", () => {
