@@ -1,7 +1,7 @@
 # Deploy everything with one Alchemy stack, from CI
 
 Type: task
-Status: open
+Status: claimed
 Blocked by: None
 Slice: E
 Spec: [§8](../spec.md#8-security-stack-and-releases)
@@ -57,14 +57,18 @@ the Brain-generated password and a new relay token into the Worker by hand.
 - Cutover: `brain-main` and `sbx-main` hold nothing worth keeping, so destroy them and let the
   first run create the Brain (the name can stay `brain-main`).
 
-## Open questions
+## Further decisions (User, 2026-12-12)
 
-- Production Worker and Access changes have so far needed the User's approval of a reviewed plan.
-  Should CI apply them unattended, or stop for approval (an environment reviewer) when the plan
-  touches anything but the Brain release?
-- How does CI reach the Alchemy state store, and with which Cloudflare credentials?
-- Alchemy state then holds the Brain password and token values. Confirm the state store's
-  encryption and access are acceptable for that.
+- **CI applies every plan unattended**, Worker and Access changes included. No approval step.
+- **Alchemy state may hold the Brain password and the Sprites tokens.** It is encrypted at rest in
+  the account's state store.
+- **Cutover recreates the Brain fresh.** The first run destroys `brain-main`/`sbx-main` (or they are
+  destroyed just before it) and creates the Brain from scratch; nothing is adopted. The User logs in
+  to providers again once.
+- **CI credentials:** `CLOUDFLARE_API_TOKEN` (secret) and `CLOUDFLARE_ACCOUNT_ID` (variable) in
+  `sprites-admin`. Alchemy finds its state store with that token. The stack's non-secret inputs
+  (zone, team domain, organization name, owner email, IdP and posture IDs) become constants in
+  the stack.
 
 ## Acceptance
 
@@ -75,10 +79,10 @@ the Brain-generated password and a new relay token into the Worker by hand.
 - [ ] Deleting the Brain Sprite and rerunning the workflow recreates it, and the Worker gets the
       new URL, password and token without any manual step.
 - [ ] A release that fails its checks is rolled back to the previous one and the run fails.
-- [ ] No ownership nonce, local deploy state, keychain copy or Sprites-related GitHub variable
+- [x] No ownership nonce, local deploy state, keychain copy or Sprites-related GitHub variable
       remains; CI needs only the root token and the Cloudflare/Alchemy credentials.
 - [ ] No secret value appears in CI logs or plan output.
-- [ ] `infra/README.md`, `tooling/deploy/README.md` (replaced or removed) and `AGENTS.md` describe
+- [x] `infra/README.md`, `tooling/deploy/README.md` (replaced or removed) and `AGENTS.md` describe
       the new flow; obsolete scripts and tests are deleted.
 
 ## References
@@ -87,3 +91,32 @@ the Brain-generated password and a new relay token into the Worker by hand.
 [infra README](../../../infra/README.md), [deployment README](../../../tooling/deploy/README.md),
 [product update proposal](../../../docs/product-updates.md),
 [ADR 0005](../../../docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md).
+
+## Comments
+
+### 2026-12-12 — Implemented; first deploy run locally
+
+- `infra/brain.ts` adds `Sprite` and `SpriteToken` resources (providers over `SpritesSdk` with the
+  root token) and four Actions: `SandboxNetworkSetup` (`sprites-tokens.ts setup`), `BrainHost`
+  (setup-host, password and Brain token files, launcher), `AgentsConfig` (reruns when the
+  agents-config head moves) and `BrainRelease` (upload, activate, loopback and `/healthz` checks,
+  rollback on failure). The password is `Alchemy.Random`. The Actions get the root token from a
+  service, so it is never an input kept in state.
+- `tooling/deploy/bootstrap.ts` is Brain-only; `tooling/deploy.ts` keeps `digest`, `active`,
+  `rollback` and `verify` for operators. Removed: the ownership nonce and `.deploy/`, the Sandbox
+  and its routes, token rotation (`rotate`, keychain and Worker slots), deploy tokens, `health` and
+  `status`, `sprites-token-rotation.yml` and the ticket 64 live driver. The Deploy workflow runs
+  `alchemy deploy` (only that step sees secrets) on `main` pushes, monthly and on dispatch.
+- Cutover: both old tokens revoked and confirmed refused; `brain-main` and `sbx-main` destroyed;
+  local `alchemy deploy` created the new Brain. Its first run failed: the relay token, scoped to
+  the Brain by name, was minted in parallel with the Sprite's creation and refused. The token now
+  takes the name from the Sprite resource, and the rerun succeeded (Worker updated, release healthy
+  through the private URL). `deploy.ts verify` and `active` agree with the local build, and a
+  following plan showed no changes.
+- `sprites-admin` holds `SPRITES2_ROOT_TOKEN`, `ACCESS_OWNER_EMAIL` (secret, since public logs
+  print step environments) and the non-secret inputs as variables. **Blocked on the User:**
+  `CLOUDFLARE_API_TOKEN` is not set yet, so CI skips; until it is, deploys are local.
+- Not yet shown: a workflow run (first box), a code-only push's plan (second), a recreate through
+  the workflow (third; done once locally), a live failed-release rollback (fourth; the rollback
+  script is unit-tested) and CI logs (sixth).
+- Setup reported that `sbx-template` still runs the stock Sprites image, not the pin.

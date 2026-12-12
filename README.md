@@ -52,14 +52,13 @@ the product formatter's scope.
 
 ## Development
 
-### Brain and Sandbox deployment
+### Deployment
 
-One persistent Brain and one Sandbox run this repository's product. CI deploys the
-Brain runtime on every verified merge to `main`. `deploy:apply` runs verification
-before provisioning or reprovisioning the persistent Sprites; `deploy:verify` checks
-the authenticated routed runtime. See [deployment setup, SSH access and recovery](tooling/deploy/README.md)
-for credentials, ownership state, costs and remaining acceptance limits. These
-commands do not change the production Cloudflare gateway.
+One Alchemy stack (`alchemy.run.ts`) owns the production Brain Sprite, its Sprites tokens and
+password, host setup, the Brain release, and the relay Worker with its Access configuration. CI's
+Deploy workflow applies it on every verified merge to `main` and monthly; Project Sandboxes are
+created by the Brain itself. `deploy:verify` checks the Brain's authenticated API. See
+[deployment](tooling/deploy/README.md) for credentials, recreating the Brain and recovery.
 
 ### Local Worker
 

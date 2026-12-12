@@ -17,6 +17,7 @@ import { afterEach, expect, test } from "vite-plus/test";
 import { startFakeModel } from "../../brain/test/fake-model.ts";
 import {
   agentsDirectory,
+  agentsHead,
   agentsRepository,
   agentsRevisionFile,
   agentsSyncScript,
@@ -44,9 +45,7 @@ const Created = Schema.Struct({ data: Schema.Struct({ id: Schema.String }) });
 const OfferedTool = Schema.Struct({ function: Schema.Struct({ name: Schema.String }) });
 
 const roots: string[] = [];
-const selected = settings({});
-const owner = "12345678-1234-1234-1234-123456789012";
-const state = { ...selected, owner };
+const selected = settings({ organization: "example-sprites-2", brain: "brain-main" });
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
@@ -376,51 +375,48 @@ test("a foreign ~/.agents or a nonempty ~/.config/opencode is left alone", () =>
   expect(existsSync(occupied.checkout)).toBe(false);
 });
 
-test("the deploy's sync checks ownership first and reports a failure instead of throwing", () => {
-  const scripts: string[] = [];
-
+test("the deploy's sync reports a failure instead of throwing", () => {
   const command =
-    (marker: string, output: string): Command =>
-    (_program, args) => {
-      const line = args.at(-1)!;
-
-      if (line === `cat ${quote(`${configDirectory}/owner`)}`) return marker;
-      scripts.push(line);
-
+    (output: string): Command =>
+    () => {
       if (!output) throw new Error("sprite failed (exit 1); private diagnostic: /x.log");
 
       return output;
     };
 
   const revision = "a".repeat(40);
-  expect(syncAgentsConfig(command(owner, `noise\nsynced ${revision}`), selected, state, "u")).toBe(
-    revision,
-  );
-  expect(trySyncAgentsConfig(command(owner, ""), selected, state, "u")).toEqual({
+  expect(syncAgentsConfig(command(`noise\nsynced ${revision}`), selected, "u")).toBe(revision);
+  expect(trySyncAgentsConfig(command(""), selected, "u")).toEqual({
     outcome: "failed",
     reason: "sprite failed (exit 1); private diagnostic: /x.log",
   });
-  expect(trySyncAgentsConfig(command(owner, "done"), selected, state, "u")).toMatchObject({
+  expect(trySyncAgentsConfig(command("done"), selected, "u")).toMatchObject({
     outcome: "failed",
     reason: "agents-config sync did not report its commit",
   });
-
-  scripts.length = 0;
-  expect(trySyncAgentsConfig(command("another", "x"), selected, state, "u")).toMatchObject({
-    outcome: "failed",
-    reason: expect.stringContaining("unowned"),
-  });
-  expect(scripts).toEqual([]);
 });
 
 test("only a credential-free GitHub HTTPS agents-config repository is accepted", () => {
-  expect(agentsRepository({})).toBe(defaultAgentsRepository);
-  expect(agentsRepository({ DEPLOY_AGENTS_REPOSITORY: "https://github.com/o/r" })).toBe(
-    "https://github.com/o/r",
-  );
+  expect(agentsRepository()).toBe(defaultAgentsRepository);
+  expect(agentsRepository("https://github.com/o/r")).toBe("https://github.com/o/r");
 
   for (const value of ["https://token@github.com/o/r.git", "git@github.com:o/r.git", "/tmp/r"])
-    expect(() => agentsRepository({ DEPLOY_AGENTS_REPOSITORY: value })).toThrow("GitHub");
+    expect(() => agentsRepository(value)).toThrow("GitHub");
+});
+
+test("a new upstream commit is read from the default branch's head", () => {
+  const head = "b".repeat(40);
+  const calls: Array<readonly string[]> = [];
+
+  const command: Command = (_program, args) => {
+    calls.push(args);
+
+    return `${head}\tHEAD`;
+  };
+
+  expect(agentsHead(command, defaultAgentsRepository)).toBe(head);
+  expect(calls[0]).toEqual(["ls-remote", "--", defaultAgentsRepository, "HEAD"]);
+  expect(() => agentsHead(() => "", defaultAgentsRepository)).toThrow("head commit");
 });
 
 test("the Brain loads the synced personal config and plugins, without browse", async () => {

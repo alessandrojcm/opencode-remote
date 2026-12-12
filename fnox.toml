@@ -5,7 +5,4 @@ type = "keychain"
 service = "fnox"
 
 [secrets]
-BRAIN_PASSWORD = { provider = "keychain", value = "REMOTE_OPENCODE_BRAIN_PASSWORD" }
-# The relay's proxy-only Sprites 2 child (ticket 64); `sprites-tokens.ts rotate relay --keychain` writes it.
-BRAIN_RELAY_TOKEN = { provider = "keychain", value = "REMOTE_OPENCODE_BRAIN_RELAY_TOKEN", description = "Sprites 2 relay child token" }
 SPRITES2_TOKEN= { provider = "keychain", value = "SPRITES2_TOKEN", description = "Sprites 2" }

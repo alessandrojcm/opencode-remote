@@ -75,7 +75,7 @@ upstream errors. See [production provisioning](../infra/README.md).
 `mise exec -- fnox --no-daemon exec -- pnpm run pair` (`tooling/pair.ts`) asks the Brain for a
 single-use pairing code through its Sprite URL and prints
 `https://opencode.alessandrojcm.dev/auth/connect/<code>` (5 minutes) to paste into the OpenCode
-app's server field. It reads the Brain from `.deploy/state.json`, opens its Sprite URL
+app's server field. It finds the Brain (`brain-main`, from `infra/brain.ts`), opens its Sprite URL
 with the root `SPRITES2_TOKEN` and reads the password from the Brain Sprite. The app redeems the link through the relay and keeps the 30-day session token; revoking
 it means rotating the Brain password.
 

@@ -5,7 +5,6 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
-  statSync,
   readlinkSync,
   symlinkSync,
   writeFileSync,
@@ -14,35 +13,32 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, expect, test } from "vite-plus/test";
 import {
-  configDirectory,
   activateRuntime,
   activeRuntime,
-  ownedState,
-  releasesDirectory,
-  rollbackRuntime,
-  spriteToken,
+  brainTokenFile,
   deployRuntime,
-  ensureSprite,
-  loadState,
   home,
-  provision,
-  prepareOperator,
+  hostSetupDigest,
+  hostVersions,
+  launcherScript,
+  passwordFile,
   quote,
+  releasesDirectory,
   remote,
   removeRecoveryLink,
-  runtimeDirectory,
+  rollbackRuntime,
   run,
+  runtimeDirectory,
   settings,
-  sshConfiguration,
+  setupBrainHost,
   stageRuntime,
   verify,
+  writeSecretFile,
   type Command,
 } from "../deploy/bootstrap.ts";
 
 const roots: string[] = [];
-const selected = settings({});
-const owner = "12345678-1234-1234-1234-123456789012";
-const state = { ...selected, owner };
+const selected = settings({ organization: "example-sprites-2", brain: "brain-main" });
 
 function fixture() {
   const root = mkdtempSync(path.join(os.tmpdir(), "deploy-test-"));
@@ -55,75 +51,13 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test("validates names, credential-free repository URLs and refs before provisioning", () => {
-  expect(selected.brain).toBe("brain-main");
-
+test("validates the organisation and Brain names before any command uses them", () => {
   for (const input of [
-    { DEPLOY_BRAIN: "sbx-wrong" },
-    { DEPLOY_SANDBOX: "sbx-okay;echo nope" },
-    { DEPLOY_ORG: "org\nother" },
-    { DEPLOY_REPOSITORY: "https://token@github.com/o/r.git" },
-    { DEPLOY_REPOSITORY: "https://github.com/o/r?token=value" },
-    { DEPLOY_REF: "--all" },
+    { organization: "example", brain: "sbx-wrong" },
+    { organization: "example", brain: "brain-okay;echo nope" },
+    { organization: "org\nother", brain: "brain-main" },
   ])
     expect(() => settings(input)).toThrow();
-});
-
-test("private local ownership state survives reruns and rejects changed targets", () => {
-  const file = path.join(fixture(), "state.json");
-  const original = loadState(file, selected);
-  expect(loadState(file, selected).owner).toBe(original.owner);
-  expect(statSync(file).mode & 0o777).toBe(0o600);
-  expect(() => loadState(file, { ...selected, brain: "brain-other" })).toThrow("disagrees");
-  writeFileSync(file, JSON.stringify({ ...original, owner: "malformed" }));
-  expect(() => loadState(file, selected)).toThrow("ownership");
-});
-
-test("runtime-only deploy requires existing local ownership state", () => {
-  const file = path.join(fixture(), "state.json");
-  expect(() => loadState(file, selected, false)).toThrow("Existing deployment ownership state");
-  expect(existsSync(file)).toBe(false);
-});
-
-test("existing unowned Sprites are not adopted and failed inventory never creates", () => {
-  const calls: string[][] = [];
-
-  const command: Command = (_program, args) => {
-    calls.push([...args]);
-
-    return args[0] === "list" ? selected.brain : "somebody-else";
-  };
-
-  expect(() => ensureSprite(command, selected, selected.brain, owner)).toThrow("unowned");
-  expect(calls.some((args) => args.includes("create"))).toBe(false);
-
-  const failed: Command = () => {
-    throw new Error("inventory unavailable");
-  };
-
-  expect(() => ensureSprite(failed, selected, selected.brain, owner)).toThrow("inventory");
-});
-
-test("exact names, not prefix neighbors, determine create versus owned reuse", () => {
-  const calls: string[][] = [];
-
-  const command: Command = (_program, args) => {
-    calls.push([...args]);
-
-    return args[0] === "list" ? `${selected.brain}-other` : "";
-  };
-
-  ensureSprite(command, selected, selected.brain, owner);
-  expect(
-    calls.some(
-      (args) =>
-        args[0]?.endsWith("tooling/sprites-tokens.ts") &&
-        args.slice(1).join(" ") === `create ${selected.brain} remote-opencode-brain`,
-    ),
-  ).toBe(true);
-  expect(calls.some((args) => args.includes("destroy"))).toBe(false);
-  const existing: Command = (_program, args) => (args[0] === "list" ? selected.brain : owner);
-  ensureSprite(existing, selected, selected.brain, owner);
 });
 
 test("stdin, not argv, carries credentials; command errors never echo child output", () => {
@@ -135,13 +69,27 @@ test("stdin, not argv, carries credentials; command errors never echo child outp
     return "okay";
   };
 
-  remote(command, selected, selected.brain, "cat > private-file", "private-token");
+  writeSecretFile(command, selected, passwordFile, "private-token");
   expect(JSON.stringify(calls[0]?.args)).not.toContain("private-token");
   expect(calls[0]?.input).toBe("private-token");
   expect(calls[0]?.args).not.toContain("--no-stdin");
+  expect(calls[0]?.args.at(-1)).toContain("umask 077");
   expect(() =>
     run(process.execPath, ["-e", "console.error('private-token'); process.exit(1)"]),
   ).toThrow(/^.*failed \(exit 1\); private diagnostic:/);
+});
+
+test("run adds its environment to the inherited one", () => {
+  expect(
+    run(
+      process.execPath,
+      ["-e", "process.stdout.write(process.env.SPRITE_TOKEN + ':' + typeof process.env.PATH)"],
+      undefined,
+      {
+        SPRITE_TOKEN: "child",
+      },
+    ),
+  ).toBe("child:string");
 });
 
 function runtimeFixture() {
@@ -181,6 +129,10 @@ function runtimeFixture() {
   mkdirSync(path.join(root, "brain", "bin"));
   writeFileSync(path.join(root, "brain", "bin", "brain-service"), "service");
   writeFileSync(path.join(root, ".env"), "must not ship");
+  mkdirSync(path.join(root, "tooling", "deploy"), { recursive: true });
+
+  for (const script of ["setup-host.sh", "start-brain.sh"])
+    writeFileSync(path.join(root, "tooling", "deploy", script), `# ${script}\n`);
 
   return root;
 }
@@ -200,68 +152,63 @@ test("Brain runtime staging contains emitted code and manifests, never source or
   expect(existsSync(path.join(staged, "worker", "src"))).toBe(false);
 });
 
-test("operator setup installs only the TUI launcher, against the embedded server", () => {
-  const root = fixture();
-  const uploaded: string[] = [];
-
-  const command: Command = (program, args) => {
-    if (program === "ssh-keygen") throw new Error("no operator key");
-
-    if (args[0] === "file") uploaded.push(args.at(-2)!);
-
-    return "";
-  };
-
-  prepareOperator(command, selected, root);
-  const launcher = path.join(root, ".deploy", "opencode-tui");
-  expect(uploaded).toEqual([launcher]);
-  expect(readFileSync(launcher, "utf8")).toContain("--server http://127.0.0.1:4096");
-  expect(readFileSync(launcher, "utf8")).not.toContain("--standalone");
+test("host setup reruns when its scripts or pinned versions change", () => {
+  const root = runtimeFixture();
+  const versions = hostVersions(root);
+  expect(versions).toEqual({ node: "26.12.0", pnpm: "12.14.0", opencode: "2.1.2" });
+  const digest = hostSetupDigest(root, versions);
+  expect(hostSetupDigest(root, { ...versions, opencode: "2.1.3" })).not.toBe(digest);
+  writeFileSync(path.join(root, "tooling", "deploy", "start-brain.sh"), "# changed\n");
+  expect(hostSetupDigest(root, versions)).not.toBe(digest);
 });
 
-test("bootstrap preserves existing Working copies, pins SSH host keys and never forwards tokens to Sandbox", () => {
+test("host setup installs the toolchains and launcher and writes both secrets through stdin", () => {
   const calls: Array<{ program: string; args: readonly string[]; input?: string }> = [];
 
   const command: Command = (program, args, input) => {
     calls.push({ program, args, input });
 
-    if (program === "tar") {
-      execFileSync(program, args);
-
-      return "";
-    }
-
-    if (args[0] === "rev-parse") return "a".repeat(40);
-
-    if (args.at(-1)?.includes(".pub")) return "ssh-ed25519 AAAATESTKEY test";
-
     return "";
   };
 
-  // The agents-config sync runs here: after host setup, before activation restarts the Brain.
-  let beforeActivation = -1;
+  const root = runtimeFixture();
 
-  const result = provision(command, selected, state, runtimeFixture(), "private-token", () => {
-    beforeActivation = calls.length;
+  setupBrainHost(command, selected, root, hostVersions(root), {
+    password: "private-password",
+    brainToken: "private-token",
   });
 
-  const callIndex = (text: string) => calls.findIndex((call) => call.args.at(-1)?.includes(text));
-  expect(callIndex("setup-host.sh brain")).toBeGreaterThanOrEqual(0);
-  expect(callIndex("setup-host.sh brain")).toBeLessThan(beforeActivation);
-  expect(callIndex(`mv -Tf ${runtimeDirectory}.next`)).toBeGreaterThanOrEqual(beforeActivation);
-  expect(result.digest).toMatch(/^[a-f0-9]{64}$/);
-  expect(JSON.stringify(calls.map((call) => call.args))).not.toContain("private-token");
-  const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
-  expect(lines).toContain(`if [ ! -e '${selected.directory}' ]; then`);
-  expect(lines).not.toContain("git reset");
-  expect(lines).not.toContain("destroy");
-  expect(lines).toContain("--frozen-lockfile");
-  expect(lines).toContain("mv -Tf");
-  expect(lines).toContain(`${configDirectory}/known_hosts`);
-  expect(lines).toContain(removeRecoveryLink());
+  expect(calls.every((call) => call.program === "sprite")).toBe(true);
+  expect(calls.every((call) => call.args.includes(selected.brain))).toBe(true);
+  const argv = JSON.stringify(calls.map((call) => call.args));
+  expect(argv).not.toContain("private-password");
+  expect(argv).not.toContain("private-token");
+
+  const writes = calls.flatMap((call) =>
+    call.input === undefined ? [] : [[call.input, call.args.at(-1)] as const],
+  );
+
+  expect(writes).toEqual([
+    ["private-password", expect.stringContaining(passwordFile)],
+    ["private-token", expect.stringContaining(brainTokenFile)],
+  ]);
+
+  const lines = calls.map((call) => call.args.join(" ")).join("\n");
+  expect(lines).toContain("setup-host.sh brain '26.12.0' '12.14.0' '2.1.2'");
+  expect(lines).toContain(`${home}/.local/bin/opencode-tui`);
+  // Pushed files are root-owned on Sprites 2 until handed to the Sprite user.
+  expect(lines).toContain(`sudo chown sprite:sprite '${home}/.local/bin/opencode-tui'`);
+  expect(lines).not.toMatch(/routes\.json|ssh-config|source\.bundle|sbx-/);
 });
 
-test("runtime-only deploy targets the owned Brain without touching Sandbox setup or credentials", () => {
+test("the TUI launcher opens a Project on the embedded server with the Brain's password", () => {
+  const script = launcherScript();
+  expect(script).toContain("--server http://127.0.0.1:4096");
+  expect(script).toContain(`cat '${passwordFile}'`);
+  expect(script).not.toContain("--standalone");
+});
+
+test("runtime deploy uploads only the release and the entrypoint, never credentials", () => {
   const calls: Array<{ program: string; args: readonly string[]; input?: string }> = [];
 
   const command: Command = (program, args, input) => {
@@ -269,12 +216,10 @@ test("runtime-only deploy targets the owned Brain without touching Sandbox setup
 
     if (program === "tar") execFileSync(program, args);
 
-    if (args.at(-1) === `cat ${quote(`${configDirectory}/owner`)}`) return owner;
-
     return "";
   };
 
-  expect(deployRuntime(command, selected, state, runtimeFixture())).toMatch(/^[a-f0-9]{64}$/);
+  expect(deployRuntime(command, selected, runtimeFixture())).toMatch(/^[a-f0-9]{64}$/);
   expect(
     calls
       .filter((call) => call.program === "sprite")
@@ -282,25 +227,11 @@ test("runtime-only deploy targets the owned Brain without touching Sandbox setup
   ).toBe(true);
   expect(calls.every((call) => call.input === undefined)).toBe(true);
   const lines = calls.map((call) => call.args.join(" ")).join("\n");
-  expect(lines).not.toMatch(
-    /sandbox-token|brain-password|setup-host|setup-sshd|source\.bundle|routes\.json/,
-  );
+  expect(lines).not.toMatch(/sandbox-token|brain-password|setup-host|setup-sshd|routes\.json/);
   expect(lines).toContain("--prod --frozen-lockfile");
+  expect(lines).toContain(removeRecoveryLink());
   expect(lines.indexOf("await import")).toBeLessThan(lines.indexOf("touch "));
   expect(lines.indexOf("await import")).toBeLessThan(lines.indexOf("ln -sfn"));
-});
-
-test("runtime-only deploy rejects an unowned Brain before uploading anything", () => {
-  const calls: string[] = [];
-
-  const command: Command = (program) => {
-    calls.push(program);
-
-    return "another-owner";
-  };
-
-  expect(() => deployRuntime(command, selected, state, "/missing")).toThrow("unowned");
-  expect(calls).toEqual(["sprite"]);
 });
 
 test.each([false, true])(
@@ -340,15 +271,7 @@ test.each([false, true])(
   },
 );
 
-test("missing token stops before running any command", () => {
-  const command: Command = () => {
-    throw new Error("must not run");
-  };
-
-  expect(() => provision(command, selected, state, "/missing", "")).toThrow("required");
-});
-
-test("verification checks real SSH, absence of Brain checkout and an authenticated routed read", () => {
+test("verification checks the authenticated API on loopback, reading the password from its file", () => {
   let line = "";
 
   const command: Command = (_program, args) => {
@@ -358,10 +281,9 @@ test("verification checks real SSH, absence of Brain checkout and an authenticat
   };
 
   expect(verify(command, selected)).toBe("verified");
-  expect(line).toContain("ssh-config");
-  expect(line).toContain("test ! -e");
-  expect(line).toContain("/api/fs/read/package.json");
-  expect(line).toContain("x-opencode-directory");
+  expect(line).toContain("http://127.0.0.1:4096/api/info");
+  expect(line).toContain(passwordFile);
+  expect(line).toContain("Authorization");
 });
 
 test("shell quoting preserves hostile punctuation as data", () => {
@@ -393,123 +315,30 @@ test("Brain Service entrypoint fails closed when its runtime or credential files
   expect(result.stderr).toContain("Brain bootstrap prerequisite is missing");
 });
 
-test("Brain Service entrypoint passes the Brain's token file and routes", () => {
+test("Brain Service entrypoint passes the Brain's token and password files, and no routes", () => {
   const home = fixture();
   const config = path.join(home, ".config", "remote-opencode");
   const bin = path.join(home, "remote-opencode-runtime", "brain", "bin");
   mkdirSync(config, { recursive: true });
   mkdirSync(bin, { recursive: true });
 
-  for (const file of ["routes.json", "brain-password", "sandbox-token"])
+  for (const file of ["brain-password", "sandbox-token"])
     writeFileSync(path.join(config, file), "x");
   // The entrypoint puts ~/.local/bin first; a no-op mkdir keeps it off this machine's /srv.
   mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
   writeFileSync(path.join(home, ".local", "bin", "mkdir"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   writeFileSync(
     path.join(bin, "brain-service"),
-    '#!/bin/sh\nprintf "%s|%s" "$BRAIN_SANDBOX_TOKEN_FILE" "$BRAIN_ROUTES"\n',
+    '#!/bin/sh\nprintf "%s|%s|%s" "$BRAIN_SANDBOX_TOKEN_FILE" "$BRAIN_PASSWORD_FILE" "${BRAIN_ROUTES:-none}"\n',
     { mode: 0o700 },
   );
 
   const result = spawnSync("bash", [path.resolve("tooling/deploy/start-brain.sh")], {
     encoding: "utf8",
-    env: { ...process.env, HOME: home },
+    env: { ...process.env, HOME: home, BRAIN_ROUTES: "" },
   });
 
-  expect(result.stdout).toBe(`${config}/sandbox-token|${config}/routes.json`);
-});
-
-const internal = settings({ DEPLOY_ORG: "example-sprites-2" });
-
-test("the deployment organisation defaults to the Sprites 2 one", () => {
-  expect(selected.organization).toBe("alessandro-cuppari-sprites-2");
-  expect(internal.organization).toBe("example-sprites-2");
-});
-
-test("Sprites 2 creates each Sprite with the label the org sshd grant joins", () => {
-  const calls: string[][] = [];
-
-  const command: Command = (_program, args) => {
-    calls.push([...args]);
-
-    return "";
-  };
-
-  ensureSprite(command, internal, internal.brain, owner);
-  ensureSprite(command, internal, internal.sandbox, owner);
-  const creates = calls.flatMap((args) => (args[1] === "create" ? [args.slice(2)] : []));
-  expect(creates).toEqual([
-    [internal.brain, "remote-opencode-brain"],
-    [internal.sandbox, "remote-opencode-sandbox"],
-  ]);
-});
-
-test("Sprites 2 reaches the Sandbox's sshd over the internal network, with no proxy or token", () => {
-  const { config } = sshConfiguration(internal, "ssh-ed25519 AAAATESTKEY test");
-  expect(config).toContain(`HostName sshd--${internal.sandbox}.sprite.internal`);
-  expect(config).toContain(`HostKeyAlias ${internal.sandbox}`);
-  expect(config).toContain("ControlPath /tmp/ro-%C");
-  expect(config).not.toContain("ProxyCommand");
-});
-
-test("Sprites 2 bootstrap keeps the root token local and installs the Brain's child through the admin tool", () => {
-  const calls: Array<{ program: string; args: readonly string[]; input?: string }> = [];
-
-  const command: Command = (program, args, input) => {
-    calls.push({ program, args, input });
-
-    if (program === "tar") {
-      execFileSync(program, args);
-
-      return "";
-    }
-
-    if (args[0] === "rev-parse") return "a".repeat(40);
-
-    if (args.at(-1)?.includes(".pub")) return "ssh-ed25519 AAAATESTKEY test";
-
-    if (args.at(-1)?.includes("test -s")) return "absent";
-
-    return "";
-  };
-
-  provision(command, internal, { ...internal, owner }, runtimeFixture(), "root-token");
-  expect(calls.some((call) => call.input === "root-token")).toBe(false);
-  expect(JSON.stringify(calls.map((call) => call.args))).not.toContain("root-token");
-  const admin = calls.flatMap((call) => (call.program === "env" ? [call.args.slice(-2)] : []));
-  expect(admin).toEqual([
-    [expect.stringMatching(/sprites-tokens\.ts$/), "setup"],
-    ["rotate", "brain"],
-  ]);
-  const lines = calls.map((call) => call.args.at(-1) ?? "").join("\n");
-  expect(lines).toContain("setup-sshd.sh '/home/sprite/.config/remote-opencode'");
-  expect(lines).toContain("sprite-env services create http ");
-  expect(lines).not.toContain("sandbox-proxy");
-  // Pushed files are root-owned on Sprites 2 until handed to the Sprite user.
-  expect(lines).toContain(`sudo chown sprite:sprite '${configDirectory}/routes.json'`);
-});
-
-test("an installed Brain child is not minted again by a rerun", () => {
-  const programs: string[][] = [];
-
-  const command: Command = (program, args) => {
-    if (program === "env") programs.push([...args]);
-
-    if (program === "tar") execFileSync(program, args);
-
-    if (args[0] === "rev-parse") return "a".repeat(40);
-
-    if (args.at(-1)?.includes(".pub")) return "ssh-ed25519 AAAATESTKEY test";
-
-    if (args.at(-1)?.includes("test -s")) return "present";
-
-    if (args.at(-1)?.includes("/owner")) return owner;
-
-    return "";
-  };
-
-  provision(command, internal, { ...internal, owner }, runtimeFixture(), "root-token");
-  expect(programs.map((args) => args.at(-1))).toEqual(["setup"]);
+  expect(result.stdout).toBe(`${config}/sandbox-token|${config}/brain-password|none`);
 });
 
 test("sshd listens for the internal network as a TCP Sprite service, with volatile state recreated", () => {
@@ -536,31 +365,6 @@ test("sshd listens for the internal network as a TCP Sprite service, with volati
   expect(commands).toContain("services create sshd");
   expect(commands).toContain("--port 2222 --protocol tcp");
   expect(commands).not.toContain("services delete");
-});
-
-test("deploy ownership comes from local state or DEPLOY_OWNER, which must agree", () => {
-  const file = path.join(fixture(), "state.json");
-  expect(() => ownedState(file, selected, {})).toThrow("DEPLOY_OWNER is required");
-  expect(() => ownedState(file, selected, { DEPLOY_OWNER: "not-a-uuid" })).toThrow("ownership");
-  expect(ownedState(file, selected, { DEPLOY_OWNER: owner })).toEqual(state);
-  expect(existsSync(file)).toBe(false);
-  writeFileSync(file, JSON.stringify(state));
-  expect(ownedState(file, selected, {}).owner).toBe(owner);
-  expect(() =>
-    ownedState(file, selected, { DEPLOY_OWNER: "87654321-1234-1234-1234-123456789012" }),
-  ).toThrow("disagrees");
-});
-
-test("a CI deploy token file takes precedence over the root token", () => {
-  const file = path.join(fixture(), "token");
-  writeFileSync(file, "deploy-child\n");
-  expect(spriteToken({ SPRITES_DEPLOY_TOKEN_FILE: file, SPRITES2_ROOT_TOKEN: "root" })).toBe(
-    "deploy-child",
-  );
-  expect(spriteToken({ SPRITES2_TOKEN: "root" })).toBe("root");
-  expect(spriteToken({})).toBeUndefined();
-  writeFileSync(file, "");
-  expect(() => spriteToken({ SPRITES_DEPLOY_TOKEN_FILE: file })).toThrow("empty");
 });
 
 /** A fake Brain home: releases with importable runtimes, node and stub tools on PATH. */
@@ -598,8 +402,6 @@ function brainHome(releases: readonly string[]) {
 
   const command: Command = (_program, args) => {
     const line = args.at(-1)!;
-
-    if (line === `cat ${quote(`${configDirectory}/owner`)}`) return owner;
     const result = spawnSync("bash", ["-c", line.replaceAll(home, root)], { encoding: "utf8" });
 
     if (result.status !== 0) throw new Error(`remote failed: ${result.stderr}`);
@@ -616,7 +418,7 @@ function brainHome(releases: readonly string[]) {
 
   const activate = (name: string) => {
     writeFileSync(path.join(root, "remote-opencode-bootstrap", "runtime.tar.gz"), "");
-    activateRuntime(command, internal, `${releasesDirectory}/${name}`, "a".repeat(64));
+    activateRuntime(command, selected, `${releasesDirectory}/${name}`, "a".repeat(64));
   };
 
   return { root, command, release, active, previous, restarts, activate };
@@ -640,7 +442,7 @@ test("activation records the release it replaces, and rollback swaps back and fo
   expect(brain.previous()).toBe(brain.release(first));
 
   const restarts = brain.restarts();
-  expect(rollbackRuntime(brain.command, internal, state, second)).toEqual({
+  expect(rollbackRuntime(brain.command, selected, second)).toEqual({
     outcome: "rolled-back",
     from: second,
     to: first,
@@ -650,7 +452,7 @@ test("activation records the release it replaces, and rollback swaps back and fo
   expect(brain.restarts()).toBe(restarts + 1);
 
   // Without a failed digest, it rolls back whatever is active: here, forward again.
-  expect(rollbackRuntime(brain.command, internal, state)).toMatchObject({ to: second });
+  expect(rollbackRuntime(brain.command, selected)).toMatchObject({ to: second });
   expect(brain.active()).toBe(brain.release(second));
 });
 
@@ -659,14 +461,14 @@ test("rollback leaves the Brain alone when the failed deploy only reactivated th
   brain.activate(first);
   brain.activate(second);
 
-  // What CI records before deploying, then the deploy reactivates that same release.
-  const replaced = activeRuntime(brain.command, internal, state);
+  // What the release action records before deploying, then the deploy reactivates that release.
+  const replaced = activeRuntime(brain.command, selected);
   expect(replaced).toBe(second);
   brain.activate(second);
   expect(brain.previous()).toBe(brain.release(first));
   const restarts = brain.restarts();
 
-  expect(rollbackRuntime(brain.command, internal, state, second, replaced)).toEqual({
+  expect(rollbackRuntime(brain.command, selected, second, replaced)).toEqual({
     outcome: "unchanged",
     active: second,
   });
@@ -675,7 +477,7 @@ test("rollback leaves the Brain alone when the failed deploy only reactivated th
   expect(brain.restarts()).toBe(restarts);
 
   // A deploy that did replace the release still rolls back.
-  expect(rollbackRuntime(brain.command, internal, state, second, first)).toMatchObject({
+  expect(rollbackRuntime(brain.command, selected, second, first)).toMatchObject({
     outcome: "rolled-back",
     to: first,
   });
@@ -683,21 +485,17 @@ test("rollback leaves the Brain alone when the failed deploy only reactivated th
 
 test("the active release is read as a digest, and is absent before the first activation", () => {
   const brain = brainHome([first]);
-  expect(activeRuntime(brain.command, internal, state)).toBeUndefined();
+  expect(activeRuntime(brain.command, selected)).toBeUndefined();
   brain.activate(first);
-  expect(activeRuntime(brain.command, internal, state)).toBe(first);
-  expect(() => rollbackRuntime(brain.command, internal, state, undefined, first)).toThrow(
+  expect(activeRuntime(brain.command, selected)).toBe(first);
+  expect(() => rollbackRuntime(brain.command, selected, undefined, first)).toThrow(
     "needs the failed release",
   );
-  expect(() => rollbackRuntime(brain.command, internal, state, first, "nope")).toThrow("digest");
+  expect(() => rollbackRuntime(brain.command, selected, first, "nope")).toThrow("digest");
 });
 
-test("the CLI reads the deploy token only for actions that reach a Sprite", () => {
-  const environment = {
-    ...process.env,
-    DEPLOY_ORG: "example-sprites-2",
-    SPRITES_DEPLOY_TOKEN_FILE: path.join(fixture(), "not-minted-yet"),
-  };
+test("the operator CLI computes the digest without a token and needs one to reach the Brain", () => {
+  const environment = { ...process.env, SPRITES2_ROOT_TOKEN: "", SPRITES2_TOKEN: "" };
 
   const cli = (...args: string[]) =>
     spawnSync(process.execPath, [path.resolve("tooling/deploy.ts"), ...args], {
@@ -706,12 +504,10 @@ test("the CLI reads the deploy token only for actions that reach a Sprite", () =
     });
 
   expect(cli().stderr).toContain("Usage: node tooling/deploy.ts");
-  // CI computes the digest before minting; it must not fail on (or record "" for) the missing file.
   const digest = cli("digest");
   expect(digest.stderr).toBe("");
   expect(digest.stdout.trim()).toMatch(/^[a-f0-9]{64}$/);
-  // Sprite actions do need it; this fails before any state is read or `sprite` called.
-  expect(cli("active").stderr).toContain("ENOENT");
+  expect(cli("active").stderr).toContain("root token is required");
 });
 
 test("rollback leaves the Brain alone when the failed release never became active", () => {
@@ -720,7 +516,7 @@ test("rollback leaves the Brain alone when the failed release never became activ
   brain.activate(second);
   const restarts = brain.restarts();
 
-  expect(rollbackRuntime(brain.command, internal, state, third)).toEqual({
+  expect(rollbackRuntime(brain.command, selected, third)).toEqual({
     outcome: "unchanged",
     active: second,
   });
@@ -731,29 +527,27 @@ test("rollback leaves the Brain alone when the failed release never became activ
 test("rollback fails without a recorded, ready previous release", () => {
   const brain = brainHome([first, second]);
   brain.activate(first);
-  expect(() => rollbackRuntime(brain.command, internal, state, first)).toThrow("No previous");
+  expect(() => rollbackRuntime(brain.command, selected, first)).toThrow("No previous");
 
   brain.activate(second);
   rmSync(path.join(brain.release(first), ".ready"));
-  expect(() => rollbackRuntime(brain.command, internal, state, second)).toThrow("not ready");
+  expect(() => rollbackRuntime(brain.command, selected, second)).toThrow("not ready");
   expect(brain.active()).toBe(brain.release(second));
 });
 
-test("rollback refuses an unowned Brain and a malformed digest before changing anything", () => {
+test("rollback refuses a malformed digest before running anything", () => {
   const calls: string[] = [];
 
   const command: Command = (_program, args) => {
     calls.push(args.at(-1)!);
 
-    return "another-owner";
+    return "";
   };
 
-  expect(() => rollbackRuntime(command, internal, state, "nope")).toThrow("digest");
+  expect(() => rollbackRuntime(command, selected, "nope")).toThrow("digest");
   // An empty failed digest (a lost step output) never means "roll back whatever is active".
-  expect(() => rollbackRuntime(command, internal, state, "")).toThrow("digest");
+  expect(() => rollbackRuntime(command, selected, "")).toThrow("digest");
   expect(calls).toEqual([]);
-  expect(() => rollbackRuntime(command, internal, state, first)).toThrow("unowned");
-  expect(calls).toHaveLength(1);
 });
 
 test("activation removes Config recovery's old ~/remote-opencode link, never a real directory", () => {
@@ -777,4 +571,30 @@ test("activation removes Config recovery's old ~/remote-opencode link, never a r
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("remote runs one bash command on the Brain, with stdin closed unless input is given", () => {
+  const calls: Array<readonly string[]> = [];
+
+  const command: Command = (_program, args) => {
+    calls.push(args);
+
+    return "";
+  };
+
+  remote(command, selected, "true");
+  expect(calls[0]).toEqual([
+    "exec",
+    "-o",
+    selected.organization,
+    "-s",
+    selected.brain,
+    "--no-port-forward",
+    "--no-stdin",
+    "--",
+    "bash",
+    "-c",
+    "true",
+  ]);
+  expect(runtimeDirectory).toBe(`${home}/remote-opencode-runtime`);
 });

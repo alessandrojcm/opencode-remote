@@ -11,11 +11,10 @@ Alchemy beta.86 and later declare an `effect` peer of `^4.1.4`, while the worksp
 4.1.0 to OpenCode's release; pnpm reports the peer mismatch. The stack's plan test, typecheck and
 product verification pass with 4.1.0. Revisit when the OpenCode pin moves Effect.
 
-For an operator-managed persistent Brain and one self-development Sandbox, use
-the [deployment bootstrap](../tooling/deploy/README.md). It has separate apply/deploy/
-verify commands, explicit ownership markers, private SSH/credential files and no
-destructive cleanup. It does not add Sprites to Alchemy or change the production
-gateway's backend binding.
+The same stack owns the Brain: its Sprite, Sprites tokens, password, host setup and runtime
+release ([`infra/brain.ts`](brain.ts), [deployment](../tooling/deploy/README.md), ticket 73). The
+Worker's `BRAIN_ORIGIN`, `BRAIN_RELAY_TOKEN` and `BRAIN_PASSWORD` are those resources' outputs, so
+nothing is copied between them. CI runs `alchemy deploy` on every push to `main` and monthly.
 
 There is deliberately no staging Alchemy stack. The stack refuses any stage
 other than `production`; do not add a stage to get a preview environment. Local
@@ -118,9 +117,18 @@ production deploy repointed the relay; its plan updated only `Gateway`:
 - Access, the Organization and the policies are noop.
 
 The Worker version is `00d3d8f8-2ffe-4c86-94f2-35fdd62b72b9`; the inputs came from Alchemy state
-and fnox as above. `alchemy deploy` needs `--yes` when it has no terminal to confirm in. The
-`sprites-admin` environment now has `SPRITES_BRAIN=brain-main`, the new token file path,
-`DEPLOY_ORG` and the new `DEPLOY_OWNER`.
+and fnox as above. `alchemy deploy` needs `--yes` when it has no terminal to confirm in.
+
+On 2026-12-12 (ticket 73) the stack took over the Brain. Both previous tokens were revoked (and
+confirmed refused), `brain-main` and `sbx-main` were destroyed, and a local `alchemy deploy`
+created `brain-main` again from the pinned base image with a generated password, new Brain and
+relay tokens, host setup, the agents-config sync and the release, then updated `Gateway`'s
+password and relay token (`BRAIN_ORIGIN` kept its value). The first run failed only because the
+relay token was minted before its Sprite existed; it now waits for the Sprite, and the rerun
+succeeded. A plan afterwards showed no changes. There is no fixed Sandbox any more, and the Brain
+starts empty: provider logins have to be redone. The `sprites-admin` environment now holds the
+root token, `ACCESS_OWNER_EMAIL` (a secret, so public logs mask it) and the non-secret stack
+inputs; it still needs `CLOUDFLARE_API_TOKEN` before CI can deploy.
 
 ## Provisioning inputs
 
@@ -138,8 +146,7 @@ is your established local workflow. Never commit the populated file.
 | `ACCESS_GITHUB_IDP_ID`                                   | Existing mode. The ID (UUID) of a GitHub IdP already configured in this account's Zero Trust organization; read it from the IdP list and confirm its type is `github`. The device-enrollment policy requires this exact login-method ID. The stack declares no GitHub IdP, never reads its OAuth secret and cannot update or delete it. An empty value counts as unset. |
 | `ACCESS_GATEWAY_POSTURE_ID`                              | The ID (UUID) of the existing Gateway device posture rule (Zero Trust → Reusable components → Posture checks), which passes when traffic arrives through the Cloudflare One client. The relay's Access policy requires it; the stack never declares, changes or deletes it.                                                                                             |
 | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | Managed (bootstrap) mode, read only when `ACCESS_GITHUB_IDP_ID` is unset. OAuth credentials for a GitHub OAuth App configured for Cloudflare Access. Register the callback `https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/callback`; this is not the product's `/oauth/callback`. The client secret is read as a redacted Alchemy config value.                           |
-| `BRAIN_ORIGIN`                                           | Private Brain Sprite URL, exactly `https://<name>.sprites.app` with no path. The stack validates the scheme/host.                                                                                                                                                                                                                                                       |
-| `BRAIN_RELAY_TOKEN`, `BRAIN_PASSWORD`                    | The relay's Sprite bearer and the OpenCode password, redacted Worker secret bindings and never stack outputs. On Sprites 2 the relay token is a child with only `proxy` on the Brain Sprite ([Sprites 2 tokens](#sprites-2-tokens)).                                                                                                                                    |
+| `SPRITES2_ROOT_TOKEN` / `SPRITES2_TOKEN`                 | The Sprites 2 root token (CI secret / operator fnox). The stack creates the Brain Sprite and mints its tokens with it; it never reaches a Sprite or the Worker. Every Alchemy command on this stack needs it, `alchemy state` included.                                                                                                                                 |
 
 Before the first apply, confirm the Alchemy profile's active account ID and
 that it owns both the supplied zone and the Access Organization. Do not rely on
@@ -180,15 +187,17 @@ the old resource. Review that deletion explicitly before applying a mode
 change. A first deployment in existing mode has no old managed IdP to remove.
 
 `APP_ORIGIN` in `stack.ts` is the one public origin; the custom domain and the
-Access destinations derive from it. It is not a Worker binding. `BRAIN_ORIGIN`
-is validated with the same `privateSpriteOrigin` predicate the Worker uses.
+Access destinations derive from it. It is not a Worker binding. The Brain Sprite's
+URL is validated with the same `privateSpriteOrigin` predicate the Worker uses.
 
 The GitHub IdP client credentials and Brain credentials are independent of the
 Cloudflare API token. Do not put Cloudflare API credentials in Worker bindings.
 In managed mode, the pinned IdP provider requires a plain-string OAuth client secret in its
 private deployment props/state. Treat Alchemy state and detailed property
 plans as secret-bearing; do not paste `--detailed` output or publish it to CI
-logs. Brain credentials remain redacted Worker secret bindings.
+logs. Alchemy state also holds the Brain password and both Sprites child tokens (the User's
+decision of 2026-12-12); the state store encrypts them at rest. Brain credentials remain
+redacted Worker secret bindings.
 
 The Brain reads its token from a private `0600` file, its Sprite Service metadata
 holds only file paths, and Sandboxes receive no Sprite token.
@@ -203,80 +212,34 @@ On Sprites 2 (ticket 64) each holder gets a child of the root token
 | Root   | Operator keychain (`SPRITES2_TOKEN`) and the `sprites-admin` CI environment (`SPRITES2_ROOT_TOKEN`) | None. Never on the Brain, never in the Worker.                                                                                                                                                                     |
 | Brain  | `BRAIN_SANDBOX_TOKEN_FILE` on the Brain Sprite (`0600`)                                             | `name_prefix: sbx-`, `max_sprites` 1000, actions `read, create, fork, checkpoint, exec, fs, services, start, stop, update, destroy`. Cannot label Sprites, create grants, reach the Brain Sprite or mint children. |
 | Relay  | Worker secret `BRAIN_RELAY_TOKEN`                                                                   | `{"<brain>": ["proxy"]}`: opens the Brain's private URL only; 401 on other Sprites' URLs, 403 on exec.                                                                                                             |
-| Deploy | A 0600 file in the CI runner's temp directory, for one Brain deploy run                             | `{"<brain>": ["read", "exec", "fs", "proxy"]}`, 30 minutes; revoked at the end of the run, even on failure ([CI deploys](../tooling/deploy/README.md#ci-deploys)).                                                 |
 
-Children live 90 days (`SPRITES_TOKEN_TTL_DAYS`) and die with their parent.
-`node tooling/sprites-tokens.ts` (also `pnpm run sprites:tokens`) is the admin tool.
-It needs `SPRITES_BRAIN` (the Brain Sprite) and, locally, the root token through fnox;
-it never prints a token. Build its dependencies first
-(`mise exec -- pnpm --filter "@remote-opencode/contracts..." --filter "@remote-opencode/sprites..." build`).
+Both children are `SpriteToken` resources in the stack. They live 90 days and are replaced
+(minted, installed in the Brain's token file or the Worker, then the old one revoked) once within
+30 days of expiry, so the Deploy workflow's monthly run keeps them valid without anyone rotating
+by hand. A minted token that `tokens/self` refuses is revoked again and never handed on. Children
+die with their parent, so replacing the root token means a full redeploy. The root token is the
+one that may label Sprites and make grants; the Brain relies on them but cannot make them (see
+[Brain provisioning](../brain/README.md#projects-and-blueprint-builds)).
+
+`node tooling/sprites-tokens.ts setup` (also `pnpm run sprites:tokens setup`) makes, idempotently,
+the org sshd grant, the Brain's label and the labelled template `sbx-template`. The stack runs it
+for every new Brain; run it by hand after destroying the template:
 
 ```sh
-# One-time and idempotent: the org sshd grant (Brain label → Sandbox label), the Brain's
-# label and the labelled template `sbx-template` (the Brain builds and checkpoints its contents),
-# created from the pinned base image. It reports, never replaces, a template on another image.
-mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts setup
-# One labelled Sprite from the pinned base image (the deployment bootstrap creates its hosts so).
-mise exec -- fnox --no-daemon exec -- node tooling/sprites-tokens.ts create sbx-<name> remote-opencode-sandbox
-# Mint/rotate the Brain's child: tokens/self check, atomic install in its token file
-# (read before every Sprites call, so no restart), file check, revoke the old one, confirm 401.
-mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts rotate brain
-# Mint/rotate the relay's child: checks it opens <brain URL>/healthz, then installs it in the
-# Worker secret and the keychain, and revokes the old one (fnox's current BRAIN_RELAY_TOKEN).
-# --worker also needs CLOUDFLARE_API_TOKEN (Workers Scripts: Edit) in the environment.
-mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> CLOUDFLARE_ACCOUNT_ID=<id> \
-  RELAY_WORKER_NAME=remoteopencode-gateway-production-724is65c4ndkuwun \
-  node tooling/sprites-tokens.ts rotate relay --worker --keychain
-# Expiry and creation count (spritesCreated / maxSprites) of the installed tokens.
-mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-<name> node tooling/sprites-tokens.ts status
+mise exec -- fnox --no-daemon exec -- env SPRITES_BRAIN=brain-main node tooling/sprites-tokens.ts setup
 ```
 
-The root token is the one that may label Sprites and make grants; the Brain relies on
-them but cannot make them (see [Brain provisioning](../brain/README.md#projects-and-blueprint-builds)).
-`--worker` sets the secret through the Cloudflare API, which deploys a new Worker
-version at once; `--keychain` keeps the value `infra:deploy` sends in step, so always
-pass both locally. A rotation whose new token fails its checks revokes it and leaves
-the installed one alone. Relay installs go keychain first, then Worker: if the
-Worker install fails, the keychain already holds the new token, so it is not
-revoked; rerun the rotation. The Worker then still holds the previous token,
-which the rerun cannot revoke: the error names its id, so revoke it with
-`DELETE /v1/tokens/{id}` once the rerun succeeds.
-
-**CI.** `.github/workflows/sprites-token-rotation.yml` runs monthly and on
-`workflow_dispatch`, never on `pull_request`, only from `main`, in the GitHub
-environment `sprites-admin`. That environment is limited to the `main` deployment
-branch and holds secret `SPRITES2_ROOT_TOKEN` (the root token) and variables
-`SPRITES_BRAIN` and `SPRITES_BRAIN_TOKEN_FILE`: enough to rotate the Brain token,
-which is all the workflow rotates. A `gate` job inside the environment skips the rotation
-until `SPRITES_BRAIN` is set, because environment variables are not visible to a
-job-level `if`. The environment was created on 2026-12-09 (branch policy `main`; `SPRITES_BRAIN=brain-main`,
-`SPRITES_BRAIN_TOKEN_FILE=/home/sprite/.config/remote-opencode/sandbox-token`). Its first
-dispatched run ([48342979188](https://github.com/alessandrojcm/opencode-durable-objects/actions/runs/48342979188))
-rotated the Brain token and revoked the previous one, and the Brain kept working.
-
-`.github/workflows/deploy-brain.yml` (ticket 70) also runs in `sprites-admin`. It deploys the
-Brain runtime after each verified push to `main`. With the root token it does only two
-things: `sprites-tokens.ts mint deploy` (the 30-minute deploy child above) and `revoke deploy` in an
-always-run last step. It also needs variable `DEPLOY_ORG` (`alessandro-cuppari-sprites-2`) and
-secret `DEPLOY_OWNER` (the ownership nonce from `.deploy/state.json`, which must equal
-the Brain's remote marker). It skips until both are set. The Worker is not deployed from CI:
-`infra:deploy` stays manual. See [CI deploys](../tooling/deploy/README.md#ci-deploys).
-
-The relay token is rotated locally only, with `rotate relay --worker --keychain`, at
-least once per TTL (`status` reports its expiry). CI could neither revoke the old one
-(Worker secrets are write-only, and `GET /v1/tokens` lists only root tokens, so a
-child's id would need storage of its own) nor update the keychain copy that
-`infra:deploy` sends, so a CI rotation would leave old tokens valid and let the next
-deploy reinstall one. `rotate relay` therefore refuses `--worker` without
-`--keychain`.
+**CI.** `.github/workflows/deploy-brain.yml` (the Deploy workflow) runs in the GitHub environment
+`sprites-admin`, which is limited to the `main` deployment branch. Only its deploy step sees the
+environment's secrets. See [deploying](../tooling/deploy/README.md#deploying) for what it holds.
 
 ## Base image
 
 The Brain and Sandbox Sprites are meant to start from the base image (`images/base/`, ticket
 [71](../.scratch/remote-opencode/issues/71-base-image.md)), pinned once in
 `contracts/src/base-image.ts` ([bumping it](../images/base/README.md#ci-and-the-pin)). The root
-token creates both from it: `sprites-tokens.ts setup` the template, `sprites-tokens.ts create` the
-deployment hosts. A Sprite's image is fixed at creation, so a new pin changes nothing that exists.
+token creates both from it: `sprites-tokens.ts setup` the template, the stack's `Sprite` resource
+the Brain. A Sprite's image is fixed at creation, so a new pin changes nothing that exists.
 
 **The Sandbox template.** Sandboxes are forks of `sbx-template`, so moving it moves every new
 Sandbox; existing Sandboxes keep their image. An old template keeps working: `templateSetup`
@@ -287,22 +250,15 @@ created while it is missing):
 2. `sprites-tokens.ts setup`: it creates the template from the pin, with the Sandbox label.
 3. The next Project creation builds and checkpoints the template (about 10 s on the image).
 
-**The Brain (a Brain move; needs the User's go-ahead).** A Sprite's image is fixed at creation, so
-`brain-main` can't change image in place. Moving it means a new Brain Sprite:
+**The Brain (needs the User's go-ahead).** A Sprite's image is fixed at creation, so `brain-main`
+can't change image in place. To move it, export provider auth if it should be kept (`auth export`,
+[deployment README](../tooling/deploy/README.md#explicit-provider-auth-transfer)), destroy
+`brain-main` and rerun the Deploy workflow. The stack recreates it from the pin with new tokens and
+points the Worker at it. Sessions and Projects on the old Brain are lost unless a Brain backup is
+restored.
 
-1. Take a Brain backup and export provider auth (`auth export`, [deployment
-   README](../tooling/deploy/README.md#explicit-provider-auth-transfer)).
-2. Pick a new name (for example `brain-main-2`); create it with
-   `sprites-tokens.ts create brain-main-2 remote-opencode-brain`, then run `deploy:apply`
-   against it (it records ownership and runs host setup, which finds the image's tools in place).
-3. `sprites-tokens.ts rotate brain` with `SPRITES_BRAIN=brain-main-2`, then restore the Brain
-   backup and `auth import --server`.
-4. Point the relay at it: `rotate relay --worker --keychain` (the relay token names one Brain) and
-   update `SPRITES_BRAIN` in the `sprites-admin` environment, so CI deploys go there.
-5. Verify with `deploy:verify`, then destroy `brain-main` once the User is satisfied.
-
-`sbx-main` moves the same way (create, `deploy:apply`, update the Brain's routes), or can be
-replaced by a Project Sandbox forked from the new template.
+`sbx-template` is still on the stock Sprites image (setup reported it on 2026-12-12); move it as
+above when convenient.
 
 ## Commands
 
@@ -320,7 +276,7 @@ production commands without printing their values:
 
 ```sh
 mise exec -- fnox --no-daemon --non-interactive exec -- pnpm run infra:plan
-mise exec -- fnox --no-daemon --non-interactive exec -- pnpm run infra:deploy
+mise exec -- fnox --no-daemon --non-interactive exec -- pnpm run infra:deploy --yes
 ```
 
 `infra:plan` does not apply the declared product resources, but the Cloudflare
@@ -330,7 +286,7 @@ them separately; do not accept an unexpected state-store apply as a "read-only"
 probe. Review the
 Access Organization session/name change, custom domain, Access path
 destinations, and `workers.dev` disablement in its output before deployment.
-`infra:deploy` is the only deployment command documented here and always uses
+`infra:deploy` (CI's Deploy workflow runs the same `alchemy deploy`) always uses
 the `production` stage. Both commands use the active Alchemy Cloudflare profile
 and the local `.env` / configured secret provider.
 

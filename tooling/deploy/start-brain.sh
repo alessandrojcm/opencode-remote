@@ -10,14 +10,13 @@ export PATH="$home/.local/bin:$home/.local/node/bin:/.sprite/bin:$home/.sprite/b
 export BRAIN_DIRECTORY=/srv/brain
 export BRAIN_HOSTNAME=127.0.0.1
 export PORT=4096
-export BRAIN_ROUTES="$config/routes.json"
 export BRAIN_PASSWORD_FILE="$config/brain-password"
 export BRAIN_SANDBOX_TOKEN_FILE="$config/sandbox-token"
 export XDG_DATA_HOME="$home/.local/share/remote-opencode"
 export XDG_STATE_HOME="$home/.local/state/remote-opencode"
 export XDG_CONFIG_HOME="$config"
 export XDG_CACHE_HOME="$home/.cache/remote-opencode"
-for required in "$runtime/brain/bin/brain-service" "$BRAIN_ROUTES" "$BRAIN_PASSWORD_FILE" "$BRAIN_SANDBOX_TOKEN_FILE"; do
+for required in "$runtime/brain/bin/brain-service" "$BRAIN_PASSWORD_FILE" "$BRAIN_SANDBOX_TOKEN_FILE"; do
   [[ -r "$required" ]] || { echo "Brain bootstrap prerequisite is missing: $required" >&2; exit 1; }
 done
 mkdir -p "$BRAIN_DIRECTORY" "$XDG_DATA_HOME" "$XDG_STATE_HOME" "$XDG_CACHE_HOME"

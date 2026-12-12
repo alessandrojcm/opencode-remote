@@ -1,21 +1,23 @@
-# Deploys the Brain runtime after every verified push to main (ticket 70; interim until
-# ticket 73). Only the Brain runtime: the Sandbox, routes, credentials and the relay
-# Worker are untouched, and Worker deploys stay manual (`infra:deploy`).
-# The root token lives only in the `sprites-admin` environment (deployment branches: main), and is
-# used only to mint and revoke a 30-minute deploy token limited to the Brain Sprite. This workflow
-# never runs on `pull_request`, and a `workflow_run` from a pull request's check is skipped.
-name: Deploy Brain
+# Deploys the whole production stack (alchemy.run.ts, ticket 73) after every verified push to main:
+# the Brain Sprite, its Sprites tokens and password, host setup, the agents-config sync, the Brain
+# runtime, and the relay Worker and Access. The monthly run renews Sprites tokens before they
+# expire. Every plan is applied unattended. Secrets live only in the `sprites-admin` environment
+# (deployment branches: main) and reach only the deploy step; this workflow never runs on
+# `pull_request`, and a `workflow_run` from a pull request's check is skipped.
+name: Deploy
 on:
   workflow_run:
     workflows: [Verify product scaffold]
     types: [completed]
     branches: [main]
+  schedule:
+    - cron: "17 4 1 * *"
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   # Deploys serialize; a newer one waits rather than cancelling one mid-activation.
-  group: deploy-brain
+  group: deploy
   cancel-in-progress: false
 jobs:
   # Environment variables and secrets are not visible to a job-level `if`, so a job inside the
@@ -23,6 +25,7 @@ jobs:
   gate:
     if: >-
       github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
       (github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -34,7 +37,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - id: configured
-        run: echo "configured=${{ vars.SPRITES_BRAIN != '' && vars.DEPLOY_ORG != '' && secrets.DEPLOY_OWNER != '' }}" >> "$GITHUB_OUTPUT"
+        run: echo "configured=${{ secrets.SPRITES2_ROOT_TOKEN != '' && secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
       # Deploy exactly the commit the check verified, and only while it is still main's head: an
       # older commit whose check finished late must not replace a newer release.
       - id: sha
@@ -54,10 +57,6 @@ jobs:
     runs-on: ubuntu-latest
     environment: sprites-admin
     timeout-minutes: 60
-    env:
-      DEPLOY_ORG: ${{ vars.DEPLOY_ORG }}
-      DEPLOY_BRAIN: ${{ vars.SPRITES_BRAIN }}
-      SPRITES_BRAIN: ${{ vars.SPRITES_BRAIN }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -88,58 +87,17 @@ jobs:
         env:
           FS_AGENT_PUBLISH_WAIT_MINUTES: "30"
         run: pnpm run fs-agent:check-published
-      # A separate assignment, so a failing digest stops the job instead of recording "".
-      - id: release
-        run: |
-          digest=$(node tooling/deploy.ts digest)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      # The token file (outside the checkout; never in an env var, output or log) is exported to
-      # later steps only once minting has written it. Revocation names the path itself.
-      - name: Mint the short-lived deploy token (Brain Sprite only)
+      # The only step that sees a secret. A Brain release that fails its checks is rolled back by
+      # the release action itself, and the run fails.
+      - name: Deploy the stack
         env:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
-          SPRITES_DEPLOY_TOKEN_FILE: ${{ runner.temp }}/deploy-token
-        run: |
-          node tooling/sprites-tokens.ts mint deploy
-          echo "::add-mask::$(cat "$SPRITES_DEPLOY_TOKEN_FILE")"
-          echo "SPRITES_DEPLOY_TOKEN_FILE=$SPRITES_DEPLOY_TOKEN_FILE" >> "$GITHUB_ENV"
-      # The release active before this deploy: if the deploy only reactivates it, a failure must
-      # not roll back to the older release `.previous` still names.
-      - id: replaced
-        env:
-          DEPLOY_OWNER: ${{ secrets.DEPLOY_OWNER }}
-        run: |
-          active=$(node tooling/deploy.ts active)
-          echo "digest=$active" >> "$GITHUB_OUTPUT"
-      # deploy checks the remote ownership marker against DEPLOY_OWNER, activates the release,
-      # restarts the Brain and runs the authenticated readiness check (`deploy:verify`).
-      - id: deploy
-        env:
-          DEPLOY_OWNER: ${{ secrets.DEPLOY_OWNER }}
-        run: node tooling/deploy.ts deploy
-      - name: Check the Brain's /healthz through its private URL
-        run: node tooling/sprites-tokens.ts health
-      # Acts only while the failed release is the active one and it replaced another, so a deploy
-      # that failed before activation, or only reactivated the active release, leaves it alone.
-      - id: rollback
-        name: Roll back to the previous release
-        if: failure() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
-        env:
-          DEPLOY_OWNER: ${{ secrets.DEPLOY_OWNER }}
-        run: node tooling/deploy.ts rollback "${{ steps.release.outputs.digest }}" "${{ steps.replaced.outputs.digest }}"
-      - name: Check the rolled-back Brain
-        if: failure() && steps.rollback.outcome == 'success'
-        run: |
-          node tooling/deploy.ts verify
-          node tooling/sprites-tokens.ts health
-      - name: Report the failed deploy
-        if: failure()
-        run: |
-          echo "::error::Brain deploy of ${{ needs.gate.outputs.sha }} failed (rollback: ${{ steps.rollback.outcome || 'not run' }}); inspect the Brain before the next merge"
-          exit 1
-      - name: Revoke the deploy token
-        if: always()
-        env:
-          SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
-          SPRITES_DEPLOY_TOKEN_FILE: ${{ runner.temp }}/deploy-token
-        run: node tooling/sprites-tokens.ts revoke deploy
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_ORGANIZATION_NAME: ${{ vars.ACCESS_ORGANIZATION_NAME }}
+          ACCESS_OWNER_EMAIL: ${{ secrets.ACCESS_OWNER_EMAIL }}
+          ACCESS_GITHUB_IDP_ID: ${{ vars.ACCESS_GITHUB_IDP_ID }}
+          ACCESS_GATEWAY_POSTURE_ID: ${{ vars.ACCESS_GATEWAY_POSTURE_ID }}
+        run: pnpm exec alchemy deploy --stage production --yes --no-input

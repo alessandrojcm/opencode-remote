@@ -1,0 +1,293 @@
+import { BaseImage, SandboxNetwork } from "@remote-opencode/contracts";
+import {
+  SpritesError,
+  SpritesSdk,
+  type SpriteInfo,
+  type TokenInfo,
+} from "@remote-opencode/sprites";
+import { Unowned } from "alchemy/AdoptPolicy";
+import type { ProviderService } from "alchemy/Provider";
+import { Effect, Layer, Redacted } from "effect";
+import { describe, expect, test } from "vite-plus/test";
+import {
+  BRAIN,
+  Sprite,
+  SpriteProvider,
+  SpriteToken,
+  SpriteTokenProvider,
+  tokenDue,
+  type SpriteProps,
+  type SpriteTokenProps,
+} from "../../infra/brain.ts";
+import type { Inspect } from "../sprites-tokens.ts";
+
+/** The in-memory organisation, with the private URL the platform gives every Sprite. */
+const organisation = (sprites: readonly SpriteInfo[] = []) =>
+  Layer.effect(
+    SpritesSdk,
+    Effect.map(SpritesSdk, (sdk) => {
+      const withUrl = (info: SpriteInfo): SpriteInfo => ({
+        ...info,
+        url: `https://${info.name}-org.sprites.app`,
+      });
+
+      return SpritesSdk.of({
+        ...sdk,
+        get: (name) => sdk.get(name).pipe(Effect.map(withUrl)),
+        create: (name, labels, options) =>
+          sdk.create(name, labels, options).pipe(Effect.map(withUrl)),
+      });
+    }),
+  ).pipe(Layer.provide(SpritesSdk.layerTest({ sprites })));
+
+/** `tokens/self`: a minted token is accepted until it is revoked. */
+const tokensSelf = () => {
+  const revoked = new Set<string>();
+
+  const inspect: Inspect = (token) =>
+    revoked.has(Redacted.value(token))
+      ? Effect.fail(new SpritesError({ reason: "upstream", code: "unauthorized" }))
+      : Effect.succeed<TokenInfo>({
+          id: Redacted.value(token),
+          format: "macaroon",
+          maxChildTtlSeconds: 0,
+          spritesCreated: 0,
+          maxSprites: null,
+          expiresAt: "2027-03-08T00:00:00Z",
+        });
+
+  const revoke = (token: string) => Effect.sync(() => void revoked.add(token));
+
+  return { inspect, revoke };
+};
+
+// The engine's lifecycle arguments. SAFETY: these providers never read the plan session or
+// bindings, so neither needs a real value.
+const lifecycle = {
+  id: "Brain",
+  fqn: "Brain",
+  instanceId: "instance",
+  session: undefined as never,
+  bindings: [] as never,
+  oldBindings: [] as never,
+  newBindings: [] as never,
+};
+
+const run = <A, E>(effect: Effect.Effect<A, E, SpritesSdk>, sprites: readonly SpriteInfo[] = []) =>
+  Effect.runPromise(effect.pipe(Effect.provide(organisation(sprites))));
+
+const spriteProvider = Effect.gen(function* () {
+  const provider: ProviderService<Sprite> = yield* Sprite.Provider.pipe(
+    Effect.provide(SpriteProvider()),
+  );
+
+  return provider;
+});
+
+const brainProps: SpriteProps = { name: BRAIN, label: SandboxNetwork.brainLabel };
+
+describe("Sprite", () => {
+  test("creates the labelled Brain, then reads it back as its own", async () => {
+    const result = await run(
+      Effect.gen(function* () {
+        const provider = yield* spriteProvider;
+
+        const created = yield* provider.reconcile({
+          ...lifecycle,
+          news: brainProps,
+          olds: undefined,
+          output: undefined,
+        });
+
+        const read = yield* provider.read!({ ...lifecycle, olds: brainProps, output: created });
+        const info = yield* (yield* SpritesSdk).get(BRAIN);
+
+        return { created, read, info };
+      }),
+    );
+
+    expect(result.created).toEqual({
+      name: BRAIN,
+      id: `test-${BRAIN}`,
+      origin: `https://${BRAIN}-org.sprites.app`,
+      image: BaseImage.ref ?? undefined,
+    });
+    expect(result.read).toEqual(result.created);
+    expect(result.info.labels).toEqual([SandboxNetwork.brainLabel]);
+  });
+
+  test("a same-named Sprite it did not create reads as unowned", async () => {
+    const read = await run(
+      Effect.gen(function* () {
+        const provider = yield* spriteProvider;
+
+        return yield* provider.read!({ ...lifecycle, olds: brainProps, output: undefined });
+      }),
+      [{ id: "someone-else", name: BRAIN, labels: [] }],
+    );
+
+    expect(read !== undefined && Unowned.is(read)).toBe(true);
+  });
+
+  test("a rename replaces the Sprite and a label change updates it in place", async () => {
+    const diffs = await run(
+      Effect.gen(function* () {
+        const provider = yield* spriteProvider;
+
+        const diff = (news: SpriteProps) =>
+          provider.diff!({
+            ...lifecycle,
+            olds: brainProps,
+            news,
+            output: undefined,
+          });
+
+        return [
+          yield* diff({ ...brainProps, name: "brain-other" }),
+          yield* diff({ ...brainProps, label: "other" }),
+          yield* diff(brainProps),
+        ];
+      }),
+    );
+
+    expect(diffs).toEqual([{ action: "replace" }, { action: "update" }, undefined]);
+  });
+
+  test("delete destroys only the Sprite it created", async () => {
+    const remaining = await run(
+      Effect.gen(function* () {
+        const provider = yield* spriteProvider;
+        const sdk = yield* SpritesSdk;
+        const output = { name: BRAIN, id: "another-generation", origin: "x", image: undefined };
+
+        yield* provider.delete({ ...lifecycle, olds: brainProps, output });
+        const kept = yield* sdk.get(BRAIN).pipe(Effect.option);
+
+        yield* provider.delete({
+          ...lifecycle,
+          olds: brainProps,
+          output: { ...output, id: "mine" },
+        });
+
+        return { kept, gone: yield* sdk.get(BRAIN).pipe(Effect.option) };
+      }),
+      [{ id: "mine", name: BRAIN, labels: [] }],
+    );
+
+    expect(remaining.kept._tag).toBe("Some");
+    expect(remaining.gone._tag).toBe("None");
+  });
+});
+
+/** The organisation, where revoking a token also makes `tokens/self` refuse it. */
+const revoking = (self: ReturnType<typeof tokensSelf>) =>
+  Layer.effect(
+    SpritesSdk,
+    Effect.map(SpritesSdk, (sdk) => {
+      const revokeToken = (token: Redacted.Redacted<string>) =>
+        sdk.revokeToken(token).pipe(Effect.tap(() => self.revoke(Redacted.value(token))));
+
+      return SpritesSdk.of({ ...sdk, revokeToken });
+    }),
+  ).pipe(Layer.provide(organisation()));
+
+describe("SpriteToken", () => {
+  const relay: SpriteTokenProps = { purpose: "relay", brain: BRAIN };
+
+  const tokenProvider = (inspect: Inspect) =>
+    Effect.gen(function* () {
+      const provider: ProviderService<SpriteToken> = yield* SpriteToken.Provider.pipe(
+        Effect.provide(SpriteTokenProvider(inspect)),
+      );
+
+      return provider;
+    });
+
+  test("mints once, keeps the token across reconciles, and revokes it on delete", async () => {
+    const self = tokensSelf();
+
+    const result = await run(
+      Effect.gen(function* () {
+        const provider = yield* tokenProvider(self.inspect);
+
+        const minted = yield* provider.reconcile({
+          ...lifecycle,
+          news: relay,
+          olds: undefined,
+          output: undefined,
+        });
+
+        const again = yield* provider.reconcile({
+          ...lifecycle,
+          news: relay,
+          olds: relay,
+          output: minted,
+        });
+
+        yield* provider.delete({ ...lifecycle, olds: relay, output: minted });
+
+        return { minted, again };
+      }).pipe(Effect.provide(revoking(self))),
+    );
+
+    expect(result.again).toBe(result.minted);
+    expect(Redacted.value(result.minted.token)).toMatch(/^test-token-/);
+    expect(
+      await Effect.runPromise(Effect.result(self.inspect(result.minted.token))).then(
+        (outcome) => outcome._tag,
+      ),
+    ).toBe("Failure");
+  });
+
+  test("a token the platform refuses is revoked again and never handed on", async () => {
+    const refused: Inspect = () => Effect.fail(new SpritesError({ reason: "upstream" }));
+
+    const error = await run(
+      Effect.gen(function* () {
+        const provider = yield* tokenProvider(refused);
+
+        return yield* provider
+          .reconcile({ ...lifecycle, news: relay, olds: undefined, output: undefined })
+          .pipe(Effect.flip);
+      }),
+    );
+
+    expect(error._tag).toBe("SpritesError");
+  });
+
+  test("is replaced when its purpose or Brain changes, or within 30 days of expiry", async () => {
+    const now = Date.parse("2026-12-12T00:00:00Z");
+    expect(tokenDue("2027-03-12T00:00:00Z", now)).toBe(false);
+    expect(tokenDue("2027-01-05T00:00:00Z", now)).toBe(true);
+    expect(tokenDue(null, now)).toBe(true);
+
+    const diffs = await run(
+      Effect.gen(function* () {
+        const provider = yield* tokenProvider(tokensSelf().inspect);
+        const output = { id: "t", token: Redacted.make("t"), expiresAt: "2999-01-01T00:00:00Z" };
+
+        const diff = (news: SpriteTokenProps, expiresAt = output.expiresAt) =>
+          provider.diff!({
+            ...lifecycle,
+            olds: relay,
+            news,
+            output: { ...output, expiresAt },
+          });
+
+        return [
+          yield* diff({ ...relay, purpose: "brain" }),
+          yield* diff({ ...relay, brain: "brain-other" }),
+          yield* diff(relay, "2000-01-01T00:00:00Z"),
+          yield* diff(relay),
+        ];
+      }),
+    );
+
+    expect(diffs).toEqual([
+      { action: "replace" },
+      { action: "replace" },
+      { action: "replace" },
+      undefined,
+    ]);
+  });
+});

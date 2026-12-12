@@ -85,7 +85,7 @@ logins keep their existing storage boundaries.
 
 Set `BRAIN_SANDBOX_TOKEN_FILE` to the Brain's private token file, which Project creation reads
 before every Sprites API call. The transport reads no token at all.
-`tooling/sprites-tokens.ts rotate brain` owns that file ([Sprites 2 tokens](../infra/README.md#sprites-2-tokens)):
+The deployment stack owns that file ([Sprites 2 tokens](../infra/README.md#sprites-2-tokens)):
 the `brain.secrets` `replaceToken`/`applyToken` RPCs refuse, so a restart cannot put an older,
 possibly revoked, token back, and `tokenStatus` reports only the live expiry `warning` (below).
 
