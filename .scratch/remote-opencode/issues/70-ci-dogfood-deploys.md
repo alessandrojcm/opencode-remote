@@ -100,7 +100,7 @@ replaces it with one Alchemy stack (tickets 28 and 47 were removed on 2026-12-12
 
 [73](73-alchemy-owned-deployment.md),
 [64](64-sprites-2-scoped-tokens.md), [67](67-dogfood-on-sprites-2.md),
-[dogfood README](../../../tooling/dogfood/README.md#ci-deploys),
+[deployment README](../../../tooling/deploy/README.md#deploying),
 [infra README](../../../infra/README.md#sprites-2-tokens).
 
 ## Comments

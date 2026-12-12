@@ -19,6 +19,7 @@ import {
   agentsHead,
   agentsRepository,
   trySyncAgentsConfig,
+  type AgentsSync,
 } from "../tooling/deploy/agents-config.ts";
 import {
   activeRuntime,
@@ -33,6 +34,7 @@ import {
   verify,
   type Command,
   type HostVersions,
+  type Rollback,
 } from "../tooling/deploy/bootstrap.ts";
 import {
   brainHealth,
@@ -187,7 +189,6 @@ export const SpriteToken = Resource<SpriteToken>("RemoteOpenCode.SpriteToken");
 /** The admin tool's settings for `brain`, with this stack's TTL. */
 export const tokenSettings = (brain: string): TokenSettings => ({
   brain,
-  tokenFile: "/home/sprite/.config/remote-opencode/sandbox-token",
   sandboxPrefix: "sbx-",
   template: SandboxNetwork.template,
   grant: SandboxNetwork.grant,
@@ -244,9 +245,6 @@ export const SpriteTokenProvider = (inspect: Inspect = inspectWithPlatform) =>
       };
     }),
   );
-
-/** The providers of this module's resources; they need `SpritesSdk` with the root token. */
-export const brainProviders = () => Layer.mergeAll(SpriteProvider(), SpriteTokenProvider());
 
 // ── Actions on the Brain host ──────────────────────────────────────────────
 
@@ -316,42 +314,158 @@ export const BrainHost = Action(
   }),
 );
 
+// ── agents-config ──────────────────────────────────────────────────────────
+
+export interface AgentsConfigProps {
+  readonly generation: string;
+  readonly repository: string;
+  /** The default branch's head commit; null when it could not be read, so the sync runs anyway. */
+  readonly revision: string | null;
+}
+
+export interface AgentsConfigAttributes {
+  readonly outcome: "synced" | "failed";
+  /** The commit the Brain has installed, when the sync succeeded. */
+  readonly revision: string | null;
+}
+
 /**
- * Syncs the User's agents-config onto the Brain whenever its head commit changes. A failed sync is
- * a warning: the Brain keeps its previous config, and the release goes ahead.
+ * The User's agents-config on the Brain. A failed sync is a warning, never a failed deploy: the
+ * Brain keeps its previous config and the release goes ahead. A resource rather than an Action, so
+ * a failed attempt is retried by the next deploy instead of being recorded as done.
  */
-export const AgentsConfig = Action(
-  "AgentsConfig",
-  Effect.gen(function* () {
-    const command = spriteCli(yield* SpritesRootToken);
+export type AgentsConfig = Resource<
+  "RemoteOpenCode.AgentsConfig",
+  AgentsConfigProps,
+  AgentsConfigAttributes
+>;
 
-    return Effect.fn("AgentsConfig")(function* (input: {
-      readonly host: { readonly generation: string };
-      readonly repository: string;
-      readonly revision: string;
-    }) {
-      const result = trySyncAgentsConfig(command, settings(host), input.repository);
+export const AgentsConfig = Resource<AgentsConfig>("RemoteOpenCode.AgentsConfig");
 
-      if (result.outcome === "failed")
-        yield* Effect.logWarning(
-          `agents-config sync failed (${result.reason}); the Brain keeps its previous synced config`,
-        );
+export type AgentsSyncRunner = (repository: string) => Effect.Effect<AgentsSync>;
 
-      return { outcome: result.outcome, revision: input.revision };
-    });
-  }),
-);
+/** The sync over the `sprite` CLI with the root token. */
+const syncOverSprite = Effect.gen(function* () {
+  const command = spriteCli(yield* SpritesRootToken);
+
+  const runner: AgentsSyncRunner = (repository) =>
+    Effect.sync(() => trySyncAgentsConfig(command, settings(host), repository));
+
+  return runner;
+});
+
+/** Whether the next deploy must sync again: the inputs moved, the head is unknown, or it failed. */
+export const agentsSyncDue = (
+  olds: AgentsConfigProps,
+  news: AgentsConfigProps,
+  output: AgentsConfigAttributes | undefined,
+) =>
+  news.revision === null ||
+  output?.outcome !== "synced" ||
+  olds.generation !== news.generation ||
+  olds.repository !== news.repository ||
+  olds.revision !== news.revision;
+
+/** The provider over `runner`, which runs the sync on the Brain; tests pass an in-memory one. */
+export const agentsConfigProviderWith = <R>(runner: Effect.Effect<AgentsSyncRunner, never, R>) =>
+  Provider.effect(
+    AgentsConfig,
+    Effect.gen(function* () {
+      const runSync = yield* runner;
+
+      return {
+        diff: ({ olds, news, output }) =>
+          Effect.sync(() =>
+            isResolved(news) && olds !== undefined && agentsSyncDue(olds, news, output)
+              ? ({ action: "update" } as const)
+              : undefined,
+          ),
+        read: ({ output }) => Effect.succeed(output),
+        reconcile: Effect.fn(function* ({ news }) {
+          const result = yield* runSync(news.repository);
+
+          if (result.outcome === "failed") {
+            yield* Effect.logWarning(
+              `agents-config sync failed (${result.reason}); the Brain keeps its previous synced config, and the next deploy retries`,
+            );
+
+            return { outcome: "failed", revision: null } satisfies AgentsConfigAttributes;
+          }
+
+          return { outcome: "synced", revision: result.revision } satisfies AgentsConfigAttributes;
+        }),
+        delete: () => Effect.void,
+      };
+    }),
+  );
+
+/** The sync over the `sprite` CLI with the root token. */
+export const AgentsConfigProvider = () => agentsConfigProviderWith(syncOverSprite);
+
+// ── The release ────────────────────────────────────────────────────────────
+
+/** The host steps of a release; the Action builds them over the `sprite` CLI, tests in memory. */
+export interface ReleaseSteps {
+  /** The active release's digest, or undefined before the first activation. */
+  readonly active: Effect.Effect<string | undefined, BrainDeployError>;
+  /** Uploads and activates the release; returns its digest. */
+  readonly deploy: Effect.Effect<string, BrainDeployError>;
+  /** The authenticated API on the Brain and `/healthz` through the private URL. */
+  readonly check: Effect.Effect<void, BrainDeployError>;
+  readonly rollback: (
+    failed: string,
+    replaced: string | undefined,
+  ) => Effect.Effect<Rollback, BrainDeployError>;
+}
+
+/**
+ * Activates the release `digest` and checks it. Any failure once activation has started, during
+ * activation (the link may already have switched) or in the checks, rolls back to the release it
+ * replaced, which leaves the Brain alone when `digest` never became active or was already active.
+ * The deploy then fails.
+ */
+export const releaseBrain = Effect.fn("releaseBrain")(function* (
+  steps: ReleaseSteps,
+  digest: string,
+) {
+  const replaced = yield* steps.active;
+
+  const attempt = yield* Effect.result(
+    Effect.andThen(steps.deploy, (deployed) => Effect.as(steps.check, deployed)),
+  );
+
+  if (Result.isSuccess(attempt)) return attempt.success;
+
+  const failure = attempt.failure.message;
+
+  const rolledBack = yield* steps
+    .rollback(digest, replaced)
+    .pipe(
+      Effect.mapError(
+        (error) =>
+          new BrainDeployError({ message: `${failure}; rollback also failed: ${error.message}` }),
+      ),
+    );
+
+  return yield* new BrainDeployError({
+    message: `${failure}; ${
+      rolledBack.outcome === "rolled-back"
+        ? `rolled back to ${rolledBack.to}`
+        : "the Brain was left on its active release"
+    }`,
+  });
+});
 
 /**
  * Uploads and activates the Brain runtime, then checks the authenticated API on the Brain and
- * `/healthz` through the private URL with the relay's token. A release that fails its checks after
- * activation is rolled back to the one it replaced, and the deploy fails.
+ * `/healthz` through the private URL with the relay's token (`releaseBrain`).
  */
 export const BrainRelease = Action(
   "BrainRelease",
   Effect.gen(function* () {
     const sdk = yield* SpritesSdk;
     const command = spriteCli(yield* SpritesRootToken);
+    const selected = settings(host);
 
     return Effect.fn("BrainRelease")(function* (input: {
       readonly host: { readonly generation: string };
@@ -359,50 +473,43 @@ export const BrainRelease = Action(
       readonly digest: string;
       readonly relayToken: Redacted.Redacted<string>;
     }) {
-      const selected = settings(host);
-
-      const replaced = yield* Effect.try({
-        try: () => activeRuntime(command, selected),
-        catch: deployFailure("The active release could not be read"),
-      });
-
-      const deployed = yield* Effect.try({
-        try: () => deployRuntime(command, selected, repositoryRoot),
-        catch: deployFailure("The release could not be activated"),
-      });
-
-      const checked = yield* Effect.result(
-        Effect.gen(function* () {
-          yield* Effect.try({
-            try: () => verify(command, selected),
-            catch: deployFailure("The Brain did not answer its authenticated API"),
-          });
-          yield* brainHealth(verifyRelay(tokenSettings(BRAIN))(input.relayToken)).pipe(
-            Effect.provideService(SpritesSdk, sdk),
-            Effect.mapError(deployFailure("The Brain's private URL did not answer /healthz")),
-          );
-        }),
+      const digest = yield* releaseBrain(
+        {
+          active: Effect.try({
+            try: () => activeRuntime(command, selected),
+            catch: deployFailure("The active release could not be read"),
+          }),
+          deploy: Effect.try({
+            try: () => deployRuntime(command, selected, repositoryRoot),
+            catch: deployFailure("The release could not be activated"),
+          }),
+          check: Effect.andThen(
+            Effect.try({
+              try: () => verify(command, selected),
+              catch: deployFailure("The Brain did not answer its authenticated API"),
+            }),
+            brainHealth(verifyRelay(tokenSettings(BRAIN))(input.relayToken)).pipe(
+              Effect.provideService(SpritesSdk, sdk),
+              Effect.mapError(deployFailure("The Brain's private URL did not answer /healthz")),
+            ),
+          ),
+          rollback: (failed, replaced) =>
+            Effect.try({
+              try: () => rollbackRuntime(command, selected, failed, replaced),
+              catch: deployFailure("Rollback failed"),
+            }),
+        },
+        input.digest,
       );
 
-      if (Result.isFailure(checked)) {
-        const rolledBack = yield* Effect.try({
-          try: () => rollbackRuntime(command, selected, deployed, replaced),
-          catch: deployFailure(`${checked.failure.message}; rollback also failed`),
-        });
-
-        return yield* new BrainDeployError({
-          message: `${checked.failure.message}; ${
-            rolledBack.outcome === "rolled-back"
-              ? `rolled back to ${rolledBack.to}`
-              : "the Brain was left on its active release"
-          }`,
-        });
-      }
-
-      return { digest: deployed };
+      return { digest };
     });
   }),
 );
+
+/** The providers of this module's resources; they need `SpritesSdk` and `SpritesRootToken`. */
+export const brainProviders = () =>
+  Layer.mergeAll(SpriteProvider(), SpriteTokenProvider(), AgentsConfigProvider());
 
 // ── The Brain ──────────────────────────────────────────────────────────────
 
@@ -438,16 +545,24 @@ export const brain = Effect.gen(function* () {
     brainToken: brainToken.token,
   });
 
-  const agents = yield* AgentsConfig({
-    host: hostSetup,
+  // An unreadable head (GitHub unreachable) must not stop releases or token renewal.
+  const revision = yield* Effect.try({
+    try: () => agentsHead(run, repository),
+    catch: deployFailure("The agents-config head commit could not be read"),
+  }).pipe(
+    Effect.tapError((error) => Effect.logWarning(`${error.message}; syncing anyway`)),
+    Effect.orElseSucceed(() => null),
+  );
+
+  const agents = yield* AgentsConfig("AgentsConfigSync", {
+    generation: hostSetup.generation,
     repository,
-    // Reading the head commit needs no Sprites token.
-    revision: agentsHead(run, repository),
+    revision,
   });
 
   yield* BrainRelease({
     host: hostSetup,
-    agents,
+    agents: { outcome: agents.outcome },
     digest: runtimeDigest(repositoryRoot),
     relayToken: relayToken.token,
   });

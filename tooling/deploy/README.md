@@ -41,7 +41,7 @@ The `sprites-admin` environment (deployment branch `main`) holds:
 The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
 
 To deploy from a Mac (for example while CI is down), with the Alchemy Cloudflare profile and the
-stack inputs in `.env` or the environment:
+stack inputs in `.env` or the environment. Like CI, it runs the fs-agent publication gate first:
 
 ```sh
 mise exec -- fnox --no-daemon --non-interactive exec -- pnpm run infra:deploy
@@ -54,14 +54,14 @@ state` included, needs the root token, because the providers are built with it.
 
 Each part reruns only when its inputs change:
 
-| Part                                          | Reruns when                                                              |
-| --------------------------------------------- | ------------------------------------------------------------------------ |
-| Brain Sprite                                  | it is missing (then everything below reruns)                             |
-| Tokens                                        | within 30 days of expiry (90-day TTL), or the Brain changes              |
-| Grant, label, template (`setup`)              | the Brain is recreated                                                   |
-| Host setup (`setup-host.sh`, password, token) | a host script, a pinned version, the password or the Brain token changes |
-| agents-config sync                            | the agents-config default branch moves                                   |
-| Runtime release                               | the emitted runtime's digest or the relay token changes                  |
+| Part                                          | Reruns when                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------------- |
+| Brain Sprite                                  | it is missing (then everything below reruns)                              |
+| Tokens                                        | within 30 days of expiry (90-day TTL), or the Brain changes               |
+| Grant, label, template (`setup`)              | the Brain is recreated                                                    |
+| Host setup (`setup-host.sh`, password, token) | a host script, a pinned version, the password or the Brain token changes  |
+| agents-config sync                            | its default branch moves, its head can't be read, or the last sync failed |
+| Runtime release                               | the emitted runtime's digest or the relay token changes                   |
 
 A replaced token is revoked once nothing uses it. The monthly run keeps both tokens inside their
 renewal window even without pushes.
@@ -79,9 +79,10 @@ credentials), installs production dependencies, checks the fs-agent library and 
 imports, switches the active link and restarts the Brain's `http` Service. It then checks the
 authenticated API on loopback and `/healthz` through the private URL with the relay's token.
 
-Each activation records the release it replaced as `~/remote-opencode-runtime.previous`. When a
-check fails after activation, the action reactivates that release and fails the deploy. It
-restores code only: the database and `start-brain.sh` are not per release.
+Each activation records the release it replaced as `~/remote-opencode-runtime.previous`. When
+activation itself fails (the active link may already have switched) or a check fails after it, the
+action reactivates the release it replaced and fails the deploy; a release that never became active
+is left alone. It restores code only: the database and `start-brain.sh` are not per release.
 
 Keep the TUI on the repository's pinned server version. Its `/update` suggestion is not a
 coordinated Brain release.
@@ -114,7 +115,8 @@ The Brain's OpenCode loads the User's public
 [agents-config](https://github.com/alessandrojcm/agents-config)
 ([ticket 72](../../.scratch/remote-opencode/issues/72-brain-personal-config.md)). The deploy syncs it
 before activating the release whenever its default branch moves. If the sync fails, the deploy logs
-a warning, keeps the previous config and carries on.
+a warning, keeps the previous config and carries on; the next deploy tries again. If GitHub can't
+be reached to read the head commit, it syncs anyway.
 
 On the Brain, the sync:
 

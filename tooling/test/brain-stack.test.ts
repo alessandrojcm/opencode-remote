@@ -10,12 +10,20 @@ import type { ProviderService } from "alchemy/Provider";
 import { Effect, Layer, Redacted } from "effect";
 import { describe, expect, test } from "vite-plus/test";
 import {
+  AgentsConfig,
+  agentsConfigProviderWith,
+  agentsSyncDue,
   BRAIN,
+  BrainDeployError,
+  releaseBrain,
   Sprite,
   SpriteProvider,
   SpriteToken,
   SpriteTokenProvider,
   tokenDue,
+  type AgentsConfigAttributes,
+  type AgentsConfigProps,
+  type ReleaseSteps,
   type SpriteProps,
   type SpriteTokenProps,
 } from "../../infra/brain.ts";
@@ -241,18 +249,22 @@ describe("SpriteToken", () => {
 
   test("a token the platform refuses is revoked again and never handed on", async () => {
     const refused: Inspect = () => Effect.fail(new SpritesError({ reason: "upstream" }));
+    const self = tokensSelf();
 
-    const error = await run(
+    const error = await Effect.runPromise(
       Effect.gen(function* () {
         const provider = yield* tokenProvider(refused);
 
         return yield* provider
           .reconcile({ ...lifecycle, news: relay, olds: undefined, output: undefined })
           .pipe(Effect.flip);
-      }),
+      }).pipe(Effect.provide(revoking(self))),
     );
 
     expect(error._tag).toBe("SpritesError");
+    // The one minted token is now refused by `tokens/self`: it was revoked.
+    const minted = Redacted.make("test-token-1");
+    expect((await Effect.runPromise(Effect.result(self.inspect(minted))))._tag).toBe("Failure");
   });
 
   test("is replaced when its purpose or Brain changes, or within 30 days of expiry", async () => {
@@ -289,5 +301,157 @@ describe("SpriteToken", () => {
       { action: "replace" },
       undefined,
     ]);
+  });
+});
+
+describe("releaseBrain", () => {
+  const releases = { replaced: "1".repeat(64), candidate: "2".repeat(64) };
+
+  /** Steps that record what ran; `fail` names the step that fails. */
+  const steps = (fail?: "deploy" | "check" | "rollback") => {
+    const calls: string[] = [];
+
+    const step = <A>(name: string, value: A) =>
+      Effect.suspend(() => {
+        calls.push(name);
+
+        return fail === name
+          ? Effect.fail(new BrainDeployError({ message: `${name} failed` }))
+          : Effect.succeed(value);
+      });
+
+    const value: ReleaseSteps = {
+      active: step("active", releases.replaced),
+      deploy: step("deploy", releases.candidate),
+      check: step("check", undefined),
+      rollback: (failed, replaced) =>
+        step(`rollback ${failed.slice(0, 1)} ${replaced?.slice(0, 1)}`, {
+          outcome: "rolled-back" as const,
+          from: failed,
+          to: replaced ?? "",
+        }),
+    };
+
+    if (fail === "rollback")
+      return {
+        calls,
+        value: {
+          ...value,
+          check: step("check-failing", undefined).pipe(
+            Effect.andThen(Effect.fail(new BrainDeployError({ message: "check failed" }))),
+          ),
+          rollback: () => Effect.fail(new BrainDeployError({ message: "no previous release" })),
+        } satisfies ReleaseSteps,
+      };
+
+    return { calls, value };
+  };
+
+  test("a healthy release is not rolled back", async () => {
+    const { calls, value } = steps();
+
+    expect(await Effect.runPromise(releaseBrain(value, releases.candidate))).toBe(
+      releases.candidate,
+    );
+    expect(calls).toEqual(["active", "deploy", "check"]);
+  });
+
+  test("failed checks roll back to the replaced release, then fail the deploy", async () => {
+    const { calls, value } = steps("check");
+    const error = await Effect.runPromise(Effect.flip(releaseBrain(value, releases.candidate)));
+
+    expect(calls).toEqual(["active", "deploy", "check", "rollback 2 1"]);
+    expect(error.message).toBe(`check failed; rolled back to ${releases.replaced}`);
+  });
+
+  test("a failure during activation also rolls back, since the link may already have switched", async () => {
+    const { calls, value } = steps("deploy");
+    const error = await Effect.runPromise(Effect.flip(releaseBrain(value, releases.candidate)));
+
+    expect(calls).toEqual(["active", "deploy", "rollback 2 1"]);
+    expect(error.message).toContain("deploy failed; rolled back");
+  });
+
+  test("a failed rollback is reported with the original failure", async () => {
+    const { value } = steps("rollback");
+    const error = await Effect.runPromise(Effect.flip(releaseBrain(value, releases.candidate)));
+
+    expect(error.message).toBe("check failed; rollback also failed: no previous release");
+  });
+});
+
+describe("AgentsConfig", () => {
+  const props: AgentsConfigProps = {
+    generation: "brain-1",
+    repository: "https://github.com/o/agents-config.git",
+    revision: "a".repeat(40),
+  };
+
+  const synced: AgentsConfigAttributes = { outcome: "synced", revision: props.revision };
+  const failed: AgentsConfigAttributes = { outcome: "failed", revision: null };
+
+  test("syncs again when its inputs move, the head is unknown, or the last attempt failed", () => {
+    expect(agentsSyncDue(props, props, synced)).toBe(false);
+    expect(agentsSyncDue(props, props, failed)).toBe(true);
+    expect(agentsSyncDue(props, { ...props, revision: null }, synced)).toBe(true);
+    expect(agentsSyncDue(props, { ...props, revision: "b".repeat(40) }, synced)).toBe(true);
+    expect(agentsSyncDue(props, { ...props, generation: "brain-2" }, synced)).toBe(true);
+  });
+
+  test("a failed sync is a warning, recorded as failed so the next deploy retries it", async () => {
+    let attempts = 0;
+
+    // The first attempt fails, the next one succeeds.
+    const sync = () =>
+      Effect.sync(() => {
+        attempts++;
+
+        return attempts === 1
+          ? { outcome: "failed" as const, reason: "mise install failed" }
+          : { outcome: "synced" as const, revision: "c".repeat(40) };
+      });
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const provider: ProviderService<AgentsConfig> = yield* AgentsConfig.Provider.pipe(
+          Effect.provide(agentsConfigProviderWith(Effect.succeed(sync))),
+        );
+
+        const first = yield* provider.reconcile({
+          ...lifecycle,
+          news: props,
+          olds: undefined,
+          output: undefined,
+        });
+
+        const plan = yield* provider.diff!({
+          ...lifecycle,
+          olds: props,
+          news: props,
+          output: first,
+        });
+
+        const second = yield* provider.reconcile({
+          ...lifecycle,
+          news: props,
+          olds: props,
+          output: first,
+        });
+
+        const settled = yield* provider.diff!({
+          ...lifecycle,
+          olds: props,
+          news: props,
+          output: second,
+        });
+
+        return { first, plan, second, settled };
+      }),
+    );
+
+    expect(result.first).toEqual(failed);
+    expect(result.plan).toEqual({ action: "update" });
+    expect(result.second).toEqual({ outcome: "synced", revision: "c".repeat(40) });
+    expect(result.settled).toBeUndefined();
   });
 });

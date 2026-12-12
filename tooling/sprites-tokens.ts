@@ -39,12 +39,10 @@ export const BRAIN_ACTIONS = [
 
 const SpriteName = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*$/));
 const Prefix = Schema.String.check(Schema.isPattern(/^[a-z0-9][a-z0-9-]*-$/));
-const AbsolutePath = Schema.String.check(Schema.isPattern(/^\/[^\0\n]+$/));
 const Count = Schema.NumberFromString.check(Schema.isInt(), Schema.isGreaterThan(0));
 
 const Settings = Schema.Struct({
   brain: SpriteName,
-  tokenFile: AbsolutePath,
   sandboxPrefix: Prefix,
   template: SpriteName,
   grant: SpriteName,
@@ -59,11 +57,6 @@ export type Settings = typeof Settings.Type;
 
 export class AdminError extends Schema.TaggedError<AdminError>()("AdminError", {
   reason: Schema.String,
-  /**
-   * The new token may already be in use where it was installed, so `rotate` must not revoke it:
-   * a later slot failed after an earlier one accepted it, or a check failed after the write.
-   */
-  installed: Schema.optional(Schema.Boolean),
 }) {
   override get message() {
     return this.reason;
@@ -74,8 +67,6 @@ export class AdminError extends Schema.TaggedError<AdminError>()("AdminError", {
 export const settings = (environment: NodeJS.ProcessEnv) =>
   Schema.decodeUnknownEffect(Settings)({
     brain: environment.SPRITES_BRAIN || "",
-    tokenFile:
-      environment.SPRITES_BRAIN_TOKEN_FILE || "/home/sprite/.config/remote-opencode/sandbox-token",
     sandboxPrefix: environment.SPRITES_SANDBOX_PREFIX || "sbx-",
     template: environment.SPRITES_TEMPLATE || SandboxNetwork.template,
     grant: environment.SPRITES_GRANT || SandboxNetwork.grant,

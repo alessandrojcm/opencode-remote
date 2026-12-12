@@ -4,28 +4,35 @@ import { SpritesSdk } from "@remote-opencode/sprites";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { Stage } from "alchemy/Stage";
 import { brain, brainProviders, SpritesRootToken } from "./infra/brain.ts";
 import { githubAccessConfig, infrastructure } from "./infra/stack.ts";
+import { rootToken } from "./tooling/sprites-root-token.ts";
 import { nodeExec } from "./tooling/sprites-tokens.ts";
-
-/** CI's `SPRITES2_ROOT_TOKEN`, else the operator's fnox `SPRITES2_TOKEN`. */
-const rootToken = Config.Redacted("SPRITES2_ROOT_TOKEN").pipe(
-  Config.orElse(() => Config.Redacted("SPRITES2_TOKEN")),
-);
 
 /** The Sprites API with the root token, for the Brain's resources and actions. */
 const sprites = Layer.unwrap(
   Effect.gen(function* () {
-    const token = yield* rootToken;
+    // CI's `SPRITES2_ROOT_TOKEN`, else the operator's fnox `SPRITES2_TOKEN`; blank counts as unset.
+    const value = rootToken(process.env);
+
+    if (value === undefined)
+      return yield* Effect.die(
+        new Error(
+          "The Sprites root token is required: SPRITES2_ROOT_TOKEN (CI) or fnox SPRITES2_TOKEN",
+        ),
+      );
+
+    const token = Redacted.make(value);
 
     return Layer.mergeAll(
       SpritesSdk.layer(token).pipe(Layer.provide(nodeExec)),
       Layer.succeed(SpritesRootToken, token),
     );
   }),
-).pipe(Layer.orDie);
+);
 
 export default Alchemy.Stack(
   "RemoteOpenCode",
