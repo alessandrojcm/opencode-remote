@@ -21,6 +21,7 @@ import {
   SpriteToken,
   SpriteTokenProvider,
   tokenDue,
+  TOKEN_RENEW_DAYS,
   type AgentsConfigAttributes,
   type AgentsConfigProps,
   type ReleaseSteps,
@@ -267,10 +268,11 @@ describe("SpriteToken", () => {
     expect((await Effect.runPromise(Effect.result(self.inspect(minted))))._tag).toBe("Failure");
   });
 
-  test("is replaced when its purpose or Brain changes, or within 30 days of expiry", async () => {
+  test("is replaced when its purpose or Brain changes, or within 45 days of expiry", async () => {
     const now = Date.parse("2026-12-12T00:00:00Z");
+    expect(TOKEN_RENEW_DAYS).toBe(45);
     expect(tokenDue("2027-03-12T00:00:00Z", now)).toBe(false);
-    expect(tokenDue("2027-01-05T00:00:00Z", now)).toBe(true);
+    expect(tokenDue("2027-01-20T00:00:00Z", now)).toBe(true);
     expect(tokenDue(null, now)).toBe(true);
 
     const diffs = await run(

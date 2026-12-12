@@ -54,9 +54,12 @@ export const ORGANIZATION = "alessandro-cuppari-sprites-2";
 /** The Brain Sprite. Project Sandboxes are the Brain's own (`sbx-` names), not this stack's. */
 export const BRAIN = "brain-main";
 
-/** Sprites child tokens live this long, and are replaced once this close to expiry. */
+/**
+ * Sprites child tokens live this long, and are replaced once this close to expiry. The margin is
+ * well over the longest gap between the monthly scheduled deploys (31 days, plus GitHub's delays).
+ */
 const TOKEN_TTL_DAYS = 90;
-const TOKEN_RENEW_DAYS = 30;
+export const TOKEN_RENEW_DAYS = 45;
 
 const repositoryRoot = path.resolve(import.meta.dirname, "..");
 
@@ -175,8 +178,8 @@ export interface SpriteTokenAttributes {
 
 /**
  * A child of the root token. It is replaced (a new token minted, the old one revoked once nothing
- * uses it) when its purpose or Brain changes or it is within `TOKEN_RENEW_DAYS` of expiry, so a
- * deploy at least monthly keeps both tokens valid.
+ * uses it) when its purpose or Brain changes or it is within `TOKEN_RENEW_DAYS` of expiry, so the
+ * monthly scheduled deploy keeps both tokens valid.
  */
 export type SpriteToken = Resource<
   "RemoteOpenCode.SpriteToken",

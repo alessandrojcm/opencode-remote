@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vite-plus/test";
 import { parse } from "yaml";
+import { TOKEN_RENEW_DAYS } from "../../infra/brain.ts";
 
 interface Step {
   readonly id?: string;
@@ -49,8 +50,10 @@ describe("Deploy workflow", () => {
     expect(workflow.permissions).toEqual({ contents: "read" });
   });
 
-  test("the monthly run renews Sprites tokens before their 30-day renewal window closes", () => {
+  test("the monthly run renews Sprites tokens before their renewal window closes", () => {
     expect(workflow.on.schedule).toEqual([{ cron: "17 4 1 * *" }]);
+    // Runs on the 1st are at most 31 days apart; GitHub can delay them by hours.
+    expect(TOKEN_RENEW_DAYS).toBeGreaterThan(31 + 7);
     expect(existsSync(".github/workflows/sprites-token-rotation.yml")).toBe(false);
   });
 

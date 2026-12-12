@@ -215,7 +215,7 @@ On Sprites 2 (ticket 64) each holder gets a child of the root token
 
 Both children are `SpriteToken` resources in the stack. They live 90 days and are replaced
 (minted, installed in the Brain's token file or the Worker, then the old one revoked) once within
-30 days of expiry, so the Deploy workflow's monthly run keeps them valid without anyone rotating
+45 days of expiry (more than the longest gap between monthly runs), so the Deploy workflow's monthly run keeps them valid without anyone rotating
 by hand. A minted token that `tokens/self` refuses is revoked again and never handed on. Children
 die with their parent, so replacing the root token means a full redeploy. The root token is the
 one that may label Sprites and make grants; the Brain relies on them but cannot make them (see

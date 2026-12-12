@@ -57,7 +57,7 @@ Each part reruns only when its inputs change:
 | Part                                          | Reruns when                                                               |
 | --------------------------------------------- | ------------------------------------------------------------------------- |
 | Brain Sprite                                  | it is missing (then everything below reruns)                              |
-| Tokens                                        | within 30 days of expiry (90-day TTL), or the Brain changes               |
+| Tokens                                        | within 45 days of expiry (90-day TTL), or the Brain changes               |
 | Grant, label, template (`setup`)              | the Brain is recreated                                                    |
 | Host setup (`setup-host.sh`, password, token) | a host script, a pinned version, the password or the Brain token changes  |
 | agents-config sync                            | its default branch moves, its head can't be read, or the last sync failed |
