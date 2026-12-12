@@ -3,6 +3,8 @@ import { NodeSocket } from "@effect/platform-node";
 import { BaseImage, type BaseImagePin, SandboxNetwork } from "@remote-opencode/contracts";
 import {
   ExecSocket,
+  SPRITES_API_URL,
+  SPRITES_API_VERSION,
   SpritesSdk,
   type SpritesError,
   type TokenInfo,
@@ -201,6 +203,35 @@ export const inspectWithPlatform: Inspect = (token) =>
   Effect.flatMap(SpritesSdk, (sdk) => sdk.tokenSelf()).pipe(
     Effect.provide(SpritesSdk.layer(token).pipe(Layer.provide(nodeExec))),
   );
+
+/** Whether the platform still accepts a token, as `tokens/self` answers for it. */
+export type TokenStatus = (
+  token: Redacted.Redacted<string>,
+) => Effect.Effect<"accepted" | "refused", AdminError>;
+
+/**
+ * `tokens/self` by HTTP status: 2xx accepted, 401/403 refused (revoked, expired, or its parent root
+ * token replaced). Anything else, a transport error or a 5xx, fails instead, so a blip is never read
+ * as a refusal. The `SpritesSdk` error keeps no status, which is why this reads the response itself.
+ */
+export const tokenStatusWithPlatform: TokenStatus = (token) =>
+  Effect.gen(function* () {
+    const http = yield* HttpClient.HttpClient;
+
+    const response = yield* HttpClientRequest.get(`${SPRITES_API_URL}/v1/tokens/self`).pipe(
+      HttpClientRequest.bearerToken(Redacted.value(token)),
+      HttpClientRequest.setHeader("Sprites-Api-Beta", SPRITES_API_VERSION),
+      http.execute,
+      Effect.timeout("30 seconds"),
+      Effect.mapError(() => new AdminError({ reason: "tokens/self did not answer" })),
+    );
+
+    if (response.status >= 200 && response.status < 300) return "accepted" as const;
+
+    if (response.status === 401 || response.status === 403) return "refused" as const;
+
+    return yield* new AdminError({ reason: `tokens/self answered ${response.status}` });
+  }).pipe(Effect.provide(FetchHttpClient.layer));
 
 /** Checks `token` opens the Brain's private URL (`healthPath` answers 200 through it). */
 export const verifyRelay = (value: Settings) => (token: Redacted.Redacted<string>) =>

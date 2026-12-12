@@ -44,7 +44,9 @@ import {
   relayMint,
   setup,
   verifyRelay,
+  tokenStatusWithPlatform,
   type Inspect,
+  type TokenStatus,
   type Settings as TokenSettings,
 } from "../tooling/sprites-tokens.ts";
 
@@ -207,8 +209,14 @@ export const tokenSettings = (brain: string): TokenSettings => ({
 export const tokenDue = (expiresAt: string | null, now: number) =>
   expiresAt === null || Date.parse(expiresAt) - now < TOKEN_RENEW_DAYS * 24 * 60 * 60 * 1000;
 
-/** `inspect` is `tokens/self` as a token; tests pass an in-memory one. */
-export const SpriteTokenProvider = (inspect: Inspect = inspectWithPlatform) =>
+/**
+ * `inspect` is `tokens/self` as a token, used to check a freshly minted one; `status` tells a
+ * refused token from an unanswered check. Tests pass in-memory ones.
+ */
+export const SpriteTokenProvider = (
+  inspect: Inspect = inspectWithPlatform,
+  status: TokenStatus = tokenStatusWithPlatform,
+) =>
   Provider.effect(
     SpriteToken,
     Effect.gen(function* () {
@@ -228,10 +236,9 @@ export const SpriteTokenProvider = (inspect: Inspect = inspectWithPlatform) =>
             return { action: "replace" } as const;
 
           // A child dies with its parent: after the root token is replaced, every stored child is
-          // refused, whatever its expiry says. Replace any token the platform no longer accepts.
-          const accepted = yield* Effect.result(inspect(output.token));
-
-          if (Result.isFailure(accepted)) return { action: "replace" } as const;
+          // refused, whatever its expiry says. Replace a token the platform refuses; a check that
+          // gets no clear answer fails the plan rather than replacing working tokens.
+          if ((yield* status(output.token)) === "refused") return { action: "replace" } as const;
         }),
         read: ({ output }) => Effect.succeed(output),
         reconcile: Effect.fn(function* ({ news, output }) {
@@ -250,9 +257,7 @@ export const SpriteTokenProvider = (inspect: Inspect = inspectWithPlatform) =>
         }),
         delete: Effect.fn(function* ({ output }) {
           // Already refused (revoked or expired): nothing left to revoke.
-          const accepted = yield* Effect.result(inspect(output.token));
-
-          if (Result.isSuccess(accepted)) yield* sdk.revokeToken(output.token);
+          if ((yield* status(output.token)) === "accepted") yield* sdk.revokeToken(output.token);
         }),
       };
     }),

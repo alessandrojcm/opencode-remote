@@ -79,6 +79,62 @@ test("stdin, not argv, carries credentials; command errors never echo child outp
   ).toThrow(/^.*failed \(exit 1\); private diagnostic:/);
 });
 
+test("a failed secret write leaves the installed file alone", () => {
+  const root = fixture();
+  const file = path.join(root, "config", "brain-password");
+  const bin = path.join(root, "bin");
+  mkdirSync(path.dirname(file), { recursive: true });
+  mkdirSync(bin);
+  writeFileSync(file, "installed");
+  // A full disk: `cat` writes part of its input, then fails.
+  writeFileSync(path.join(bin, "cat"), "#!/bin/sh\nprintf new\nexit 1\n", { mode: 0o700 });
+
+  const attempt = (line: string) =>
+    spawnSync("bash", ["-c", line], {
+      encoding: "utf8",
+      input: "new-password",
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    });
+
+  let result: ReturnType<typeof attempt> | undefined;
+
+  writeSecretFile(
+    (_program, args) => {
+      result = attempt(args.at(-1)!);
+
+      return "";
+    },
+    selected,
+    file,
+    "new-password",
+  );
+
+  expect(result?.status).not.toBe(0);
+  expect(readFileSync(file, "utf8")).toBe("installed");
+  expect(existsSync(`${file}.pending`)).toBe(false);
+
+  // A short write that `cat` reports as success is caught by the length check.
+  writeFileSync(path.join(bin, "cat"), "#!/bin/sh\nprintf new\n", { mode: 0o700 });
+  writeSecretFile(
+    (_program, args) => ((result = attempt(args.at(-1)!)), ""),
+    selected,
+    file,
+    "new-password",
+  );
+  expect(result?.status).not.toBe(0);
+  expect(readFileSync(file, "utf8")).toBe("installed");
+
+  rmSync(path.join(bin, "cat"));
+  writeSecretFile(
+    (_program, args) => ((result = attempt(args.at(-1)!)), ""),
+    selected,
+    file,
+    "new-password",
+  );
+  expect(result?.status).toBe(0);
+  expect(readFileSync(file, "utf8")).toBe("new-password");
+});
+
 test("run adds its environment to the inherited one", () => {
   expect(
     run(

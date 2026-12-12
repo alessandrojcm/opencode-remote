@@ -61,7 +61,7 @@ export {
   type ExecSocketInterface,
 } from "./exec.ts";
 
-export { SPRITES_API_VERSION } from "@remote-opencode/sprites-api";
+export { SPRITES_API_URL, SPRITES_API_VERSION } from "@remote-opencode/sprites-api";
 
 export const ExecCommand = Schema.NonEmptyArray(Schema.String.check(Schema.isPattern(/^[^\0]*$/)));
 

@@ -197,12 +197,26 @@ function push(command: Command, selected: Settings, source: string, destination:
   remote(command, selected, `sudo chown sprite:sprite ${quote(destination)}`);
 }
 
-/** Writes `value` to `file` as a 0600 file through stdin, never argv, replacing it atomically. */
+/**
+ * Writes `value` to `file` as a 0600 file through stdin, never argv, replacing it atomically. Each
+ * step must succeed and the written file must hold every byte, so a full disk leaves the installed
+ * file untouched and fails the deploy.
+ */
 export function writeSecretFile(command: Command, selected: Settings, file: string, value: string) {
+  const pending = quote(`${file}.pending`);
+
   remote(
     command,
     selected,
-    `umask 077; mkdir -p ${quote(path.posix.dirname(file))}; cat > ${quote(`${file}.pending`)}; mv -f ${quote(`${file}.pending`)} ${quote(file)}`,
+    [
+      "set -euo pipefail",
+      "umask 077",
+      `mkdir -p ${quote(path.posix.dirname(file))}`,
+      `trap 'rm -f ${pending}' EXIT`,
+      `cat > ${pending}`,
+      `test "$(wc -c < ${pending})" -eq ${Buffer.byteLength(value)}`,
+      `mv -f ${pending} ${quote(file)}`,
+    ].join("\n"),
     value,
   );
 }

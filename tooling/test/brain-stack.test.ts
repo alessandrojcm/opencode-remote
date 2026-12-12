@@ -28,7 +28,7 @@ import {
   type SpriteProps,
   type SpriteTokenProps,
 } from "../../infra/brain.ts";
-import type { Inspect } from "../sprites-tokens.ts";
+import { AdminError, type Inspect, type TokenStatus } from "../sprites-tokens.ts";
 
 /** The in-memory organisation, with the private URL the platform gives every Sprite. */
 const organisation = (sprites: readonly SpriteInfo[] = []) =>
@@ -65,9 +65,12 @@ const tokensSelf = () => {
           expiresAt: "2027-03-08T00:00:00Z",
         });
 
+  const status: TokenStatus = (token) =>
+    Effect.succeed(revoked.has(Redacted.value(token)) ? "refused" : "accepted");
+
   const revoke = (token: string) => Effect.sync(() => void revoked.add(token));
 
-  return { inspect, revoke };
+  return { inspect, status, revoke };
 };
 
 // The engine's lifecycle arguments. SAFETY: these providers never read the plan session or
@@ -203,10 +206,10 @@ const revoking = (self: ReturnType<typeof tokensSelf>) =>
 describe("SpriteToken", () => {
   const relay: SpriteTokenProps = { purpose: "relay", brain: BRAIN };
 
-  const tokenProvider = (inspect: Inspect) =>
+  const tokenProvider = (inspect: Inspect, status: TokenStatus = tokensSelf().status) =>
     Effect.gen(function* () {
       const provider: ProviderService<SpriteToken> = yield* SpriteToken.Provider.pipe(
-        Effect.provide(SpriteTokenProvider(inspect)),
+        Effect.provide(SpriteTokenProvider(inspect, status)),
       );
 
       return provider;
@@ -217,7 +220,7 @@ describe("SpriteToken", () => {
 
     const result = await run(
       Effect.gen(function* () {
-        const provider = yield* tokenProvider(self.inspect);
+        const provider = yield* tokenProvider(self.inspect, self.status);
 
         const minted = yield* provider.reconcile({
           ...lifecycle,
@@ -310,7 +313,7 @@ describe("SpriteToken", () => {
 
     const diff = await run(
       Effect.gen(function* () {
-        const provider = yield* tokenProvider(self.inspect);
+        const provider = yield* tokenProvider(self.inspect, self.status);
         const output = { id: "t", token: Redacted.make("t"), expiresAt: "2999-01-01T00:00:00Z" };
 
         yield* self.revoke("t");
@@ -320,6 +323,25 @@ describe("SpriteToken", () => {
     );
 
     expect(diff).toEqual({ action: "replace" });
+  });
+
+  test("a check that gets no clear answer fails the plan instead of replacing working tokens", async () => {
+    const unanswered: TokenStatus = () =>
+      Effect.fail(new AdminError({ reason: "tokens/self answered 503" }));
+
+    const error = await run(
+      Effect.gen(function* () {
+        const provider = yield* tokenProvider(tokensSelf().inspect, unanswered);
+        const output = { id: "t", token: Redacted.make("t"), expiresAt: "2999-01-01T00:00:00Z" };
+
+        return yield* provider.diff!({ ...lifecycle, olds: relay, news: relay, output }).pipe(
+          Effect.flip,
+        );
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AdminError);
+    expect(error.message).toBe("tokens/self answered 503");
   });
 });
 
