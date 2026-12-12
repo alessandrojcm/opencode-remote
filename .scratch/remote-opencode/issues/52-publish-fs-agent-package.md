@@ -28,7 +28,7 @@ The fs agent is a published, self-contained npm package that the Brain pins to a
 
 ## References
 
-[ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), [release contract](28-brain-release-contract.md), [release pipeline](47-release-pipeline-and-emergency-rollback.md).
+[ADR 0004](../../../docs/adr/0004-embedded-opencode-with-path-routed-seams.md), release contract, release pipeline.
 
 ## Comments
 

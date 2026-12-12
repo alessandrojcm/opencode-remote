@@ -23,7 +23,7 @@ returned GitHub REST 404. This leaves real GitHub Config repo clone/push/sync
 acceptance blocked; the historical PAT/Custom API setup is not an approved
 fallback. Fixture-local upstreams prove Git behavior, not that transport.
 
-An out-of-band writer of the Config repos (the dogfood agents-config sync) holds
+An out-of-band writer of the Config repos (the deployment's agents-config sync) holds
 `config-state/sync.lock` under `BRAIN_DIRECTORY` (a directory, created atomically) throughout. A
 Brain that starts meanwhile (supervisor backoff or an HTTP wake) waits for the lock, without a
 timeout, before startup sync touches Git; a stale lock from a killed sync therefore blocks Brain
@@ -85,7 +85,7 @@ logins keep their existing storage boundaries.
 
 Set `BRAIN_SANDBOX_TOKEN_FILE` to the Brain's private token file, which Project creation reads
 before every Sprites API call. The transport reads no token at all.
-`tooling/sprites-tokens.ts rotate brain` owns that file ([Sprites 2 tokens](../infra/README.md#sprites-2-tokens)):
+The deployment stack owns that file ([Sprites 2 tokens](../infra/README.md#sprites-2-tokens)):
 the `brain.secrets` `replaceToken`/`applyToken` RPCs refuse, so a restart cannot put an older,
 possibly revoked, token back, and `tokenStatus` reports only the live expiry `warning` (below).
 
@@ -135,7 +135,7 @@ printed after all of that, so it means ready. `/srv/brain` must be writable by t
 }
 ```
 
-Provisioned routes remain for fixtures and the dogfood pair; Projects created through
+Provisioned routes remain for fixtures and the deployed pair; Projects created through
 `brain.lifecycle` (below) add their own routes from their records at boot, so do not add a second
 lifecycle here. A listed Sandbox's `ssh` settings (`command`, `host`, `options`, and `path`, the
 directories put ahead of the Sandbox's PATH) replace the internal-network target; a listed Sandbox
@@ -206,7 +206,7 @@ may sleep:
   Brain's clients reconnect when it wakes. `ServerAliveInterval 15` lets the Brain notice a dead
   Sandbox connection in the same way.
 
-**sshd** (`SSHD_CONFIG`, equal to `tooling/dogfood/setup-sshd.sh`): key-only, port 2222, listening
+**sshd** (`SSHD_CONFIG`, equal to `tooling/deploy/setup-sshd.sh`): key-only, port 2222, listening
 on `0.0.0.0`. `PerSourcePenalties no` stays: every internal connection arrives from one proxy
 address (198.18.0.1).
 `MaxSessions 128` and `MaxStartups 64:30:256` replace the defaults of 10, which refused sessions in a
@@ -242,7 +242,7 @@ never interrupts one.
 - **Provisioning** (`provisioner.ts`, `SandboxProvisioner`): `layer` makes a private Sprite per
   Sandbox, then uses Sprites exec once (`infraSetup`) to install anything missing
   of sshd/rsync/git/curl/gnupg, authorize the Brain's own key and write the sshd config. The sshd
-  config is kept equal to `tooling/dogfood/setup-sshd.sh` by its test. The token file is read before
+  config is kept equal to `tooling/deploy/setup-sshd.sh` by its test. The token file is read before
   every Sprites API call (`SpritesSdk.layerReloading`), so a rotated token applies from the next call
   without a restart. Exec uses `ExecSocket.layerWebSocket` over `NodeSocket.layerWebSocketConstructor`
   (Node's global WebSocket, with the token as a handshake header;
@@ -330,8 +330,8 @@ file, cache-busted by content hash, and refuses one that fails to import, export
 plugin, or has a `serverVersion` other than `BRAIN_HOST_VERSION` (`host.ts`; bump it when
 `BrainHostInterface` changes). A refused file never registers, so the running version stays.
 Unchanged files are not registered again: re-registering restarts that plugin and every plugin
-after it in every Location. `SIGHUP` (forwarded by the Service wrapper) reloads; a release path
-that triggers it is ticket 47's. A setup that fails is OpenCode's: it re-runs the previous
+after it in every Location. `SIGHUP` (forwarded by the Service wrapper) reloads; no release path
+triggers it (releases restart the Brain). A setup that fails is OpenCode's: it re-runs the previous
 version and `/api/plugin` reports the plugin `failed` until a good release.
 
 Setups get `BrainHost` from context: the Brain directory, the process's executing Sessions (the
@@ -477,7 +477,7 @@ identity is the exact npm version the Brain pins (`dependencies` in `package.jso
 - Racing installers each finish with the complete install: a losing `mv` nests its copy inside
   the winner's directory, which the line then removes. Old versions stay; cleanup is deferred.
 - Sandboxes need `npm` on the transport's PATH and registry access. The Sprite image has it as a
-  mise shim (`/usr/local/share/mise/shims`); the dogfood Sandbox also has its pinned Node in `~/.local/bin` (verified 2026-10-29: npm 11.20,
+  mise shim (`/usr/local/share/mise/shims`); the deployed Sandbox also has its pinned Node in `~/.local/bin` (verified 2026-10-29: npm 11.20,
   registry install about 1 s). A fresh Sprite installed and launched the pin over ssh with only the
   image's `/.sprite/bin` Node 24.22/npm 12.0 (ticket 53 live smoke, 2026-11-05).
 - `BRAIN_FS_AGENT_PACKAGE` replaces the `npm install` argument (not the version) with, for
@@ -565,7 +565,7 @@ and the grant it made, even on failure. Sleep is read from the API, not an in-Sa
 ticker started over ssh (`setsid nohup`) kept the Sandbox `running` for 90 s in two runs, while
 without it the Sandbox went `warm` 30–40 s after the master closed.
 
-Configure a fixture's sshd with `tooling/dogfood/setup-sshd.sh`, which sets `PerSourcePenalties
+Configure a fixture's sshd with `tooling/deploy/setup-sshd.sh`, which sets `PerSourcePenalties
 no`: every internal-network connection comes from one address, so the image's default OpenSSH 10.2
 penalties would refuse all ssh for 16 s after a burst, which shows up as a hang, not an error
 ([ticket 53](../.scratch/remote-opencode/issues/53-sandbox-fs-agent-install-and-launch.md#answer)).
@@ -586,7 +586,7 @@ the caller provisions and later destroys the two temporary Sprites. Their existi
 credentials and Connector configuration are not used as test data.
 
 Run it on a Brain-labelled Sprite. Give each fixture the key-only sshd TCP service from
-`tooling/dogfood/setup-sshd.sh`, and point the isolated config's hosts at
+`tooling/deploy/setup-sshd.sh`, and point the isolated config's hosts at
 `sshd--<name>.sprite.internal`, port 2222, with `BatchMode yes`. Keep fixture-only host-key and
 connection options in this isolated config, not the User's ordinary SSH config. The locked
 `sprite` account requires `UsePAM yes` even with password and keyboard-interactive authentication

@@ -75,7 +75,7 @@ export const PROFILE_REGION = [
 /**
  * fnox at the exact pin, the Connector provider and login-shell activation. A base-image Sandbox
  * (`images/base/`) already has mise and this fnox, so nothing is downloaded; an older one gets
- * mise through its signature-verified installer, as the dogfood hosts do. Idempotent; it
+ * mise through its signature-verified installer, as the deployment hosts do. Idempotent; it
  * preserves every other line of the shell profile, and a new `.bash_profile` keeps reading what
  * bash read before it.
  */

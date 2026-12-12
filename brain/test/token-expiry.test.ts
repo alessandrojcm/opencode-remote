@@ -66,7 +66,7 @@ const firstCheck = (self: Effect.Effect<TokenInfo, SpritesError>) =>
 describe("watchTokenExpiry", () => {
   test("records a warning for a token about to expire and clears it for a healthy one", async () => {
     expect(await firstCheck(Effect.succeed(info(new Date(now + 10 * DAY).toISOString())))).toBe(
-      "The Brain's Sprites token expires at 2026-12-18T12:00:00.000Z; rotate it",
+      "The Brain's Sprites token expires at 2026-12-18T12:00:00.000Z; run the Deploy workflow to renew it",
     );
     expect(
       await firstCheck(Effect.succeed(info(new Date(now + 90 * DAY).toISOString()))),

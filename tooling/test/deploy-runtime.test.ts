@@ -3,10 +3,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vite-plus/test";
-import { runtimeImportCheck, stageRuntime } from "../dogfood/bootstrap.ts";
+import { runtimeImportCheck, stageRuntime } from "../deploy/bootstrap.ts";
 
 test("the staged Brain runtime imports its fs agent after a production-only install", () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "dogfood-production-"));
+  const directory = mkdtempSync(path.join(os.tmpdir(), "deploy-production-"));
 
   try {
     stageRuntime(path.resolve(import.meta.dirname, "../.."), directory);

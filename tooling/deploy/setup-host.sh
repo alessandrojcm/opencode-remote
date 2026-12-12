@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bootstrap the repeatable, non-secret base image for a dogfood Sprite.
+# Bootstrap the repeatable, non-secret base image for a deployment Sprite.
 set -euo pipefail
 
 usage() {
@@ -33,7 +33,7 @@ node_name="node-v${NODE_VERSION}-linux-${node_arch}"
 node_url="https://nodejs.org/dist/v${NODE_VERSION}/${node_name}.tar.xz"
 checksums_url="https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt"
 node_dir="$local_dir/lib/$node_name"
-mkdir -p "$local_dir/bin" "$local_dir/lib" "$HOME/.cache/remote-opencode-dogfood"
+mkdir -p "$local_dir/bin" "$local_dir/lib" "$HOME/.cache/remote-opencode"
 workdir=
 mise_workdir=
 cleanup() {
@@ -44,7 +44,7 @@ trap cleanup EXIT
 # Node publishes the artifact and its SHA-256 manifest together. Do not extract
 # anything unless the requested artifact has an exact manifest entry and matches it.
 if [[ ! -x "$node_dir/bin/node" ]] || [[ "$("$node_dir/bin/node" --version)" != "v$NODE_VERSION" ]]; then
-  workdir=$(mktemp -d "$HOME/.cache/remote-opencode-dogfood/node.XXXXXX")
+  workdir=$(mktemp -d "$HOME/.cache/remote-opencode/node.XXXXXX")
   curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$workdir/SHASUMS256.txt" "$checksums_url"
   curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$workdir/$node_name.tar.xz" "$node_url"
   expected=$(awk -v file="$node_name.tar.xz" '$2 == file { print $1 }' "$workdir/SHASUMS256.txt")
@@ -76,10 +76,10 @@ npm install --global --prefix "$local_dir" "pnpm@$PNPM_VERSION"
 # Keep interactive SSH/TUI shells on the same Node as the Sprite Service. This
 # is the only managed .bashrc region; preserve every other user customization.
 bashrc="$HOME/.bashrc"
-marker_begin='# >>> remote-opencode-dogfood PATH >>>'
-marker_end='# <<< remote-opencode-dogfood PATH <<<'
+marker_begin='# >>> remote-opencode PATH >>>'
+marker_end='# <<< remote-opencode PATH <<<'
 snippet=$(cat <<'EOF'
-# >>> remote-opencode-dogfood PATH >>>
+# >>> remote-opencode PATH >>>
 export PATH="$HOME/.local/bin:$HOME/.local/node/bin:/.sprite/bin:$HOME/.sprite/bin:$PATH"
 # Sprite maps localhost to fdf::1 as well as IPv4. Chromium's loopback policy and
 # Node's default IPv6 bind disagree there; preserve an explicit operator choice.
@@ -87,7 +87,7 @@ case " ${NODE_OPTIONS:-} " in
   *--dns-result-order=*) ;;
   *) export NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--dns-result-order=ipv4first" ;;
 esac
-# <<< remote-opencode-dogfood PATH <<<
+# <<< remote-opencode PATH <<<
 EOF
 )
 touch "$bashrc"
@@ -106,7 +106,7 @@ fi
 if [[ "$ROLE" == sandbox ]] && [[ "$(but --version 2>/dev/null || printf absent)" != "but 0.22.3" ]]; then
   but_arch=$(uname -m)
   case "$but_arch" in arm64) but_arch=aarch64 ;; esac
-  but_workdir=$(mktemp -d "$HOME/.cache/remote-opencode-dogfood/but.XXXXXX")
+  but_workdir=$(mktemp -d "$HOME/.cache/remote-opencode/but.XXXXXX")
   curl --fail --location --proto '=https' --tlsv1.2 --retry 3 \
     --output "$but_workdir/metadata.json" "https://app.gitbutler.com/installers/info/linux/$but_arch"
   installer_url=$(python3 -c 'import json,sys; u=json.load(open(sys.argv[1]))["url"]; assert u.startswith("https://releases.gitbutler.com/"); print(u)' "$but_workdir/metadata.json")
@@ -140,7 +140,7 @@ if [[ "$ROLE" == brain || "$ROLE" == sandbox ]]; then
   # is made by the documented release key; its installer verifies release
   # artifact checksums itself.
   sudo apt-get install -y --no-install-recommends gnupg
-  mise_workdir=$(mktemp -d "$HOME/.cache/remote-opencode-dogfood/mise.XXXXXX")
+  mise_workdir=$(mktemp -d "$HOME/.cache/remote-opencode/mise.XXXXXX")
   gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys 24853EC9F655CE80B48E6C3A8B81C9D17413A06D
   curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$mise_workdir/install.sh.sig" https://mise.jdx.dev/install.sh.sig
   gpg --batch --output "$mise_workdir/install.sh" --decrypt "$mise_workdir/install.sh.sig"
@@ -154,6 +154,6 @@ if [[ "$ROLE" == brain || "$ROLE" == sandbox ]]; then
   ln -sfn "$("$local_dir/bin/mise" where ast-grep@0.51.0)/ast-grep" "$local_dir/bin/ast-grep"
 fi
 
-state_dir="$HOME/.local/state/remote-opencode-dogfood"
+state_dir="$HOME/.local/state/remote-opencode"
 mkdir -p "$state_dir"
 printf '%s\n' "$OPENCODE_VERSION" > "$state_dir/requested-opencode-version"

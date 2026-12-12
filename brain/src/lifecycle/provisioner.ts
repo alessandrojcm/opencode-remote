@@ -59,7 +59,7 @@ export const SSHD_SERVICE = SandboxNetwork.service;
 
 /**
  * The sshd configuration every Sandbox runs: key-only on port 2222. Kept equal to
- * `tooling/dogfood/setup-sshd.sh` by `test/provisioner.test.ts`.
+ * `tooling/deploy/setup-sshd.sh` by `test/provisioner.test.ts`.
  *
  * - `PerSourcePenalties no`: every connection arrives from one address (the internal network's
  *   198.18.0.1), so OpenSSH's penalties would refuse all ssh for 16 s

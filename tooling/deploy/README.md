@@ -1,0 +1,213 @@
+# Brain deployment
+
+The production deployment is one Alchemy stack, [`alchemy.run.ts`](../../alchemy.run.ts)
+([ticket 73](../../.scratch/remote-opencode/issues/73-alchemy-owned-deployment.md)). It owns:
+
+- the Brain Sprite `brain-main` in the Sprites 2 org `alessandro-cuppari-sprites-2`, labelled and
+  created from the pinned [base image](../../images/base/README.md);
+- the org `sshd` grant, the Brain's label and the Sandbox template `sbx-template`;
+- the Brain's `sbx-` child token and the relay's proxy-only token;
+- the OpenCode password (`Alchemy.Random`);
+- host setup, the agents-config sync and the runtime release on the Brain;
+- the relay Worker and Access ([infra](../../infra/README.md)), whose `BRAIN_ORIGIN`,
+  `BRAIN_RELAY_TOKEN` and `BRAIN_PASSWORD` come straight from the resources above.
+
+The stack creates no Sandbox: Project Sandboxes are the Brain's own, created from the template.
+Alchemy state replaces any ownership marker or local state file. The code lives in
+[`infra/brain.ts`](../../infra/brain.ts) (resources and actions) and this directory (the host
+operations and scripts the actions run over the `sprite` CLI).
+
+## Deploying
+
+CI deploys on every verified push to `main`, on the first of each month and on
+`workflow_dispatch` (`.github/workflows/deploy-brain.yml`, the **Deploy** workflow). It applies every
+plan unattended, Worker and Access changes included. The run:
+
+1. Builds the checked-out commit (only while it is still `main`'s head).
+2. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
+   that bumps the pin waits for `fs-agent-release.yml` to publish it.
+3. Runs `alchemy deploy --stage production --yes`, the only step that sees a secret.
+
+The `sprites-admin` environment (deployment branch `main`) holds:
+
+| Name                    | Kind     | What                                                                                   |
+| ----------------------- | -------- | -------------------------------------------------------------------------------------- |
+| `SPRITES2_ROOT_TOKEN`   | secret   | The Sprites 2 root token: creates the Brain Sprite and mints its tokens                |
+| `CLOUDFLARE_API_TOKEN`  | secret   | Alchemy's Cloudflare credentials; it also finds the state store with it                |
+| `ACCESS_OWNER_EMAIL`    | secret   | A secret only so public workflow logs mask it                                          |
+| `CLOUDFLARE_ACCOUNT_ID` | variable |                                                                                        |
+| `CLOUDFLARE_ZONE_ID` …  | variable | The other non-secret stack inputs ([infra](../../infra/README.md#provisioning-inputs)) |
+
+The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
+
+To deploy from a Mac (for example while CI is down), with the Alchemy Cloudflare profile and the
+stack inputs in `.env` or the environment. Like CI, it runs the fs-agent publication gate first:
+
+```sh
+mise exec -- fnox --no-daemon --non-interactive exec -- pnpm run infra:deploy
+```
+
+`infra:plan` shows the plan without applying it. Every Alchemy command on this stack, `alchemy
+state` included, needs the root token, because the providers are built with it.
+
+### What a deploy changes
+
+Each part reruns only when its inputs change:
+
+| Part                                          | Reruns when                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------------- |
+| Brain Sprite                                  | it is missing (then everything below reruns)                              |
+| Tokens                                        | within 45 days of expiry (90-day TTL), or the Brain changes               |
+| Grant, label, template (`setup`)              | the Brain is recreated                                                    |
+| Host setup (`setup-host.sh`, password, token) | a host script, a pinned version, the password or the Brain token changes  |
+| agents-config sync                            | its default branch moves, its head can't be read, or the last sync failed |
+| Runtime release                               | the emitted runtime's digest or the relay token changes                   |
+
+A replaced token is revoked once nothing uses it. The monthly run keeps both tokens inside their
+renewal window even without pushes.
+
+**Recreating the Brain.** Delete `brain-main` (`sprite destroy`) and rerun the Deploy workflow. The
+stack creates a fresh Brain, mints new tokens and redeploys the Worker with its new URL. The Brain
+starts empty: Sessions, Projects and provider logins are not carried over (provider auth can be
+moved by hand, see below). A same-named Sprite the stack did not create is refused rather than
+adopted.
+
+### The release
+
+The release action uploads an allowlisted emitted runtime (never source, local dependencies or
+credentials), installs production dependencies, checks the fs-agent library and Sandbox module
+imports, switches the active link and restarts the Brain's `http` Service. It then checks the
+authenticated API on loopback and `/healthz` through the private URL with the relay's token.
+
+Each activation records the release it replaced as `~/remote-opencode-runtime.previous`. When
+activation itself fails (the active link may already have switched) or a check fails after it, the
+action reactivates the release it replaced and fails the deploy; a release that never became active
+is left alone. It restores code only: the database and `start-brain.sh` are not per release.
+
+Keep the TUI on the repository's pinned server version. Its `/update` suggestion is not a
+coordinated Brain release.
+
+### Operator commands
+
+`tooling/deploy.ts` runs with the root token through fnox:
+
+```sh
+mise exec -- fnox --no-daemon exec -- node tooling/deploy.ts verify      # authenticated API
+mise exec -- fnox --no-daemon exec -- node tooling/deploy.ts active      # active release digest
+mise exec -- fnox --no-daemon exec -- node tooling/deploy.ts rollback    # swap to .previous
+node tooling/deploy.ts digest                                            # local build's digest
+```
+
+Connect with `sprite console -o alessandro-cuppari-sprites-2 -s brain-main`, then run
+`opencode-tui [<Project directory>]`. There is no operator SSH: `sprite proxy` fails on Sprites 2
+(`websocket: bad handshake`). Pair the OpenCode app with `mise exec -- fnox --no-daemon exec --
+pnpm run pair`.
+
+**Idle sleep** ([ticket 69](../../.scratch/remote-opencode/issues/69-idle-sleep.md)). An open
+internal-network connection holds both the Brain and a Sandbox awake, so the Brain closes its fs
+agent connection 30 s after its last file call; with the ControlMaster's 60 s `ControlPersist`,
+both Sprites sleep about two minutes after the Brain last used the Sandbox, once no client is
+connected and nothing is held. A sleeping Brain wakes through the relay.
+
+## Personal OpenCode config (agents-config)
+
+The Brain's OpenCode loads the User's public
+[agents-config](https://github.com/alessandrojcm/agents-config)
+([ticket 72](../../.scratch/remote-opencode/issues/72-brain-personal-config.md)). The deploy syncs it
+before activating the release whenever its default branch moves. If the sync fails, the deploy logs
+a warning, keeps the previous config and carries on; the next deploy tries again. If GitHub can't
+be reached to read the head commit, it syncs anyway.
+
+On the Brain, the sync:
+
+1. Clones `~/.agents`, or fetches and fast-forwards it to the default branch. It refuses a
+   `~/.agents` checked out from another repository and a nonempty real `~/.config/opencode`.
+2. Links `~/.config/opencode` to `~/.agents/opencode`, as `bootstrap.sh` does.
+3. Runs `mise install`, `dotagents install` and `bun install --frozen-lockfile` in the checkout.
+   If one fails, it restores the previous commit (or removes a fresh clone) and stops.
+4. Links each entry of `~/.agents/opencode` into the Brain's config directory
+   (`~/.config/remote-opencode/opencode`), skipping what the Brain owns there
+   (`opencode.json`, `blueprints/`). It also writes the Brain's `opencode.json`, which denies the
+   Mac-only `browse` MCP server, and records the commit in
+   `~/.config/remote-opencode/agents-config-revision`.
+
+To undo a bad agents-config push, revert it upstream and rerun the Deploy workflow.
+
+The sync holds `/srv/brain/config-state/sync.lock` (a directory), and the Brain waits for it
+before its startup pull of `~/.agents`. A killed sync leaves the lock behind and blocks Brain
+startup: remove it once no sync is running ([Config repos](../../brain/README.md#config-repos)).
+Because of the links, the config directory is never empty, so attaching a separate OpenCode Config
+repo there is refused.
+
+The Brain still pulls `~/.agents` at every boot, so a restart can move the checkout past the
+recorded commit without running `dotagents install`. The next sync catches up.
+
+The personal plugins (`astgrep`, `git-guardian`, `session-retro`) run under the Brain's Node and
+run their Project commands on the Sandbox through `@remote-opencode/sandbox`. The plugin loader's
+warning about their `node:` file and process imports is expected. `setup-host.sh` links ast-grep
+0.51.0 into `~/.local/bin`, which is on the Brain Service's PATH.
+
+## Explicit provider auth transfer
+
+V2 supports `opencode auth export` and `opencode auth import --server
+http://127.0.0.1:4096` (stdin when no file is supplied). Use these against the
+running Brain instead of copying legacy `auth.json` or an entire database. Auth
+export contains secrets: capture it privately, select only authorized provider
+entries, and stream them through authenticated Sprite exec to the Brain's import
+command. Load the Brain password from its existing private file. Verify stored
+values and active selections without printing them. Leave MCP credentials and
+existing destination accounts untouched unless separately authorized.
+
+On 2026-10-28, the User authorized this transfer to the Sprites 1 Brain (since destroyed). Five
+provider credentials were imported and verified without printing them. OAuth refresh-token
+rotation can invalidate another machine's copied login, so this is a one-off opt-in operation, not
+automatic synchronization.
+
+## Recovery
+
+If the application is broken, use `sprite console`/`sprite exec` rather than its API. Inspect
+`sprite-env services get http` and `/.sprite/logs/services/http.log`; the same command can restart
+the Service after a correction. Releases are under `~/remote-opencode-releases/`; the active link
+is `~/remote-opencode-runtime`, and the release it replaced is `~/remote-opencode-runtime.previous`.
+`node tooling/deploy.ts rollback` switches to it and restarts the Brain; otherwise repoint the link
+only to a known-good retained release and restart `http`, after checking database compatibility.
+
+Sprites map `localhost` to `fdf::1` and IPv4. The managed shell snippet selects Node's IPv4-first
+DNS order unless the operator already selected an order; otherwise Chromium refuses the Vitest
+loopback URL. Non-interactive shells that do not load `.bashrc` must set
+`NODE_OPTIONS=--dns-result-order=ipv4first` explicitly.
+
+## Host setup
+
+`bash setup-host.sh brain|sandbox <node-version> <pnpm-version> <opencode-version>` installs a
+checksum-verified official Node archive under `~/.local`, a pinned pnpm npm package, and only a
+marked `PATH` region in `~/.bashrc`. It symlinks the pinned Node, npm and npx into `~/.local/bin`.
+It installs `fnox` and `ast-grep@0.51.0` through a signature-verified official mise installer and
+links `ast-grep` into `~/.local/bin`. Brain setup installs and verifies `@opencode/cli` at the
+supplied version; Sandbox setup (used by live-test fixtures) installs GitButler CLI 0.22.3 through
+its official signature-verifying installer. Its installs are idempotent, and it skips nothing on
+the base image.
+
+## SSH setup (live-test fixtures)
+
+The deployment no longer runs it: Project Sandboxes get their sshd from the Brain's own
+provisioning. Live-test fixtures upload public keys to `<owned-dir>/authorized_keys` and run
+`bash setup-sshd.sh <absolute-owned-dir>`. The script keeps its generated host key (and
+`ssh_host_ed25519_key.pub`) in that directory and replaces a key-only root `sshd` TCP Sprite
+service on `0.0.0.0:2222`, which only Sprites the org grant admits reach. It sets
+`PerSourcePenalties no`, because all internal-network connections share one source address.
+Without it, bursts trigger a 16 s refusal of all ssh, which appears as a hang.
+
+## Brain Service contract
+
+`start-brain.sh` is installed at `~/remote-opencode-bootstrap/start-brain.sh` and registered as the
+Sprite's `http` Service with `/bin/bash` as the command and the script path as its only argument,
+rather than putting secrets in Service environment metadata. The runtime is at
+`~/remote-opencode-runtime`, including `brain/bin/brain-service`, `brain/dist`, workspace manifests
+and `node_modules`.
+
+The only fixed configuration paths are `~/.config/remote-opencode/brain-password` and
+`~/.config/remote-opencode/sandbox-token`, both written by host setup with mode 0600 through stdin.
+The entrypoint exports only their paths, binds the Brain to loopback on port 4096, uses
+`/srv/brain`, and puts state under the named XDG roots. The Brain keeps its own Project routes in
+its state directory. The entrypoint loads no dotenv or JSON file and never logs secret contents.

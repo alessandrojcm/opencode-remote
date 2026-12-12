@@ -2,7 +2,7 @@
 
 Type: task
 Status: open
-Blocked by: 46, 47, 48, 56, 57, 59, 60
+Blocked by: 46, 48, 56, 57, 59, 60, 73
 Slice: E
 Spec: [§10](../spec.md#10-proposed-delivery-slices-and-acceptance)
 

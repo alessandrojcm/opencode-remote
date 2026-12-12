@@ -111,7 +111,7 @@ test.each(["main", "topic"] as const)(
         runtime.runPromise(
           Effect.flatMap(Secrets, (service) => service.set("SPRITE_TOKEN", Redacted.make(secret))),
         ),
-      ).rejects.toThrow("rotate brain");
+      ).rejects.toThrow("deployment stack");
     } finally {
       await runtime.dispose();
       rmSync(root, { recursive: true, force: true });
@@ -211,8 +211,8 @@ test("never applies the Config repo's token: rotation owns the token file", asyn
     );
 
     expect(result.status).toEqual({ configured: true });
-    expect(result.apply.reason).toContain("rotate brain");
-    expect(result.replace.reason).toContain("rotate brain");
+    expect(result.apply.reason).toContain("deployment stack");
+    expect(result.replace.reason).toContain("deployment stack");
     expect(readFileSync(tokenFile, "utf8")).toBe("rotated-token");
   } finally {
     await runtime.dispose();

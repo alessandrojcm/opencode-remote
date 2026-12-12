@@ -42,7 +42,7 @@ RUN userdel --remove ubuntu \
  && chmod 0440 /etc/sudoers.d/sprite \
  && visudo -cf /etc/sudoers.d/sprite
 
-# mise, through its signature-verified installer (as tooling/dogfood/setup-host.sh does). The
+# mise, through its signature-verified installer (as tooling/deploy/setup-host.sh does). The
 # installer checks the release's checksums itself.
 RUN work=$(mktemp -d) \
  && export GNUPGHOME="$work/gnupg" && install -d -m 700 "$GNUPGHOME" \

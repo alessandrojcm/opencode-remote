@@ -32,7 +32,7 @@ bytes at an existing version.
 Normal feature and release-PR verification checks local pin alignment, not registry
 availability: an unpublished release candidate must be testable before publication.
 The release job checks registry publication **after** publishing. Every future
-Brain release job (tickets 28/47) must run `pnpm run fs-agent:check-published` after
+Brain release job (ticket 73) must run `pnpm run fs-agent:check-published` after
 build and before deployment. That command rejects both an unpublished pin and an
 artifact that differs from the immutable published version. Do not bypass it to
 deploy a release candidate: Sandboxes install the pinned version from the registry

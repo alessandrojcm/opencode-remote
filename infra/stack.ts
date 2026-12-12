@@ -1,6 +1,8 @@
 import { privateSpriteOrigin } from "@remote-opencode/contracts";
 import { RELAY_ORIGIN } from "./relay-origin.ts";
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import { isResolved } from "alchemy/Diff";
+import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -59,19 +61,18 @@ export interface InfrastructureConfig {
    */
   readonly gatewayPostureRuleId: string;
   readonly zoneId: string;
-  readonly brainOrigin: string;
-  /**
-   * The relay's bearer: on Sprites 2 a child token with only `proxy` on the Brain Sprite
-   * (`tooling/sprites-tokens.ts rotate relay --keychain`, adding `--worker` once the Worker
-   * exists).
-   */
-  readonly brainRelayToken: Redacted.Redacted<string>;
-  readonly brainPassword: Redacted.Redacted<string>;
+  /** The Brain Sprite's private URL (`infra/brain.ts`), validated there. */
+  readonly brainOrigin: Input<string>;
+  /** The relay's bearer: a child token with only `proxy` on the Brain Sprite. */
+  readonly brainRelayToken: Input<Redacted.Redacted<string>>;
+  readonly brainPassword: Input<Redacted.Redacted<string>>;
 }
 
 export const infrastructure = (config: InfrastructureConfig) =>
   Effect.gen(function* () {
-    const brainOrigin = normalizeBrainOrigin(config.brainOrigin);
+    const brainOrigin = isResolved(config.brainOrigin)
+      ? normalizeBrainOrigin(config.brainOrigin)
+      : config.brainOrigin;
 
     // Organization is a singleton. Supplying the currently-observed name preserves it. The
     // Cloudflare One settings let an enrolled client's session satisfy Access without a browser

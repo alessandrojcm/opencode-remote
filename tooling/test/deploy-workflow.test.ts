@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vite-plus/test";
 import { parse } from "yaml";
+import { TOKEN_RENEW_DAYS } from "../../infra/brain.ts";
 
 interface Step {
   readonly id?: string;
@@ -12,13 +13,18 @@ interface Step {
   readonly with?: Record<string, string>;
 }
 
-describe("dogfood deploy workflow", () => {
-  const workflow = parse(readFileSync(".github/workflows/deploy-dogfood.yml", "utf8"));
+describe("Deploy workflow", () => {
+  const workflow = parse(readFileSync(".github/workflows/deploy-brain.yml", "utf8"));
   const steps: Step[] = workflow.jobs.deploy.steps;
   const index = (run: string) => steps.findIndex((step) => step.run?.includes(run));
+  const deploy = steps[index("alchemy deploy")];
 
-  test("runs after main's verification or on dispatch, never for pull requests", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["workflow_dispatch", "workflow_run"]);
+  test("runs after main's verification, monthly or on dispatch, never for pull requests", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual([
+      "schedule",
+      "workflow_dispatch",
+      "workflow_run",
+    ]);
     expect(workflow.on.workflow_run).toEqual({
       workflows: ["Verify product scaffold"],
       types: ["completed"],
@@ -32,6 +38,7 @@ describe("dogfood deploy workflow", () => {
 
     for (const condition of [
       "github.ref == 'refs/heads/main'",
+      "github.event_name == 'schedule'",
       "github.event.workflow_run.conclusion == 'success'",
       "github.event.workflow_run.event == 'push'",
       "github.event.workflow_run.head_branch == 'main'",
@@ -39,8 +46,15 @@ describe("dogfood deploy workflow", () => {
     ])
       expect(gate).toContain(condition);
     expect(workflow.jobs.deploy.if).toContain("github.ref == 'refs/heads/main'");
-    expect(JSON.stringify(workflow)).not.toContain("pull_request_target");
+    expect(JSON.stringify(workflow)).not.toContain("pull_request");
     expect(workflow.permissions).toEqual({ contents: "read" });
+  });
+
+  test("the monthly run renews Sprites tokens before their renewal window closes", () => {
+    expect(workflow.on.schedule).toEqual([{ cron: "17 4 1 * *" }]);
+    // Runs on the 1st are at most 31 days apart; GitHub can delay them by hours.
+    expect(TOKEN_RENEW_DAYS).toBeGreaterThan(31 + 7);
+    expect(existsSync(".github/workflows/sprites-token-rotation.yml")).toBe(false);
   });
 
   test("both jobs enter sprites-admin, and the deploy skips until it is configured", () => {
@@ -50,83 +64,52 @@ describe("dogfood deploy workflow", () => {
     const configured = JSON.stringify(workflow.jobs.gate.steps);
 
     for (const input of [
-      "vars.SPRITES_BRAIN != ''",
-      "vars.DOGFOOD_ORG != ''",
-      "secrets.DOGFOOD_OWNER != ''",
+      "secrets.SPRITES2_ROOT_TOKEN != ''",
+      "secrets.CLOUDFLARE_API_TOKEN != ''",
+      "vars.CLOUDFLARE_ACCOUNT_ID != ''",
     ])
       expect(configured).toContain(input);
     expect(workflow.jobs.deploy.if).toContain("needs.gate.outputs.configured == 'true'");
   });
 
   test("deploys serialize without cancelling, at exactly the verified commit", () => {
-    expect(workflow.concurrency).toEqual({ group: "deploy-dogfood", "cancel-in-progress": false });
+    expect(workflow.concurrency).toEqual({ group: "deploy", "cancel-in-progress": false });
     expect(JSON.stringify(workflow.jobs.gate)).toContain("github.event.workflow_run.head_sha");
     expect(steps.find((step) => step.uses === "actions/checkout@v6")?.with?.ref).toBe(
       "${{ needs.gate.outputs.sha }}",
     );
   });
 
-  test("the root token only mints and revokes; revocation always runs last", () => {
-    const withRoot = steps.filter((step) => step.env?.SPRITES2_ROOT_TOKEN);
+  test("only the deploy step sees a secret, and it applies the production stack unattended", () => {
+    const withSecrets = steps.filter((step) => JSON.stringify(step).includes("secrets."));
 
-    expect(withRoot.map((step) => step.run?.split("\n")[0])).toEqual([
-      "node tooling/sprites-tokens.ts mint deploy",
-      "node tooling/sprites-tokens.ts revoke deploy",
-    ]);
-    expect(steps.at(-1)?.run).toBe("node tooling/sprites-tokens.ts revoke deploy");
-    expect(steps.at(-1)?.if).toBe("always()");
-    expect(steps[index("mint deploy")]?.run).toContain("::add-mask::");
-    expect(JSON.stringify(workflow.jobs.deploy.env)).not.toContain("secrets.");
+    expect(withSecrets).toEqual([deploy]);
+    expect(JSON.stringify(workflow.jobs.deploy.env ?? {})).not.toContain("secrets.");
+    expect(deploy?.run).toBe("pnpm exec alchemy deploy --stage production --yes --no-input");
+    expect(deploy?.env?.SPRITES2_ROOT_TOKEN).toBe("${{ secrets.SPRITES2_ROOT_TOKEN }}");
+    expect(deploy?.env?.CLOUDFLARE_API_TOKEN).toBe("${{ secrets.CLOUDFLARE_API_TOKEN }}");
+    expect(deploy?.env?.CLOUDFLARE_ACCOUNT_ID).toBe("${{ vars.CLOUDFLARE_ACCOUNT_ID }}");
+    // Public-repository logs show step environments; a secret is masked there.
+    expect(deploy?.env?.ACCESS_OWNER_EMAIL).toBe("${{ secrets.ACCESS_OWNER_EMAIL }}");
+
+    for (const input of [
+      "CLOUDFLARE_ZONE_ID",
+      "ACCESS_TEAM_DOMAIN",
+      "ACCESS_ORGANIZATION_NAME",
+      "ACCESS_GITHUB_IDP_ID",
+      "ACCESS_GATEWAY_POSTURE_ID",
+    ])
+      expect(deploy?.env?.[input]).toBe(`\${{ vars.${input} }}`);
   });
 
-  test("the fs agent gate runs, with a bounded wait, before anything reaches the Brain", () => {
+  test("the build and the fs agent gate run before the deploy, and the gate is never skipped", () => {
     const gate = steps[index("fs-agent:check-published")];
 
     expect(gate?.env?.FS_AGENT_PUBLISH_WAIT_MINUTES).toMatch(/^\d+$/);
     expect(gate?.if).toBeUndefined();
-    expect(index("fs-agent:check-published")).toBeLessThan(index("mint deploy"));
-    expect(index("mint deploy")).toBeLessThan(index("dogfood.ts deploy"));
-  });
-
-  test("no step sees the deploy token file until minting has written it", () => {
-    const mint = index("mint deploy");
-    const exported = 'echo "SPRITES_DEPLOY_TOKEN_FILE=$SPRITES_DEPLOY_TOKEN_FILE" >> "$GITHUB_ENV"';
-
-    expect(workflow.jobs.deploy.env?.SPRITES_DEPLOY_TOKEN_FILE).toBeUndefined();
-    steps.slice(0, mint).forEach((step) => {
-      expect(JSON.stringify(step)).not.toContain("SPRITES_DEPLOY_TOKEN_FILE");
-    });
-    // Exported only after the mint command (under bash -e) succeeded.
-    const lines = steps[mint]?.run?.trim().split("\n") ?? [];
-    expect(lines[0]).toBe("node tooling/sprites-tokens.ts mint deploy");
-    expect(lines.at(-1)).toBe(exported);
-    // Revocation still runs when minting failed before exporting the path.
-    expect(steps.at(-1)?.env?.SPRITES_DEPLOY_TOKEN_FILE).toBe(
-      steps[mint]?.env?.SPRITES_DEPLOY_TOKEN_FILE,
-    );
-  });
-
-  test("a failing digest or active-release read stops the job instead of recording an empty one", () => {
-    for (const id of ["release", "replaced"]) {
-      const run = steps.find((step) => step.id === id)?.run ?? "";
-
-      expect(run).toMatch(/^\w+=\$\(node tooling\/dogfood\.ts \w+\)$/m);
-      expect(run).not.toMatch(/echo "[^"]*\$\(/);
-    }
-  });
-
-  test("a failed deploy or health check rolls back only the failed release, then fails", () => {
-    const rollback = steps[index("dogfood.ts rollback")];
-    const replaced = steps.findIndex((step) => step.id === "replaced");
-
-    expect(index("dogfood.ts deploy")).toBeLessThan(index("sprites-tokens.ts health"));
-    expect(rollback?.run).toContain("steps.release.outputs.digest");
-    // The release active before the deploy, so reactivating it never rolls back further.
-    expect(index("mint deploy")).toBeLessThan(replaced);
-    expect(replaced).toBeLessThan(index("dogfood.ts deploy"));
-    expect(rollback?.run).toContain('"${{ steps.replaced.outputs.digest }}"');
-    expect(rollback?.if).toContain("failure()");
-    expect(steps.find((step) => step.name === "Report the failed deploy")?.run).toContain("exit 1");
+    expect(index("pnpm run build")).toBeLessThan(index("fs-agent:check-published"));
+    expect(index("fs-agent:check-published")).toBeLessThan(index("alchemy deploy"));
+    expect(steps.at(-1)).toBe(deploy);
   });
 
   test("the Sprites CLI is pinned by version and checksum", () => {
@@ -134,5 +117,6 @@ describe("dogfood deploy workflow", () => {
 
     expect(install?.env?.SPRITE_CLI_SHA256).toMatch(/^[a-f0-9]{64}$/);
     expect(install?.run).toContain("sha256sum -c -");
+    expect(steps.indexOf(install!)).toBeLessThan(index("alchemy deploy"));
   });
 });

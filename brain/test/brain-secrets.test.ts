@@ -206,7 +206,7 @@ test("emitted brain.secrets RPC isolates Project storage and leaves the Brain to
   const replace = await post("replaceToken", { value: secret, expiresAt: expiry });
   expect(replace.status).toBe(200);
   expect(replace.body).toMatchObject({
-    output: { ok: false, error: expect.stringContaining("rotate brain") },
+    output: { ok: false, error: expect.stringContaining("deployment stack") },
   });
   expect(replace.text).not.toContain(secret);
   const tokenFile = path.join(h.root, "sandbox-token");

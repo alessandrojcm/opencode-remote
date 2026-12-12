@@ -11,9 +11,8 @@ Every verified push to `main` deploys the dogfood Brain runtime (`brain-dogfood`
 `alessandro-cuppari-sprites-2`) without anyone running `dogfood:deploy` from a Mac. A release that
 fails its checks is rolled back to the one it replaced, and the run fails loudly.
 
-This is an interim pipeline, chosen as the small version. Tickets
-[28](28-brain-release-contract.md) (the release contract) and
-[47](47-release-pipeline-and-emergency-rollback.md) (the full release pipeline) stay open.
+This is an interim pipeline, chosen as the small version. Ticket [73](73-alchemy-owned-deployment.md)
+replaces it with one Alchemy stack (tickets 28 and 47 were removed on 2026-12-12).
 
 ## Design
 
@@ -93,14 +92,15 @@ This is an interim pipeline, chosen as the small version. Tickets
   `mint/revoke deploy`, `health` retries and the publication wait have unit tests.
 - [x] `mise exec -- pnpm run verify` passes.
 - [x] Live check through the CI code path (see Comments).
-- [ ] The orchestrator sets `DOGFOOD_ORG` (variable) and `DOGFOOD_OWNER` (secret) in
-  `sprites-admin`; then the first `main` merge deploys.
+- [x] The orchestrator sets `DOGFOOD_ORG` (variable) and `DOGFOOD_OWNER` (secret) in
+  `sprites-admin`; then the first `main` merge deploys. (Renamed `DEPLOY_ORG`/`DEPLOY_OWNER` and set
+  for `brain-main` on 2026-12-11.)
 
 ## References
 
-[28](28-brain-release-contract.md), [47](47-release-pipeline-and-emergency-rollback.md),
+[73](73-alchemy-owned-deployment.md),
 [64](64-sprites-2-scoped-tokens.md), [67](67-dogfood-on-sprites-2.md),
-[dogfood README](../../../tooling/dogfood/README.md#ci-deploys),
+[deployment README](../../../tooling/deploy/README.md#deploying),
 [infra README](../../../infra/README.md#sprites-2-tokens).
 
 ## Comments

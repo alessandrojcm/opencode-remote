@@ -15,13 +15,13 @@ export function tokenExpiryWarning(expiresAt: string | null, now: number): strin
   if (at - now > Duration.toMillis(TOKEN_EXPIRY_WARNING)) return undefined;
 
   return at <= now
-    ? `The Brain's Sprites token expired at ${expiresAt}; rotate it`
-    : `The Brain's Sprites token expires at ${expiresAt}; rotate it`;
+    ? `The Brain's Sprites token expired at ${expiresAt}; run the Deploy workflow to renew it`
+    : `The Brain's Sprites token expires at ${expiresAt}; run the Deploy workflow to renew it`;
 }
 
 /**
  * The Brain's Sprites token, read from its private file at each use, so a rotated token
- * (written atomically by `tooling/sprites-tokens.ts rotate brain`) applies from the next call.
+ * (written atomically by the deployment stack's host setup) applies from the next call.
  * The value never leaves the redacted wrapper; a missing or empty file is an `invalid` failure.
  */
 export const readSpritesToken = (file: string) =>

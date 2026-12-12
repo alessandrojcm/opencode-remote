@@ -122,7 +122,7 @@ try {
   );
   await timed("createTemplate", () => run(sdk.create(template, [labels.sandbox])));
 
-  // The Brain's restricted child, as `rotate brain` mints it, scoped to this run's prefix.
+  // The Brain's restricted child, as the deployment stack mints it, scoped to this run's prefix.
   const minted = await run(
     sdk.mintToken({
       ttl: "3 hours",

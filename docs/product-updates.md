@@ -1,6 +1,9 @@
 # Coordinated product updates
 
-Status: recorded proposal; release contract and implementation remain open.
+Status: background only. On 2026-12-12 the User removed tickets 28 and 47; deployment is one
+Alchemy stack run from CI ([ticket 73](../.scratch/remote-opencode/issues/73-alchemy-owned-deployment.md)).
+Turn drain, plugin hot reload as a release path, migration rollback and release identity/
+compatibility metadata below are no longer owned by any ticket.
 Date: 2026-10-29
 
 > **2026-12-07:** [ADR 0005](adr/0005-stock-opencode-clients-through-cloudflare-one.md) dropped the PWA. Browser build activation, service-worker refresh and ticket 55 no longer apply; read the release unit as the Brain server/plugins and the relay Worker.
@@ -10,23 +13,12 @@ The update unit is a tested product release: Brain server/plugins, their pinned
 OpenCode and fs-agent versions, and compatible Worker/PWA builds. OpenCode's CLI
 updater is not an updater for our embedded Brain.
 
-## Ownership and open decisions
+## Ownership
 
-- [28 — Brain release contract](../.scratch/remote-opencode/issues/28-brain-release-contract.md)
-  settles artifact authentication, retention, safe activation, migration limits
-  and emergency recovery. This document does not close that decision ticket.
-- [47 — Release pipeline and emergency rollback](../.scratch/remote-opencode/issues/47-release-pipeline-and-emergency-rollback.md)
-  owns CI delivery, staging, deployment locking, admission/drain, plugin reload or
-  server replacement, active-release metadata and out-of-band recovery.
-- [55 — Product update detection and safe PWA activation](../.scratch/remote-opencode/issues/55-product-update-detection-and-safe-pwa-activation.md)
-  owns browser update detection, compatibility feedback and safe refresh. It
-  consumes the release identity/compatibility contract from 28/47 rather than
-  introducing another deployment path.
-
-The recommended first transport is CI delivering verified artifacts through
-authenticated Sprites exec. A fixed deployment/recovery command must work without
-the embedded server or its plugin loader being healthy. Exact credentials,
-retention count, drain rules and migration recovery remain decisions for ticket 28.
+Tickets 28 (release contract) and 47 (release pipeline) were removed on 2026-12-12, and ticket 55
+was superseded by ADR 0005. [Ticket 73](../.scratch/remote-opencode/issues/73-alchemy-owned-deployment.md)
+owns deployment: CI runs one Alchemy stack whose release resource stages, checks, activates and
+rolls back the Brain runtime over Sprites exec.
 
 ## What carries over from OpenCode
 
@@ -41,7 +33,7 @@ Use that separation for product releases. Keep OpenCode upgrades pinned, audited
 and coordinated with the client and Effect versions; an independently updated
 TUI or npm dependency does not constitute a Brain release. See the
 [internals audit](../brain/README.md#opencode-internals-audit) and
-[dogfood client boundary](../tooling/dogfood/README.md#connect-over-ssh).
+[deployment client boundary](../tooling/deploy/README.md#operator-commands).
 
 ## Proposed release sequence
 
@@ -64,10 +56,11 @@ TUI or npm dependency does not constitute a Brain release. See the
 7. Let old browser clients detect the available compatible build and refresh
    without losing unsent input. A browser refresh does not interrupt a Brain turn.
 
-The [dogfood bootstrap](../tooling/dogfood/README.md) already demonstrates release
-directories, archive verification and an active symlink switch. It is not the
-production pipeline: concurrent applies are unsupported, active turns must be
-avoided, and retained code is not a migration rollback guarantee.
+The [deployment](../tooling/deploy/README.md) (ticket 73) is the production pipeline: CI
+applies one Alchemy stack, serialized by its concurrency group, whose release action stages a
+content-addressed release directory, switches the active link and rolls back a release that fails.
+It does not wait for active turns to finish, and retained code is not a migration rollback
+guarantee.
 
 ## Release identity and browser activation
 
@@ -111,9 +104,8 @@ distribution and an autonomous polling daemon are not part of these tickets.
 
 ## Required failure evidence
 
-Ticket 47 covers interrupted or concurrent staging, invalid artifacts, an
-unpublished fs-agent pin, work racing activation, rejected/failing plugins,
-broken server startup, migration-incompatible rollback and out-of-band recovery.
-Ticket 55 covers old and multi-tab browser clients, unsent input, failed/mixed
-shell installation and refresh across a Brain-first release. Neither the research
-nor this proposal establishes that these cases already pass.
+These cases (interrupted or concurrent staging, invalid artifacts, an unpublished
+fs-agent pin, work racing activation, rejected plugins, broken server startup,
+migration-incompatible rollback and out-of-band recovery) were ticket 47's. Ticket 73
+covers the fs-agent gate and rollback of a release that fails its checks; the rest is
+unowned. Neither the research nor this proposal establishes that any of them pass.

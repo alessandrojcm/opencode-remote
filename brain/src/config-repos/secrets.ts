@@ -57,12 +57,12 @@ export interface SecretsInterface {
 }
 
 /**
- * `tooling/sprites-tokens.ts rotate brain` writes the Brain's token file. A Config repo's
+ * The deployment stack (`infra/brain.ts`) writes the Brain's token file. A Config repo's
  * `SPRITE_TOKEN` entry is never applied, so a restart cannot put an older, possibly revoked,
  * token back, and the entry stays reserved rather than managed as an ordinary Secret.
  */
 const ROTATION_OWNS_TOKEN =
-  "`tooling/sprites-tokens.ts rotate brain` owns the Brain token file; the Config repo's SPRITE_TOKEN is not applied";
+  "The deployment stack (`infra/brain.ts`) owns the Brain token file; the Config repo's SPRITE_TOKEN is not applied";
 
 /** Owns only age-backed named values; never returns or logs values or child output. */
 export class Secrets extends Context.Service<Secrets, SecretsInterface>()(

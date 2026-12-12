@@ -3,9 +3,9 @@
 //
 //   mise exec -- fnox --no-daemon exec -- pnpm run pair
 //
-// Reads the dogfood state from `.dogfood/sprites-2/`, opens the Brain's URL with the root token
+// Opens the Brain's URL with the root token
 // (`SPRITES2_TOKEN` from fnox, or CI's `SPRITES2_ROOT_TOKEN`), reads the Brain password from the
-// Brain Sprite (the dogfood Brain's private file), asks the Brain for a single-use pairing code (5 minutes) and
+// Brain Sprite (the deployed Brain's private file), asks the Brain for a single-use pairing code (5 minutes) and
 // prints the link to paste into the OpenCode app's server field, plus a QR code for the app's
 // scanner. Nothing secret is printed except the one-time code inside the link and the QR code.
 import path from "node:path";
@@ -13,14 +13,8 @@ import { fileURLToPath } from "node:url";
 import { Schema } from "effect";
 import { renderUnicodeCompact } from "uqr";
 import { RELAY_ORIGIN } from "../infra/relay-origin.ts";
-import {
-  configDirectory,
-  loadState,
-  localDirectory,
-  remote,
-  run,
-  settings,
-} from "./dogfood/bootstrap.ts";
+import { BRAIN, ORGANIZATION } from "../infra/brain.ts";
+import { passwordFile, remote, run, settings } from "./deploy/bootstrap.ts";
 import { rootToken } from "./sprites-root-token.ts";
 
 const PairingCode = Schema.Struct({ code: Schema.String, expires_in: Schema.Number });
@@ -30,23 +24,21 @@ export const pairingLink = (relayOrigin: string, code: string) =>
   new URL(`/auth/connect/${encodeURIComponent(code)}`, relayOrigin).href;
 
 async function main() {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-  const selected = settings(process.env);
-  const state = loadState(path.join(localDirectory(root), "state.json"), selected, false);
+  const selected = settings({ organization: ORGANIZATION, brain: BRAIN });
   const token = rootToken(process.env);
 
   if (!token) throw new Error("The Sprites root token is empty; run through `fnox exec`.");
 
-  // The `sprite` CLI children read SPRITE_TOKEN. Assigning only a real value: `process.env`
-  // stringifies, so assigning `undefined` would store "undefined".
-  process.env.SPRITE_TOKEN = token;
+  // The `sprite` CLI reads SPRITE_TOKEN.
+  const command = (program: string, args: readonly string[], input?: string) =>
+    run(program, args, input, { SPRITE_TOKEN: token });
 
   const origin = /https:\/\/[^\s"'<>]+\.sprites\.app/.exec(
-    run("sprite", ["-o", state.organization, "-s", state.brain, "url"]),
+    command("sprite", ["info", "-o", selected.organization, "-s", selected.brain]),
   )?.[0];
 
-  if (!origin) throw new Error(`Could not read the URL of ${state.brain}.`);
-  const password = remote(run, selected, state.brain, `cat ${configDirectory}/brain-password`);
+  if (!origin) throw new Error(`Could not read the URL of ${selected.brain}.`);
+  const password = remote(command, selected, `cat ${passwordFile}`);
   const target = new URL("/api/pair", origin);
   target.searchParams.set("auth_token", btoa(`opencode:${password}`));
 

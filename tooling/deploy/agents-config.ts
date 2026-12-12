@@ -1,13 +1,4 @@
-import {
-  configDirectory,
-  home,
-  quote,
-  remote,
-  requireOwnedBrain,
-  type Command,
-  type Settings,
-  type State,
-} from "./bootstrap.ts";
+import { configDirectory, home, quote, remote, type Command, type Settings } from "./bootstrap.ts";
 
 // effect-boundary: operator-only Node provisioning entrypoint, outside the product runtime.
 
@@ -28,9 +19,7 @@ export const brainConfigState = "/srv/brain/config-state";
 /** Entries of the Brain's config directory that the sync never links over. */
 const brainOwned = ["opencode.json", "blueprints"];
 
-export function agentsRepository(environment: NodeJS.ProcessEnv): string {
-  const repository = environment.DOGFOOD_AGENTS_REPOSITORY ?? defaultAgentsRepository;
-
+export function agentsRepository(repository = defaultAgentsRepository): string {
   if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\.git)?$/.test(repository))
     throw new Error("The agents-config repository must be a credential-free GitHub HTTPS URL");
 
@@ -69,8 +58,8 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
   return [
     "set -Eeuo pipefail",
     `export PATH="${home}/.local/bin:/.sprite/bin:$PATH"`,
-    `mkdir -p ${home}/.cache/remote-opencode-dogfood ${brainConfig} ${home}/.config`,
-    `exec 9>${home}/.cache/remote-opencode-dogfood/agents-sync.lock`,
+    `mkdir -p ${home}/.cache/remote-opencode ${brainConfig} ${home}/.config`,
+    `exec 9>${home}/.cache/remote-opencode/agents-sync.lock`,
     "flock -n 9 || { echo 'Another agents-config sync is running' >&2; exit 1; }",
     // The Brain waits at startup while this exists. A killed sync leaves it behind and blocks
     // startup until someone removes it.
@@ -137,14 +126,8 @@ export function agentsSyncScript(repository: string, state = brainConfigState) {
 }
 
 /** Syncs the Brain's agents-config checkout; returns the commit it installed. */
-export function syncAgentsConfig(
-  command: Command,
-  selected: Settings,
-  state: State,
-  repository: string,
-) {
-  requireOwnedBrain(command, selected, state, "sync agents-config on");
-  const output = remote(command, selected, selected.brain, agentsSyncScript(repository));
+export function syncAgentsConfig(command: Command, selected: Settings, repository: string) {
+  const output = remote(command, selected, agentsSyncScript(repository));
   const revision = /^synced ([a-f0-9]{40,64})$/.exec(output.split("\n").at(-1) ?? "")?.[1];
 
   if (!revision) throw new Error("agents-config sync did not report its commit");
@@ -160,15 +143,25 @@ export type AgentsSync =
 export function trySyncAgentsConfig(
   command: Command,
   selected: Settings,
-  state: State,
   repository: string,
 ): AgentsSync {
   try {
-    return { outcome: "synced", revision: syncAgentsConfig(command, selected, state, repository) };
+    return { outcome: "synced", revision: syncAgentsConfig(command, selected, repository) };
   } catch (error) {
     return {
       outcome: "failed",
       reason: error instanceof Error ? error.message : "agents-config sync failed",
     };
   }
+}
+
+/** The default branch's head commit of `repository`, so a new upstream commit reruns the sync. */
+export function agentsHead(command: Command, repository: string) {
+  const head = /^([a-f0-9]{40,64})\s+HEAD$/m.exec(
+    command("git", ["ls-remote", "--", repository, "HEAD"]),
+  )?.[1];
+
+  if (!head) throw new Error("Could not read the agents-config repository's head commit");
+
+  return head;
 }

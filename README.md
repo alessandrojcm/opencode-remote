@@ -52,18 +52,17 @@ the product formatter's scope.
 
 ## Development
 
-### Persistent SSH/TUI dogfood environment
+### Deployment
 
-`mise exec -- pnpm run dogfood:plan` previews an operator-managed Brain and one
-Sandbox for developing this repository. `dogfood:apply` runs verification before
-provisioning persistent Sprites; `dogfood:verify` checks the authenticated routed
-runtime. See [dogfood setup, SSH access and recovery](tooling/dogfood/README.md)
-for credentials, ownership state, costs and remaining acceptance limits. These
-commands do not change the production Cloudflare gateway.
+One Alchemy stack (`alchemy.run.ts`) owns the production Brain Sprite, its Sprites tokens and
+password, host setup, the Brain release, and the relay Worker with its Access configuration. CI's
+Deploy workflow applies it on every verified merge to `main` and monthly; Project Sandboxes are
+created by the Brain itself. `deploy:verify` checks the Brain's authenticated API. See
+[deployment](tooling/deploy/README.md) for credentials, recreating the Brain and recovery.
 
 ### Local Worker
 
-Run the gateway Worker locally (the Brain runs separately, for example the dogfood Brain):
+Run the gateway Worker locally (the Brain runs separately, for example the deployed Brain):
 
 ```sh
 cp worker/.dev.vars.example worker/.dev.vars

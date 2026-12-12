@@ -1,0 +1,103 @@
+# Deploys the whole production stack (alchemy.run.ts, ticket 73) after every verified push to main:
+# the Brain Sprite, its Sprites tokens and password, host setup, the agents-config sync, the Brain
+# runtime, and the relay Worker and Access. The monthly run renews Sprites tokens before they
+# expire. Every plan is applied unattended. Secrets live only in the `sprites-admin` environment
+# (deployment branches: main) and reach only the deploy step; this workflow never runs on
+# `pull_request`, and a `workflow_run` from a pull request's check is skipped.
+name: Deploy
+on:
+  workflow_run:
+    workflows: [Verify product scaffold]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: "17 4 1 * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Deploys serialize; a newer one waits rather than cancelling one mid-activation.
+  group: deploy
+  cancel-in-progress: false
+jobs:
+  # Environment variables and secrets are not visible to a job-level `if`, so a job inside the
+  # environment reports whether the deploy is configured, and which commit to deploy.
+  gate:
+    if: >-
+      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'schedule' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    environment: sprites-admin
+    outputs:
+      configured: ${{ steps.configured.outputs.configured }}
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - id: configured
+        run: echo "configured=${{ secrets.SPRITES2_ROOT_TOKEN != '' && secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
+      # Deploy exactly the commit the check verified, and only while it is still main's head: an
+      # older commit whose check finished late must not replace a newer release.
+      - id: sha
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" = "$SHA" ]; then
+            echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$SHA is no longer main's head ($head); its deploy is skipped"
+          fi
+  deploy:
+    needs: gate
+    if: github.ref == 'refs/heads/main' && needs.gate.outputs.configured == 'true' && needs.gate.outputs.sha != ''
+    runs-on: ubuntu-latest
+    environment: sprites-admin
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+          persist-credentials: false
+      - uses: jdx/mise-action@v3
+        with:
+          version: 2026.10.13 # as check.yml
+          install_args: node pnpm
+      - name: Install the pinned Sprites CLI (checksum-verified)
+        env:
+          SPRITE_CLI_VERSION: 2026-09-02
+          SPRITE_CLI_SHA256: 3f1d14a2a4886e98993c70c9b69270223cfb636e2a143afe4f8dfb67bedbb6c7
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl --fail --location --proto '=https' --tlsv1.2 --retry 3 --output "$RUNNER_TEMP/bin/sprite" \
+            "https://sprites-binaries.t3.storage.dev/client/$SPRITE_CLI_VERSION/sprite-linux-x86_64"
+          echo "$SPRITE_CLI_SHA256  $RUNNER_TEMP/bin/sprite" | sha256sum -c -
+          chmod 755 "$RUNNER_TEMP/bin/sprite"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - run: pnpm install --frozen-lockfile
+      # check.yml already ran the full verify on this exact commit; the deploy needs the build.
+      - run: pnpm run build
+      # The gate is never skipped. A merge that bumps the fs agent pin is published by
+      # fs-agent-release.yml alongside this run, so wait (bounded) for that publication; different
+      # published bytes or a registry error still fail at once.
+      - name: Require the fs agent pin to be published
+        env:
+          FS_AGENT_PUBLISH_WAIT_MINUTES: "30"
+        run: pnpm run fs-agent:check-published
+      # The only step that sees a secret. A Brain release that fails its checks is rolled back by
+      # the release action itself, and the run fails.
+      - name: Deploy the stack
+        env:
+          SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
+          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
+          ACCESS_ORGANIZATION_NAME: ${{ vars.ACCESS_ORGANIZATION_NAME }}
+          ACCESS_OWNER_EMAIL: ${{ secrets.ACCESS_OWNER_EMAIL }}
+          ACCESS_GITHUB_IDP_ID: ${{ vars.ACCESS_GITHUB_IDP_ID }}
+          ACCESS_GATEWAY_POSTURE_ID: ${{ vars.ACCESS_GATEWAY_POSTURE_ID }}
+        run: pnpm exec alchemy deploy --stage production --yes --no-input

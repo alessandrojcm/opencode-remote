@@ -62,25 +62,23 @@ version/setup model, fnox ownership and warning-ready lifecycle. It does not shi
 
 | Ticket | Hard prerequisites |
 |---|---|
-| [28 — Decide Brain release/recovery contract](issues/28-brain-release-contract.md) | None |
 | [29 — Decide optional backup/move contract](issues/29-brain-recovery-contract.md) | None |
 | [44 — Specify durable push/Task protocol](issues/44-push-delivery-contract.md) | 32 |
 | ~~[45 — Push and notification navigation](issues/45-web-push-and-notification-navigation.md)~~ superseded | — |
 | [59 — Confirm OpenCode's own push, then remove the product Web Push](issues/59-opencode-push-replaces-web-push.md) | 56 |
 | [46 — Optional backup, Brain move/rebuild](issues/46-brain-backup-move-and-rebuild.md) | 29, 40, 43, 57 |
-| [47 — Releases and emergency rollback](issues/47-release-pipeline-and-emergency-rollback.md) | 28 |
+| [73 — One Alchemy stack deploys everything from CI](issues/73-alchemy-owned-deployment.md) | None |
 | ~~[55 — Product update detection and safe PWA activation](issues/55-product-update-detection-and-safe-pwa-activation.md)~~ superseded | — |
 | [48 — Egress and operating costs](issues/48-egress-and-operating-costs.md) | 40, 43, 59 |
-| [49 — Integrated daily-driver acceptance](issues/49-daily-driver-acceptance.md) | 46, 47, 48, 56, 57, 59, 60 |
+| [49 — Integrated daily-driver acceptance](issues/49-daily-driver-acceptance.md) | 46, 48, 56, 57, 59, 60, 73 |
 
 ## Start and parallelism
 
-- **First implementation ticket:** 26. Decisions 27, 28 and 29 can be discussed independently in parallel; implementation waits for their recorded outcomes where listed.
+- **First implementation ticket:** 26. Decisions 27 and 29 can be discussed independently in parallel; implementation waits for their recorded outcomes where listed.
 - Next up after the re-steer: 60 (blocks daily use from the app), 56 (production relay), and the 57/58 design grilling. After 37, lifecycle and Preview transport can proceed independently.
 - Feature tickets own tests and deployed proof for their boundaries. Ticket 49 is integration acceptance, not a place to defer all testing.
 - The index groups work by spec slice, not a requirement to serialize every ticket in a group. Ticket files own acceptance criteria and dependency state.
-- The [product update proposal](../../docs/product-updates.md) feeds ticket 28's
-  contract and ticket 47's pipeline.
+- Tickets 28 and 47 (release contract and pipeline) were removed on 2026-12-12; ticket 73 replaces the pipeline.
 
 ## Deliberately not activated
 
