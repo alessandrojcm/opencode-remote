@@ -403,10 +403,13 @@ test("Brain Service entrypoint passes the Brain's token and password files, and 
 
 test("sshd listens for the internal network as a TCP Sprite service, with volatile state recreated", () => {
   const root = fixture();
-  const bin = path.join(root, "bin");
+  // The script puts ~/.local/bin, then /.sprite/bin, ahead of the caller's PATH. Stubs must sit in
+  // the fake HOME's ~/.local/bin: anywhere else, a run on a Sprite (an agent verifying in a
+  // Sandbox) reaches the real `sprite-env` and repoints that Sprite's sshd at this temp directory.
+  const bin = path.join(root, ".local", "bin");
   const config = path.join(root, "config");
   const log = path.join(root, "services.log");
-  mkdirSync(bin);
+  mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(bin, "sudo"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
     mode: 0o700,
