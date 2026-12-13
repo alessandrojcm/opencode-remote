@@ -33,10 +33,12 @@ type upstreamRequest struct {
 	body                     string
 }
 
-// proxyHarness serves proxyHandler over in-memory connections, with
-// upstreamTransport dialing an in-memory TLS server instead of the host.
+// proxyHarness serves proxyHandler over in-memory connections, with the
+// node's upstream transport dialing an in-memory TLS server instead of the host.
 type proxyHarness struct {
-	front *chanListener
+	front    *chanListener
+	node     *node
+	upstream *http.Transport
 
 	mu       sync.Mutex
 	dialed   []string
@@ -74,9 +76,8 @@ func newProxyHarness(t *testing.T, decide func(req js.Value) js.Value, upstream 
 		t.Cleanup(func() { srv.Close() })
 	}
 
-	oldDial, oldTLS := upstreamTransport.DialContext, upstreamTransport.TLSClientConfig
-	upstreamTransport.CloseIdleConnections()
-	upstreamTransport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+	h.upstream = newUpstreamTransport()
+	h.upstream.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		h.mu.Lock()
 		h.dialed = append(h.dialed, addr)
 		h.mu.Unlock()
@@ -87,15 +88,13 @@ func newProxyHarness(t *testing.T, decide func(req js.Value) js.Value, upstream 
 		go upstreamLn.deliver(s, netip.AddrPort{})
 		return c, nil
 	}
-	upstreamTransport.TLSClientConfig = &tls.Config{RootCAs: roots, NextProtos: []string{"http/1.1"}}
-	t.Cleanup(func() {
-		upstreamTransport.CloseIdleConnections()
-		upstreamTransport.DialContext, upstreamTransport.TLSClientConfig = oldDial, oldTLS
-	})
+	h.upstream.TLSClientConfig = &tls.Config{RootCAs: roots, NextProtos: []string{"http/1.1"}}
+	t.Cleanup(h.upstream.CloseIdleConnections)
 
 	fn := js.FuncOf(func(_ js.Value, a []js.Value) any { return decide(a[0]) })
 	t.Cleanup(fn.Release)
-	n := &node{listeners: map[uint16]portListener{}}
+	n := &node{listeners: map[uint16]portListener{}, upstream: h.upstream}
+	h.node = n
 	srv := newFrontServer(n.proxyHandler(fn.Value))
 	go srv.Serve(h.front)
 	t.Cleanup(func() { srv.Close() })
@@ -539,7 +538,7 @@ func TestProxy(t *testing.T) {
 		h := newProxyHarness(t, func(js.Value) js.Value {
 			return forwardTo("https://"+upstreamHost+"/p?token=SECRET", nil)
 		}, nil)
-		upstreamTransport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		h.upstream.DialContext = func(context.Context, string, string) (net.Conn, error) {
 			c, s := net.Pipe()
 			s.Close()
 			return c, nil
@@ -553,6 +552,40 @@ func TestProxy(t *testing.T) {
 			t.Errorf("response = %d %q, want 502 without the target", resp.StatusCode, body)
 		}
 	})
+}
+
+// Each node pools its own upstream connections, and closing it drops them:
+// a reset Durable Object cannot use sockets its predecessor opened.
+func TestUpstreamConnectionsBelongToTheNode(t *testing.T) {
+	a, b := &node{}, &node{}
+	if a.upstreamTransport() != a.upstreamTransport() {
+		t.Error("a node made a second transport")
+	}
+	if a.upstreamTransport() == b.upstreamTransport() {
+		t.Error("two nodes share an upstream transport")
+	}
+
+	h := newProxyHarness(t, func(js.Value) js.Value {
+		return forwardTo("https://"+upstreamHost+"/x", nil)
+	}, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
+	get := func() {
+		t.Helper()
+		resp, err := h.client(t).Get("http://node.test/x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		readBody(t, resp)
+	}
+	get()
+	get()
+	if n := len(h.dials()); n != 1 {
+		t.Fatalf("%d upstream dials for two requests, want 1 pooled connection", n)
+	}
+	h.node.closeUpstream()
+	get()
+	if n := len(h.dials()); n != 2 {
+		t.Fatalf("%d upstream dials after closing the node's pool, want 2", n)
+	}
 }
 
 // A host dial that never settles must still return once its context ends.

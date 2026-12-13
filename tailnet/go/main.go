@@ -351,7 +351,8 @@ type node struct {
 
 	mu        sync.Mutex
 	listeners map[uint16]portListener
-	certs     *certManager // nil until the first serveHTTPS
+	certs     *certManager    // nil until the first serveHTTPS
+	upstream  *http.Transport // proxyHTTPS's, nil until the first proxyHTTPS
 	httpc     *http.Client
 }
 
@@ -680,6 +681,7 @@ func (n *node) close() {
 	for _, port := range ports {
 		n.setListener(port, nil, nil)
 	}
+	n.closeUpstream()
 	n.lb.Shutdown()
 	n.ns.Close()
 }

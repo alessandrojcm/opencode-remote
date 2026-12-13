@@ -26,16 +26,22 @@ import (
 	_ "golang.org/x/crypto/x509roots/fallback"
 )
 
-var upstreamTransport = &http.Transport{
-	DialContext:         hostDial, // setting a dialer also turns off Go's fetch-based transport on js/wasm
-	TLSClientConfig:     &tls.Config{NextProtos: []string{"http/1.1"}},
-	TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{}, // HTTP/1.1 only, so upgrades work
-	TLSHandshakeTimeout: 20 * time.Second,
-	MaxIdleConns:        16,
-	IdleConnTimeout:     90 * time.Second,
-	// Send exactly the headers decide chose: no added Accept-Encoding, no decompressing streams.
-	DisableCompression: true,
-	// No ResponseHeaderTimeout: the first request to a paused Brain waits for it to wake.
+// newUpstreamTransport returns the transport one node proxies through. Each
+// node has its own: a Durable Object that resets keeps its isolate, and the
+// pooled sockets of the instance it replaces belong to that instance's I/O,
+// which the new one cannot use.
+func newUpstreamTransport() *http.Transport {
+	return &http.Transport{
+		DialContext:         hostDial, // setting a dialer also turns off Go's fetch-based transport on js/wasm
+		TLSClientConfig:     &tls.Config{NextProtos: []string{"http/1.1"}},
+		TLSNextProto:        map[string]func(string, *tls.Conn) http.RoundTripper{}, // HTTP/1.1 only, so upgrades work
+		TLSHandshakeTimeout: 20 * time.Second,
+		MaxIdleConns:        16,
+		IdleConnTimeout:     90 * time.Second,
+		// Send exactly the headers decide chose: no added Accept-Encoding, no decompressing streams.
+		DisableCompression: true,
+		// No ResponseHeaderTimeout: the first request to a paused Brain waits for it to wake.
+	}
 }
 
 // Hop-by-hop headers are the proxy's to manage, whatever JS returns.
@@ -83,7 +89,7 @@ func (n *node) proxyHandler(decide js.Value) http.Handler {
 				pr.Out.Header.Set("Upgrade", upgrade)
 			}
 		},
-		Transport:     upstreamTransport,
+		Transport:     n.upstreamTransport(),
 		FlushInterval: -1,
 		ModifyResponse: func(r *http.Response) error {
 			r.Header.Del("Set-Cookie")
@@ -161,6 +167,26 @@ func (n *node) proxyHandler(decide js.Value) http.Handler {
 			w.Write(fromJSBytes(b))
 		}
 	})
+}
+
+// upstreamTransport returns the node's transport, creating it on first use.
+func (n *node) upstreamTransport() *http.Transport {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.upstream == nil {
+		n.upstream = newUpstreamTransport()
+	}
+	return n.upstream
+}
+
+// closeUpstream drops the node's pooled upstream connections.
+func (n *node) closeUpstream() {
+	n.mu.Lock()
+	upstream := n.upstream
+	n.mu.Unlock()
+	if upstream != nil {
+		upstream.CloseIdleConnections()
+	}
 }
 
 // statusRecorder notes the status for the log line. Unwrap lets
