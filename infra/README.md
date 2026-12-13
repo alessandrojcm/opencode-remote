@@ -225,8 +225,8 @@ can't change image in place. To move it, export provider auth if it should be ke
 points the Worker at it. Sessions and Projects on the old Brain are lost unless a Brain backup is
 restored.
 
-`sbx-template` is still on the stock Sprites image (setup reported it on 2026-12-12); move it as
-above when convenient.
+`sbx-template` and `brain-main` both run the pin `sha-700f6a37f9f1` (template recreated on
+2026-12-12).
 
 ## Commands
 
