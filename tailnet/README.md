@@ -14,7 +14,7 @@ upstream sync.
 - tailnet-do `main` at 2026-11-13, plus [PR #3](https://github.com/littledivy/tailnet-do/pull/3)
   (HTTPS on the node's MagicDNS name, head `7b47a732`). Its original README is
   `upstream/tailnet-do-README.md`.
-- Tailscale at `upstream/TAILSCALE_COMMIT`, with `upstream/patches/*.patch` (tailnet-do's four).
+- Tailscale at `upstream/TAILSCALE_COMMIT`, with `upstream/patches/tailscale/*.patch` (tailnet-do's four).
 - Ours: `go/proxy.go` and `proxyHTTPS` in `src/index.js`, a streaming reverse proxy
   (`serve`/`serveHTTPS` buffer whole bodies and cannot pass a WebSocket upgrade); `serveTLS`
   split out of `serveHTTPS` in `go/main.go`; header and idle timeouts on the tailnet-port servers
@@ -40,7 +40,7 @@ Go is pinned in the root `mise.toml`.
 
 ```sh
 pnpm --filter @remote-opencode/tailnet build     # src/tailnet.wasm from go/vendor
-pnpm --filter @remote-opencode/tailnet test:go   # engine tests, under Node
+pnpm --filter @remote-opencode/tailnet test:go   # engine tests, under Node (also in verify)
 tailnet/upstream/revendor.sh                     # after changing the pin, a patch or go.mod
 tailnet/upstream/test-patches.sh                 # the patches' own tests, after revendor.sh
 ```
