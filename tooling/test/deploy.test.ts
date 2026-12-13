@@ -351,6 +351,33 @@ test("shell quoting preserves hostile punctuation as data", () => {
   expect(execFileSync("sh", ["-c", `printf %s ${quote(value)}`], { encoding: "utf8" })).toBe(value);
 });
 
+test("only Brain host setup installs the pinned Claude Code CLI, then checks its version", () => {
+  // OpenCode's Claude agent provider spawns `claude` as a Brain-local process, so host setup must
+  // put the pinned CLI in ~/.local (first on the Brain Service's PATH), letting npm run that
+  // package's install script, which copies in the native binary. Sandboxes never get it.
+  const lines = readFileSync(path.resolve("tooling/deploy/setup-host.sh"), "utf8").split("\n");
+  const start = lines.indexOf('if [[ "$ROLE" == brain ]]; then');
+  const end = lines.indexOf("fi", start);
+
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const brainOnly = lines.slice(start + 1, end).join("\n");
+  const elsewhere = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n");
+
+  const install = brainOnly.search(
+    /npm install --global --prefix "\$local_dir" \\\n\s+--allow-scripts=@anthropic-ai\/claude-code \\\n\s+"@anthropic-ai\/claude-code@\$claude_code_version"\n/,
+  );
+
+  const check = brainOnly.indexOf(
+    '[[ "$(claude --version)" == "$claude_code_version (Claude Code)" ]] || {',
+  );
+
+  expect(brainOnly).toMatch(/^\s+claude_code_version="\d+\.\d+\.\d+"$/m);
+  expect(install).toBeGreaterThan(-1);
+  expect(check).toBeGreaterThan(install);
+  expect(elsewhere).not.toMatch(/claude/i);
+});
+
 test("remote setup scripts reject invalid invocations before touching the host", () => {
   for (const [script, args] of [
     ["setup-host.sh", ["wrong-role", "26.12.0", "12.14.0", "2.1.2"]],
@@ -403,10 +430,13 @@ test("Brain Service entrypoint passes the Brain's token and password files, and 
 
 test("sshd listens for the internal network as a TCP Sprite service, with volatile state recreated", () => {
   const root = fixture();
-  const bin = path.join(root, "bin");
+  // The script puts ~/.local/bin, then /.sprite/bin, ahead of the caller's PATH. Stubs must sit in
+  // the fake HOME's ~/.local/bin: anywhere else, a run on a Sprite (an agent verifying in a
+  // Sandbox) reaches the real `sprite-env` and repoints that Sprite's sshd at this temp directory.
+  const bin = path.join(root, ".local", "bin");
   const config = path.join(root, "config");
   const log = path.join(root, "services.log");
-  mkdirSync(bin);
+  mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(bin, "sudo"), "#!/bin/sh\nexit 0\n", { mode: 0o700 });
   writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
     mode: 0o700,
