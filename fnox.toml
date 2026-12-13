@@ -6,5 +6,4 @@ service = "fnox"
 
 [secrets]
 SPRITES2_TOKEN= { provider = "keychain", value = "SPRITES2_TOKEN", description = "Sprites 2" }
-CLOUDFLARE_API_KEY= { provider = "keychain", value = "CLOUDFLARE_API_KEY" }
 TAILSCALE_AUTHKEY= { provider = "keychain", value = "TAILSCALE_KEY" }
