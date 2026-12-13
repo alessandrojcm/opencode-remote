@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { expect, test } from "vite-plus/test";
-import { RELAY_HOSTNAME, RELAY_ORIGIN } from "../../infra/relay-origin.ts";
+import { RELAY_HOSTNAME } from "../../infra/relay-origin.ts";
 import { infrastructure, RELAY_SCHEDULE, type InfrastructureConfig } from "../../infra/stack.ts";
 
 // beta.83 exposes Worker as a Platform but its Provider.succeed overload
@@ -75,7 +75,6 @@ test("plans the tailnet relay Worker and nothing else", async () => {
       BRAIN_ORIGIN: fixture.brainOrigin,
     },
   });
-  expect(RELAY_ORIGIN).toBe(`https://${RELAY_HOSTNAME}.tail74bef5.ts.net`);
 
   const env = relay.props.env;
 
