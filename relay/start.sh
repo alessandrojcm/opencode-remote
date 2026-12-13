@@ -1,0 +1,30 @@
+#!/bin/sh
+# Joins the tailnet, serves HTTPS on the node's MagicDNS name through `tailscale serve`, and runs the
+# relay on localhost behind it. Tailscale's state (node key, certificate) lives on the volume at
+# /var/lib/tailscale, so the auth key is used only the first time.
+set -eu
+
+: "${TS_AUTHKEY:?TS_AUTHKEY is required}"
+hostname=${TS_HOSTNAME:-opencode}
+tag=${TS_TAG:-tag:opencode-relay}
+socket=/var/run/tailscale/tailscaled.sock
+mkdir -p /var/lib/tailscale /var/run/tailscale
+
+# Userspace networking: the relay only accepts tailnet connections through Serve and reaches the
+# Brain over the Machine's own network, so no TUN device or routes are needed.
+tailscaled --state=/var/lib/tailscale/tailscaled.state --socket="$socket" \
+  --tun=userspace-networking &
+tailscaled_pid=$!
+
+until tailscale --socket="$socket" status --json >/dev/null 2>&1 || ! kill -0 "$tailscaled_pid"; do
+  sleep 0.5
+done
+
+# With stored state this is a no-op login; the key is only read when the node has none.
+tailscale --socket="$socket" up --auth-key="$TS_AUTHKEY" --hostname="$hostname" \
+  --advertise-tags="$tag"
+
+# Localhost only: Serve's identity headers are trustworthy because nothing else reaches this port.
+tailscale --socket="$socket" serve --bg --https=443 http://127.0.0.1:8080
+
+exec node /app/main.mjs

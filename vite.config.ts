@@ -106,6 +106,7 @@ export default defineConfig({
       "contracts/vite.config.ts",
       "sprites/vite.config.ts",
       "sandbox/vite.config.ts",
+      "relay/vite.config.ts",
       { test: { name: "tooling", include: ["tooling/test/**/*.test.ts"] } },
     ],
   },

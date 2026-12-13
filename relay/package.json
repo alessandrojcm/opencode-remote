@@ -1,0 +1,19 @@
+{
+  "name": "@remote-opencode/relay",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp pack",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vp test run"
+  },
+  "dependencies": {
+    "@remote-opencode/contracts": "workspace:*",
+    "effect": "4.1.0"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.3.1",
+    "typescript": "7.0.2"
+  }
+}
