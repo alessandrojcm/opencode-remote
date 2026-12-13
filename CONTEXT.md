@@ -11,7 +11,7 @@ A person with their own isolated set of Projects, credentials, and Sessions.
 _Avoid_: Account, tenant, customer
 
 **Sign-in**:
-One device allowed to reach the User's Brain: enrolled in the User's Cloudflare One organization and paired with the Brain through a stock OpenCode client. Revoking or expiring it ends the Sign-in, never a Session.
+One device allowed to reach the User's Brain: on the User's tailnet under their own login, and paired with the Brain through a stock OpenCode client. Revoking or expiring it ends the Sign-in, never a Session.
 _Avoid_: Login session, session (when meaning authentication)
 
 ### Machines
@@ -33,7 +33,7 @@ A checkout of a Project's repository on its Sandbox, at the same path the Brain'
 _Avoid_: Worktree (when meaning any checkout), clone, mount, project directory
 
 **Control plane**:
-What stands between the User's devices and the Brain: Cloudflare One device enrollment, Access, and the relay Worker that checks a Sign-in and wakes the Brain through its private Sprite URL (ADR 0005). It has no UI of its own; the User works through stock OpenCode clients, and manages Projects and Sandboxes by asking the agent. Fly's own management API is the Sprites API, not the Control plane.
+What stands between the User's devices and the Brain: the relay, a node on the User's tailnet in a Cloudflare Durable Object, which checks the caller's tailnet identity and Sign-in and wakes the Brain through its private Sprite URL (ADR 0006). It has no UI of its own; the User works through stock OpenCode clients, and manages Projects and Sandboxes by asking the agent. Fly's own management API is the Sprites API, not the Control plane.
 _Avoid_: Gateway, Worker (when meaning all of it), backend, dashboard
 
 ### Work

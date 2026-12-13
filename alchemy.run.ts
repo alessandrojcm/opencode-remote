@@ -5,10 +5,9 @@ import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
 import { Stage } from "alchemy/Stage";
 import { brain, brainProviders, SpritesRootToken } from "./infra/brain.ts";
-import { githubAccessConfig, infrastructure } from "./infra/stack.ts";
+import { infrastructure } from "./infra/stack.ts";
 import { rootToken } from "./tooling/sprites-root-token.ts";
 import { nodeExec } from "./tooling/sprites-tokens.ts";
 
@@ -52,26 +51,14 @@ export default Alchemy.Stack(
       );
     }
 
-    const accessTeamDomain = yield* Config.String("ACCESS_TEAM_DOMAIN");
-    const accessOrganizationName = yield* Config.String("ACCESS_ORGANIZATION_NAME");
-    const ownerEmail = yield* Config.String("ACCESS_OWNER_EMAIL");
-    const github = yield* githubAccessConfig;
-
-    const gatewayPostureRuleId = yield* Config.schema(
-      Schema.String.check(Schema.isUUID()),
-      "ACCESS_GATEWAY_POSTURE_ID",
-    );
-
-    const zoneId = yield* Config.String("CLOUDFLARE_ZONE_ID");
+    // The Tailscale login whose devices the relay admits, and the key its node joins with.
+    const tailnetOwner = yield* Config.String("TAILNET_OWNER");
+    const tailscaleAuthKey = yield* Config.Redacted("TAILSCALE_AUTHKEY");
     const deployed = yield* brain.pipe(Effect.provide(sprites));
 
     return yield* infrastructure({
-      accessTeamDomain,
-      accessOrganizationName,
-      ownerEmail,
-      github,
-      gatewayPostureRuleId,
-      zoneId,
+      tailnetOwner,
+      tailscaleAuthKey,
       brainOrigin: deployed.origin,
       brainRelayToken: deployed.relayToken,
       brainPassword: deployed.password,

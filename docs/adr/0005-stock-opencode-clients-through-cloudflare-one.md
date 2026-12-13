@@ -1,6 +1,8 @@
 ---
-status: accepted
+status: superseded by 0006
 ---
+
+> Superseded by [ADR 0006](0006-stock-opencode-clients-through-the-users-tailnet.md) on 2026-12-13: the relay is now a node on the User's tailnet, and Cloudflare One and Access are removed.
 
 # Stock OpenCode clients reach the Brain through Cloudflare One and a relay Worker; the PWA is dropped
 

@@ -9,8 +9,9 @@ The production deployment is one Alchemy stack, [`alchemy.run.ts`](../../alchemy
 - the Brain's `sbx-` child token and the relay's proxy-only token;
 - the OpenCode password (`Alchemy.Random`);
 - host setup, the agents-config sync and the runtime release on the Brain;
-- the relay Worker and Access ([infra](../../infra/README.md)), whose `BRAIN_ORIGIN`,
-  `BRAIN_RELAY_TOKEN` and `BRAIN_PASSWORD` come straight from the resources above.
+- the tailnet relay Worker ([infra](../../infra/README.md), [ADR 0006](../../docs/adr/0006-stock-opencode-clients-through-the-users-tailnet.md)),
+  whose `BRAIN_ORIGIN`, `BRAIN_RELAY_TOKEN` and `BRAIN_PASSWORD` come straight from the resources
+  above.
 
 The stack creates no Sandbox: Project Sandboxes are the Brain's own, created from the template.
 Alchemy state replaces any ownership marker or local state file. The code lives in
@@ -21,22 +22,26 @@ operations and scripts the actions run over the `sprite` CLI).
 
 CI deploys on every verified push to `main`, on the first of each month and on
 `workflow_dispatch` (`.github/workflows/deploy-brain.yml`, the **Deploy** workflow). It applies every
-plan unattended, Worker and Access changes included. The run:
+plan unattended, Worker changes included. The run:
 
-1. Builds the checked-out commit (only while it is still `main`'s head).
+1. Builds the checked-out commit (only while it is still `main`'s head), including the relay's
+   Tailscale engine with the pinned Go.
 2. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
    that bumps the pin waits for `fs-agent-release.yml` to publish it.
 3. Runs `alchemy deploy --stage production --yes`, the only step that sees a secret.
 
 The `sprites-admin` environment (deployment branch `main`) holds:
 
-| Name                    | Kind     | What                                                                                   |
-| ----------------------- | -------- | -------------------------------------------------------------------------------------- |
-| `SPRITES2_ROOT_TOKEN`   | secret   | The Sprites 2 root token: creates the Brain Sprite and mints its tokens                |
-| `CLOUDFLARE_API_TOKEN`  | secret   | Alchemy's Cloudflare credentials; it also finds the state store with it                |
-| `ACCESS_OWNER_EMAIL`    | secret   | A secret only so public workflow logs mask it                                          |
-| `CLOUDFLARE_ACCOUNT_ID` | variable |                                                                                        |
-| `CLOUDFLARE_ZONE_ID` …  | variable | The other non-secret stack inputs ([infra](../../infra/README.md#provisioning-inputs)) |
+| Name                    | Kind     | What                                                                                |
+| ----------------------- | -------- | ----------------------------------------------------------------------------------- |
+| `SPRITES2_ROOT_TOKEN`   | secret   | The Sprites 2 root token: creates the Brain Sprite and mints its tokens             |
+| `CLOUDFLARE_API_TOKEN`  | secret   | Alchemy's Cloudflare credentials; it also finds the state store with it             |
+| `TAILSCALE_AUTHKEY`     | secret   | A reusable, pre-approved Tailscale auth key for the relay node                      |
+| `TAILNET_OWNER`         | secret   | The Tailscale login the relay admits; a secret only so public workflow logs mask it |
+| `CLOUDFLARE_ACCOUNT_ID` | variable |                                                                                     |
+
+The `ACCESS_*` and `CLOUDFLARE_ZONE_ID` entries from the Cloudflare One design are no longer read
+and can be deleted once the switch has deployed.
 
 The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
 
@@ -45,13 +50,13 @@ The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
 
 | Permission                                                  | Scope                    | Why                                                                                        |
 | ----------------------------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------ |
-| Workers Scripts: Edit                                       | Account                  | The relay Worker, its settings and custom domain, and the state store's preview Worker     |
-| Access: Apps and Policies: Edit                             | Account                  | The relay and device-enrollment apps and their policies                                    |
-| Access: Organizations, Identity Providers, and Groups: Edit | Account                  | The Access organization settings                                                           |
+| Workers Scripts: Edit                                       | Account                  | The relay Worker, its settings and Durable Object, and the state store's preview Worker    |
+| Access: Apps and Policies: Edit                             | Account                  | Deleting the Cloudflare One design's apps and policies (first tailnet deploy only)         |
+| Access: Organizations, Identity Providers, and Groups: Edit | Account                  | The Cloudflare One design's Organization resource (first tailnet deploy only)              |
 | Access: Organizations: Edit                                 | Account                  | Granted alongside the combined permission above; whether either alone suffices is untested |
 | Secrets Store: Read and **Edit**                            | Account                  | Finding the state store's token; Edit is needed to bind it into the preview Worker         |
 | Account Settings: Read                                      | Account                  | Account lookups                                                                            |
-| Zone: Read                                                  | Zone `alessandrojcm.dev` | Zone lookups for the custom domain                                                         |
+| Zone: Read                                                  | Zone `alessandrojcm.dev` | Detaching the old custom domain (first tailnet deploy only)                                |
 
 In CI Alchemy has no cached state-store credentials, so it reads the store's auth token through
 a short-lived preview Worker bound to the Secrets Store secret. With Secrets Store Read only, that

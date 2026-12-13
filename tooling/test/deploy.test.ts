@@ -165,6 +165,7 @@ function runtimeFixture() {
     "sprites-api",
     "fs-agent",
     "worker",
+    "tailnet",
   ]) {
     const directory = path.join(root, workspace);
     mkdirSync(path.join(directory, "src"), { recursive: true });
@@ -206,6 +207,9 @@ test("Brain runtime staging contains emitted code and manifests, never source or
   expect(existsSync(path.join(staged, ".env"))).toBe(false);
   expect(existsSync(path.join(staged, "node_modules"))).toBe(false);
   expect(existsSync(path.join(staged, "worker", "src"))).toBe(false);
+  // The relay's Tailscale engine is a manifest only; its Go sources and WASM never ship.
+  expect(existsSync(path.join(staged, "tailnet", "package.json"))).toBe(true);
+  expect(existsSync(path.join(staged, "tailnet", "src"))).toBe(false);
 });
 
 test("host setup reruns when its scripts or pinned versions change", () => {

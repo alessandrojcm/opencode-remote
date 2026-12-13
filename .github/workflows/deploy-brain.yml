@@ -1,6 +1,6 @@
 # Deploys the whole production stack (alchemy.run.ts, ticket 73) after every verified push to main:
 # the Brain Sprite, its Sprites tokens and password, host setup, the agents-config sync, the Brain
-# runtime, and the relay Worker and Access. The monthly run renews Sprites tokens before they
+# runtime, and the tailnet relay Worker. The monthly run renews Sprites tokens before they
 # expire. Every plan is applied unattended. Secrets live only in the `sprites-admin` environment
 # (deployment branches: main) and reach only the deploy step; this workflow never runs on
 # `pull_request`, and a `workflow_run` from a pull request's check is skipped.
@@ -65,7 +65,8 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           version: 2026.10.13 # as check.yml
-          install_args: node pnpm
+          # Go builds the relay's Tailscale engine (tailnet/) during `pnpm run build`.
+          install_args: node pnpm go
       - name: Install the pinned Sprites CLI (checksum-verified)
         env:
           SPRITE_CLI_VERSION: 2026-09-02
@@ -94,10 +95,6 @@ jobs:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          CLOUDFLARE_ZONE_ID: ${{ vars.CLOUDFLARE_ZONE_ID }}
-          ACCESS_TEAM_DOMAIN: ${{ vars.ACCESS_TEAM_DOMAIN }}
-          ACCESS_ORGANIZATION_NAME: ${{ vars.ACCESS_ORGANIZATION_NAME }}
-          ACCESS_OWNER_EMAIL: ${{ secrets.ACCESS_OWNER_EMAIL }}
-          ACCESS_GITHUB_IDP_ID: ${{ vars.ACCESS_GITHUB_IDP_ID }}
-          ACCESS_GATEWAY_POSTURE_ID: ${{ vars.ACCESS_GATEWAY_POSTURE_ID }}
+          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+          TAILNET_OWNER: ${{ secrets.TAILNET_OWNER }}
         run: pnpm exec alchemy deploy --stage production --yes --no-input

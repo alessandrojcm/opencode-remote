@@ -2,8 +2,8 @@
 
 An embedded OpenCode V2 Brain on a Sprite, a Sandbox Sprite per Project, and a Cloudflare
 Control plane in front. There is no product UI: the User works through the stock OpenCode
-apps, reaching the Brain through Cloudflare One, Access and a relay Worker
-([ADR 0005](docs/adr/0005-stock-opencode-clients-through-cloudflare-one.md)). See the
+apps, reaching the Brain through a relay on the User's Tailscale tailnet
+([ADR 0006](docs/adr/0006-stock-opencode-clients-through-the-users-tailnet.md)). See the
 [spec](.scratch/remote-opencode/spec.md) and
 [delivery backlog](.scratch/remote-opencode/delivery.md).
 
@@ -26,12 +26,13 @@ required. Existing Fly/fnox mise entries remain for research.
 
 | Directory                           | Responsibility                                                          |
 | ----------------------------------- | ----------------------------------------------------------------------- |
-| [`worker/`](worker/README.md)       | Control plane gateway in workerd                                        |
+| [`worker/`](worker/README.md)       | Control plane: the tailnet relay Worker and its Durable Object          |
+| [`tailnet/`](tailnet/README.md)     | Vendored tailnet-do: a Tailscale node in a Durable Object (Go to WASM)  |
 | [`brain/`](brain/README.md)         | Loopback Node server; future embedded OpenCode/runtime                  |
 | [`fs-agent/`](fs-agent/README.md)   | Public, self-contained Sandbox filesystem agent and shared RPC contract |
 | [`contracts/`](contracts/README.md) | Runtime-neutral Effect schemas; emitted ESM and declarations            |
 | [`sprites/`](sprites/README.md)     | Shared Sprites Effect service and Node/workerd transport verification   |
-| `tooling/`                          | Dependency alignment checks, smoke tests and JWT fixtures               |
+| `tooling/`                          | Dependency alignment checks, smoke tests and deployment tooling         |
 | `infra/`                            | Reserved for the Cloudflare Alchemy stack in ticket 33                  |
 
 Contracts, Sprites and the fs agent build before consumers. Build before tests/typechecks on a fresh
@@ -55,7 +56,7 @@ the product formatter's scope.
 ### Deployment
 
 One Alchemy stack (`alchemy.run.ts`) owns the production Brain Sprite, its Sprites tokens and
-password, host setup, the Brain release, and the relay Worker with its Access configuration. CI's
+password, host setup, the Brain release, and the tailnet relay Worker. CI's
 Deploy workflow applies it on every verified merge to `main` and monthly; Project Sandboxes are
 created by the Brain itself. `deploy:verify` checks the Brain's authenticated API. See
 [deployment](tooling/deploy/README.md) for credentials, recreating the Brain and recovery.
@@ -79,29 +80,19 @@ mise exec -- pnpm exec vp run @remote-opencode/brain#dev
 or configured tasks; `vp run -r build` builds all workspaces. Without a global
 CLI, invoke these through `pnpm exec` or the root scripts.
 
-### Local authentication probe
+### The relay
 
-The Worker's `/api/healthz` verifies production Access JWTs, or signed local
-JWTs on loopback with `GATEWAY_MODE=local`. It returns 503 without configuration
-and 401 for an invalid token. Tests/dev use a deliberately public test key; there is no
-auth-disabled mode. Make a signed local request with:
-
-```sh
-TOKEN=$(mise exec -- node tooling/test/token.ts)
-curl -H "Cf-Access-Jwt-Assertion: $TOKEN" http://localhost:8787/api/healthz
-```
-
-Never trust the test issuer/key in production. The gateway now exposes a
-hand-written, Project-scoped relay; see [Worker routing](worker/README.md) and
-[production provisioning](infra/README.md). OAuth/Preview/recovery methods remain
-denied until their feature tickets implement them. The Brain's
-loopback `/healthz` is only liveness, not an OpenCode server.
+The Worker is the relay: a Tailscale node on the User's tailnet in a Durable Object, built on the
+vendored [`tailnet/`](tailnet/README.md) package, that admits the owner's devices and forwards to
+the Brain ([ADR 0006](docs/adr/0006-stock-opencode-clients-through-the-users-tailnet.md),
+[Worker](worker/README.md), [production provisioning](infra/README.md)). It has no local dev
+server; building it needs the Go toolchain pinned in `mise.toml`. The Brain's loopback `/healthz`
+is only liveness, not an OpenCode server.
 
 ## Verification and CI
 
-GitHub Actions installs Node/pnpm through mise, installs from `pnpm-lock.yaml`
-and runs `pnpm run verify`: workerd handlers, JWT rejection
-cases, Brain handlers, the built Brain over Node HTTP, emitted contract
+GitHub Actions installs Node, pnpm and Go through mise, installs from `pnpm-lock.yaml`
+and runs `pnpm run verify`: the relay's policy in workerd, Brain handlers, the built Brain over Node HTTP, emitted contract
 consumption, authenticated embedded OpenCode on Node and a deliberate
 OpenCode/client mismatch. Production-only Alchemy plan/deploy commands are
 configured, but no live deployment has been performed for ticket 33 yet.

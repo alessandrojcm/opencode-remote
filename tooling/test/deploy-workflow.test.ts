@@ -89,17 +89,16 @@ describe("Deploy workflow", () => {
     expect(deploy?.env?.SPRITES2_ROOT_TOKEN).toBe("${{ secrets.SPRITES2_ROOT_TOKEN }}");
     expect(deploy?.env?.CLOUDFLARE_API_TOKEN).toBe("${{ secrets.CLOUDFLARE_API_TOKEN }}");
     expect(deploy?.env?.CLOUDFLARE_ACCOUNT_ID).toBe("${{ vars.CLOUDFLARE_ACCOUNT_ID }}");
+    expect(deploy?.env?.TAILSCALE_AUTHKEY).toBe("${{ secrets.TAILSCALE_AUTHKEY }}");
     // Public-repository logs show step environments; a secret is masked there.
-    expect(deploy?.env?.ACCESS_OWNER_EMAIL).toBe("${{ secrets.ACCESS_OWNER_EMAIL }}");
+    expect(deploy?.env?.TAILNET_OWNER).toBe("${{ secrets.TAILNET_OWNER }}");
+    expect(Object.keys(deploy?.env ?? {}).filter((name) => name.startsWith("ACCESS_"))).toEqual([]);
+  });
 
-    for (const input of [
-      "CLOUDFLARE_ZONE_ID",
-      "ACCESS_TEAM_DOMAIN",
-      "ACCESS_ORGANIZATION_NAME",
-      "ACCESS_GITHUB_IDP_ID",
-      "ACCESS_GATEWAY_POSTURE_ID",
-    ])
-      expect(deploy?.env?.[input]).toBe(`\${{ vars.${input} }}`);
+  test("the toolchain includes Go, which builds the relay's Tailscale engine", () => {
+    const setup = steps.find((step) => step.uses === "jdx/mise-action@v3");
+
+    expect(setup?.with?.install_args?.split(/\s+/)).toContain("go");
   });
 
   test("the build and the fs agent gate run before the deploy, and the gate is never skipped", () => {
