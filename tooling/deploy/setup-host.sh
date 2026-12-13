@@ -133,6 +133,21 @@ if [[ "$ROLE" == brain ]]; then
     exit 1
   }
 
+  # OpenCode's Claude agent provider spawns the Claude Code CLI as a
+  # Brain-local process, so the pinned CLI must be reachable on the Brain
+  # Service's PATH (~/.local/bin first, see start-brain.sh) out of the box.
+  # The npm package's postinstall copies the matching native binary into
+  # place over its placeholder; allow exactly that install script rather
+  # than relying on npm's install-script defaults.
+  claude_code_version="2.1.346"
+  npm install --global --prefix "$local_dir" \
+    --allow-scripts=@anthropic-ai/claude-code \
+    "@anthropic-ai/claude-code@$claude_code_version"
+  [[ "$(claude --version)" == "$claude_code_version (Claude Code)" ]] || {
+    echo "Claude Code CLI version verification failed" >&2
+    exit 1
+  }
+
 fi
 
 if [[ "$ROLE" == brain || "$ROLE" == sandbox ]]; then

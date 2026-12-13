@@ -206,7 +206,9 @@ checksum-verified official Node archive under `~/.local`, a pinned pnpm npm pack
 marked `PATH` region in `~/.bashrc`. It symlinks the pinned Node, npm and npx into `~/.local/bin`.
 It installs `fnox` and `ast-grep@0.51.0` through a signature-verified official mise installer and
 links `ast-grep` into `~/.local/bin`. Brain setup installs and verifies `@opencode/cli` at the
-supplied version; Sandbox setup (used by live-test fixtures) installs GitButler CLI 0.22.3 through
+supplied version and the pinned Claude Code CLI (`@anthropic-ai/claude-code`, with only its
+native-binary postinstall allowed) into `~/.local/bin`, so OpenCode's Claude agent provider finds
+`claude` on the Brain Service's PATH out of the box; Sandbox setup (used by live-test fixtures) installs GitButler CLI 0.22.3 through
 its official signature-verifying installer. Its installs are idempotent, and it skips nothing on
 the base image.
 

@@ -351,6 +351,19 @@ test("shell quoting preserves hostile punctuation as data", () => {
   expect(execFileSync("sh", ["-c", `printf %s ${quote(value)}`], { encoding: "utf8" })).toBe(value);
 });
 
+test("Brain host setup installs the pinned Claude Code CLI onto the Brain PATH", () => {
+  // OpenCode's Claude agent provider spawns `claude` as a Brain-local process, so host setup
+  // must put the pinned CLI in ~/.local/bin (first on the Brain Service's PATH) for the Brain
+  // role only — and must not let npm's install-script defaults skip its native-binary copy.
+  const script = readFileSync(path.resolve("tooling/deploy/setup-host.sh"), "utf8");
+
+  expect(script).toContain('"@anthropic-ai/claude-code@$claude_code_version"');
+  expect(script).toContain("--allow-scripts=@anthropic-ai/claude-code");
+  expect(script).toContain('claude_code_version="2.1.346"');
+  expect(script).toContain('"$claude_code_version (Claude Code)"');
+  expect(script).toContain('if [[ "$ROLE" == brain ]]; then');
+});
+
 test("remote setup scripts reject invalid invocations before touching the host", () => {
   for (const [script, args] of [
     ["setup-host.sh", ["wrong-role", "26.12.0", "12.14.0", "2.1.2"]],
