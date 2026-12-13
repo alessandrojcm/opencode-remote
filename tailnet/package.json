@@ -1,0 +1,15 @@
+{
+  "name": "@remote-opencode/tailnet",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Vendored tailnet-do: a Tailscale node in a Cloudflare Durable Object, with a streaming HTTPS reverse proxy",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "build": "sh scripts/build.sh",
+    "test:go": "sh scripts/test-go.sh"
+  }
+}

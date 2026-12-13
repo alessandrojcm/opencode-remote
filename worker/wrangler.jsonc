@@ -5,7 +5,12 @@
   "compatibility_date": "2026-10-18",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
-  // Outbound URLs contain OpenCode's auth_token. Do not persist automatic URL traces.
+  // The relay node; see src/index.ts. infra/stack.ts declares the same binding and schedule.
+  "durable_objects": { "bindings": [{ "name": "NODE", "class_name": "RelayNode" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayNode"] }],
+  "triggers": { "crons": ["* * * * *"] },
+  "vars": { "TS_HOSTNAME": "opencode" },
+  // The relay logs only its own credential-safe lines.
   "observability": {
     "enabled": true,
     "logs": { "enabled": true, "invocation_logs": false },

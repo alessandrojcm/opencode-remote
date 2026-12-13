@@ -6,3 +6,4 @@ service = "fnox"
 
 [secrets]
 SPRITES2_TOKEN= { provider = "keychain", value = "SPRITES2_TOKEN", description = "Sprites 2" }
+TAILSCALE_AUTHKEY= { provider = "keychain", value = "TAILSCALE_KEY" }

@@ -102,3 +102,12 @@ was built natively on a disposable Sprite (buildah) and pushed to an anonymous, 
 2. Copy the run summary's reference into `BaseImage.ref` in a small PR.
 3. Recreate `sbx-template` from the pin ([infra](../../../infra/README.md#base-image)).
 4. Decide on the Brain move for `brain-dogfood`/`sbx-dogfood` (same section). Not done here.
+
+### 2026-12-12: template moved to the pin
+
+Manual step 3 done. `sbx-template` (stock `ghcr.io/superfly/s2-default`, created 2026-12-09, no
+Sandboxes forked from it) was destroyed and recreated by `sprites-tokens.ts setup` from
+`sha-700f6a37f9f1@sha256:2ed8e586…`; the API reads that image back with the Sandbox label, and a
+second `setup` reported nothing to do. The image pulls anonymously from GHCR (step 1). `brain-main`
+was already created from the pin by the stack (step 4). The template is built and checkpointed on
+the first Project creation.

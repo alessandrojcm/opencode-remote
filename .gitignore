@@ -13,3 +13,6 @@ build/
 .dev.vars
 .alchemy/
 worker/worker-configuration.d.ts
+
+# tear property-test failure records
+.tear-failures/

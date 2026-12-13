@@ -1,119 +1,69 @@
-import { Health } from "@remote-opencode/contracts";
-import { Context, Effect, Layer, Redacted } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { AccessJwt, AccessKeys } from "./access-jwt.ts";
-import { BrainRelay, GatewayError, OpenCodeUnauthorized } from "./brain-relay.ts";
+import { TailnetObject, type Tailnet, type TailnetOptions } from "@remote-opencode/tailnet";
+import { Effect, Layer } from "effect";
+import { decide, RelayConfig, relaySettings } from "./relay-policy.ts";
 
-/** The bindings workerd passes to this invocation's `fetch`; provided per request. */
-export class WorkerEnv extends Context.Service<WorkerEnv, Env>()("@remote-opencode/WorkerEnv") {}
-
-const noStore = { "Cache-Control": "no-store" } as const;
-
-const failure = (status: number, text: string) =>
-  Effect.succeed(HttpServerResponse.text(text, { status, headers: noStore }));
-
-const gatewayMessages = new Map([
-  [404, "Not found"],
-  [502, "Brain unavailable"],
-]);
-
-/** The one mapping from authentication and relay failures to non-cacheable responses. */
-const respondToFailures = Effect.catchTags({
-  Unauthorized: () => failure(401, "Unauthorized"),
-  AuthUnconfigured: () => failure(503, "Authentication unavailable"),
-  CredentialRejected: () =>
-    HttpServerResponse.schemaJson(OpenCodeUnauthorized)(
-      OpenCodeUnauthorized.make({ message: "Authentication required" }),
-      { status: 401, headers: noStore },
-    ).pipe(Effect.orDie),
-  GatewayError: ({ status }: GatewayError) =>
-    failure(status, gatewayMessages.get(status) ?? "Request unavailable"),
-});
-
-/** Selects production verification unless an explicitly local, loopback request uses the test key. */
-const verifyJwt = Effect.fn("Worker.verifyJwt")(function* (
-  request: HttpServerRequest.HttpServerRequest,
-) {
-  const env = yield* WorkerEnv;
-  const host = new URL(request.originalUrl, "http://localhost").hostname;
-  const local = env.GATEWAY_MODE === "local" && ["localhost", "127.0.0.1", "[::1]"].includes(host);
-
-  const layer = local
-    ? AccessJwt.layerLocal(
-        env.LOCAL_JWT_ISSUER ?? "",
-        env.LOCAL_JWT_AUDIENCE ?? "",
-        env.LOCAL_JWT_JWKS ?? "",
-      )
-    : AccessJwt.layer(env.ACCESS_TEAM_DOMAIN ?? "", env.ACCESS_AUDIENCE ?? "");
-
-  const auth = yield* AccessJwt.pipe(Effect.provide(layer));
-  yield* auth.verify(request.headers["cf-access-jwt-assertion"] ?? "");
-});
-
-const healthRoute = HttpRouter.route("GET", "/api/healthz", (request) =>
-  Effect.gen(function* () {
-    if (new URL(request.originalUrl, "http://worker.invalid").pathname !== "/api/healthz")
-      return yield* new GatewayError({ status: 404 });
-    yield* verifyJwt(request);
-
-    return yield* HttpServerResponse.schemaJson(Health)(
-      { service: "worker", status: "ok" },
-      { headers: noStore },
-    );
-  }).pipe(respondToFailures),
-);
-
-/** Every other path, `/` included, goes to the Brain once Access and OpenCode's credential pass. */
-const relayRequest = Effect.fn("Worker.relay")(function* (
-  request: HttpServerRequest.HttpServerRequest,
-) {
-  yield* verifyJwt(request);
-  const env = yield* WorkerEnv;
-
-  if (!env.BRAIN_ORIGIN || !env.BRAIN_RELAY_TOKEN || !env.BRAIN_PASSWORD)
-    return yield* new GatewayError({ status: 503 });
-  const web = yield* HttpServerRequest.toWeb(request);
-
-  const relay = yield* BrainRelay.pipe(
-    Effect.provide(
-      BrainRelay.layer({
-        origin: env.BRAIN_ORIGIN,
-        // Proxy-only: it opens the Brain's private URL and nothing else.
-        token: Redacted.make(env.BRAIN_RELAY_TOKEN),
-        password: Redacted.make(env.BRAIN_PASSWORD),
-      }),
-    ),
-  );
-
-  const response = yield* relay.relay(web);
-
-  return HttpServerResponse.raw(response, { status: response.status });
-}, respondToFailures);
-
-const relayRoute = HttpRouter.route("*", "*", relayRequest);
+/** One relay node per deployment; the cron trigger and every caller use this name. */
+const NODE_NAME = "main";
 
 /**
- * Built once per isolate. `env` only arrives with each invocation, so routes read it from
- * `WorkerEnv`, which the adapter below provides as the request's context. Only public Access
- * keys outlive a request; assertions and credential decisions never do. Exact path matching
- * keeps `/api/healthz` from also answering `/API/healthz/`, which is relayed instead.
+ * The node's tag, defined in the tailnet policy's `tagOwners`. A tagged node is no user's device,
+ * so `decide` never admits it, and its node key does not expire.
  */
-export const { handler } = HttpRouter.toWebHandler(
-  HttpRouter.addAll([healthRoute, relayRoute]).pipe(
-    // Built with the handler, so Access public keys are reused across this isolate's requests.
-    Layer.provideMerge(AccessKeys.layer),
-  ),
-  {
-    disableLogger: true,
-    routerConfig: {
-      caseSensitive: true,
-      ignoreTrailingSlash: false,
-      ignoreDuplicateSlashes: false,
-    },
-  },
-);
+const RELAY_TAG = "tag:opencode-relay";
 
-// effect-boundary: the Workers fetch export
+/** The engine's own lines worth keeping: the proxy's per-request line and certificate events. */
+const kept = /^(proxy|https):/;
+
+/**
+ * The relay: a Tailscale node on the User's tailnet that serves OpenCode's API on
+ * `https://<TS_HOSTNAME>.<tailnet>.ts.net` and forwards to the Brain's private Sprite URL
+ * (ADR 0006). `@remote-opencode/tailnet` keeps the node in memory with an alarm and its Tailscale
+ * state in this object's storage; `decide` admits or refuses each request.
+ */
+// effect-boundary: a Durable Object class whose tailnet-do base calls Promise-returning hooks
+export class RelayNode extends TailnetObject<Env> {
+  override tailnetOptions(): TailnetOptions {
+    return {
+      authKey: this.env.TS_AUTHKEY,
+      hostname: this.env.TS_HOSTNAME,
+      controlURL: this.env.TS_CONTROL_URL,
+      tags: [RELAY_TAG],
+      onLog: (line) => {
+        if (kept.test(line)) console.log(line);
+      },
+    };
+  }
+
+  override async onTailnet(tailnet: Tailnet) {
+    const config = Layer.succeed(RelayConfig, relaySettings(this.env));
+
+    const https = tailnet.proxyHTTPS(443, (head, who) =>
+      Effect.runPromise(decide(head, who).pipe(Effect.provide(config))),
+    );
+
+    https.ready.then(
+      (cert) => console.log(`https: serving ${cert.domain}, certificate expires ${cert.expiry}`),
+      (error: Error) => console.log(`https: not ready: ${error.message}`),
+    );
+  }
+}
+
+/**
+ * The Worker has no route: the cron trigger starts the relay node after a deploy or an eviction,
+ * and logs its state. Requests reach the node over the tailnet, never through `fetch`.
+ */
+// effect-boundary: the Workers fetch and scheduled exports
 export default {
-  fetch: (request, env) => handler(request, Context.make(WorkerEnv, env)),
+  fetch: () => new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } }),
+  scheduled: async (_controller, env) => {
+    const status = await env.NODE.getByName(NODE_NAME).tailnetStatus();
+
+    console.log(
+      JSON.stringify({
+        relay: status.state,
+        certExpiry: status.certExpiry ?? null,
+        certError: status.certError ?? null,
+      }),
+    );
+  },
 } satisfies ExportedHandler<Env>;

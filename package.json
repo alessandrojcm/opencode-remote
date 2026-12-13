@@ -16,12 +16,13 @@
     "pair": "node tooling/pair.ts",
     "typecheck": "vp run --filter '!remote-opencode' typecheck && tsc -p tooling/tsconfig.json && pnpm run lint:effect",
     "test": "vp test run",
+    "test:go": "pnpm --filter @remote-opencode/tailnet test:go",
     "check": "vp check",
     "lint": "vp lint",
     "lint:effect": "node tooling/lint-effect.ts",
     "format": "vp fmt --write",
     "format:check": "vp fmt --check",
-    "verify": "pnpm run check:versions && pnpm run build && pnpm run typecheck && pnpm run test && pnpm run check",
+    "verify": "pnpm run check:versions && pnpm run build && pnpm run typecheck && pnpm run test && pnpm run test:go && pnpm run check",
     "sprites:tokens": "node tooling/sprites-tokens.ts"
   },
   "dependencies": {
@@ -37,7 +38,6 @@
     "@remote-opencode/sprites": "workspace:*",
     "@types/node": "26.6.6",
     "alchemy": "2.0.0-beta.87",
-    "jose": "6.2.15",
     "miniflare": "5.20261012.1-beta",
     "typescript": "7.0.2",
     "uqr": "0.1.3",
