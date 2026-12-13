@@ -1,0 +1,81 @@
+{
+  "cli_version": "0.12.3-nightly.202610290619.38ef30056",
+  "checkpoint_id": "01M9RVTFXHP557PDVNM1C4TW75",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 34,
+  "files_touched": [
+    ".github/workflows/deploy-brain.yml",
+    ".github/workflows/deploy-dogfood.yml",
+    ".scratch/remote-opencode/delivery.md",
+    ".scratch/remote-opencode/issues/28-brain-release-contract.md",
+    ".scratch/remote-opencode/issues/47-release-pipeline-and-emergency-rollback.md",
+    ".scratch/remote-opencode/issues/49-daily-driver-acceptance.md",
+    ".scratch/remote-opencode/issues/52-publish-fs-agent-package.md",
+    ".scratch/remote-opencode/issues/55-product-update-detection-and-safe-pwa-activation.md",
+    ".scratch/remote-opencode/issues/70-ci-dogfood-deploys.md",
+    ".scratch/remote-opencode/issues/73-alchemy-owned-deployment.md",
+    ".scratch/remote-opencode/map.md",
+    ".scratch/remote-opencode/research/opencode-auto-update.md",
+    ".scratch/remote-opencode/spec.md",
+    "AGENTS.md",
+    "README.md",
+    "brain/README.md",
+    "brain/src/lifecycle/base-setup.ts",
+    "brain/src/lifecycle/provisioner.ts",
+    "brain/src/server.ts",
+    "brain/test/provisioner.test.ts",
+    "contracts/src/base-image.ts",
+    "docs/fs-agent-releases.md",
+    "docs/product-updates.md",
+    "fnox.toml",
+    "images/base/Dockerfile",
+    "images/base/README.md",
+    "infra/README.md",
+    "package.json",
+    "tooling/dogfood.ts",
+    "tooling/dogfood/README.md",
+    "tooling/dogfood/agents-config.ts",
+    "tooling/dogfood/bootstrap.ts",
+    "tooling/dogfood/setup-host.sh",
+    "tooling/dogfood/setup-sshd.sh",
+    "tooling/dogfood/start-brain.sh",
+    "tooling/pair.ts",
+    "tooling/sprites-tokens.ts",
+    "tooling/test/agents-config.test.ts",
+    "tooling/test/deploy-workflow.test.ts",
+    "tooling/test/dogfood-runtime.test.ts",
+    "tooling/test/dogfood.test.ts",
+    "tooling/test/runtime-install.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 792,
+    "cache_creation_tokens": 1443741,
+    "cache_read_tokens": 134653881,
+    "output_tokens": 211511,
+    "api_call_count": 367
+  },
+  "redaction": {
+    "replacements": 834,
+    "layers": {
+      "betterleaks": 152,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 126,
+      "credentialed_uri": 0,
+      "entropy": 568,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

@@ -1,0 +1,105 @@
+How's the removing of dogfood mentions going
+
+---
+
+How's the removing of dogfood mentions going
+
+---
+
+Yeah do that and rename all the other mentions to dogfood, also we'd have to nuke the sprites I'd say and then have ci/cd recreate them?
+
+---
+
+Sorry what? Why do I have to do all of that?
+
+---
+
+Ah yes, alchemy should be logged with Cloudflare
+
+---
+
+I don't understand why this deployment process so complicated we need to rework it
+
+---
+
+Yeah let's just do that and remove those tickets, why does the brain need a password again? Why can't alchemy own everything?
+
+---
+
+Try again
+
+---
+
+Yes also tell me what secret I need to add on github
+
+---
+
+Is this not ticket 73?
+
+---
+
+Also you have the Cloudflare cli can't you mint this token and at it to github with the cli
+The user quoted the following from earlier in the conversation:
+> sprites-adm
+
+The user made the following comment regarding this quote: Where's this
+
+---
+
+Try again
+
+---
+
+Go on
+
+---
+
+Which permissions does it need
+
+---
+
+How do I open the keychain so I can use fnox throguht ssh
+
+---
+
+Okay done
+
+---
+
+Try now
+
+---
+
+I thought we needed that token in ci? Why would I revoke it?
+
+---
+
+Okay, did you push all of this? Would merging to main have the new flow?
+
+---
+
+Okay make sure there are no findings in entire
+
+---
+
+Done, merge the or and observe ci lmk if there's any problems. If the changeset pr opens approve it
+
+---
+
+Done
+
+---
+
+Yep
+
+---
+
+Okay merge it
+
+---
+
+We only changed readmes dude just merge it
+
+---
+
+Yes
