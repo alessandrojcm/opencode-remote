@@ -351,17 +351,31 @@ test("shell quoting preserves hostile punctuation as data", () => {
   expect(execFileSync("sh", ["-c", `printf %s ${quote(value)}`], { encoding: "utf8" })).toBe(value);
 });
 
-test("Brain host setup installs the pinned Claude Code CLI onto the Brain PATH", () => {
-  // OpenCode's Claude agent provider spawns `claude` as a Brain-local process, so host setup
-  // must put the pinned CLI in ~/.local/bin (first on the Brain Service's PATH) for the Brain
-  // role only — and must not let npm's install-script defaults skip its native-binary copy.
-  const script = readFileSync(path.resolve("tooling/deploy/setup-host.sh"), "utf8");
+test("only Brain host setup installs the pinned Claude Code CLI, then checks its version", () => {
+  // OpenCode's Claude agent provider spawns `claude` as a Brain-local process, so host setup must
+  // put the pinned CLI in ~/.local (first on the Brain Service's PATH), letting npm run that
+  // package's install script, which copies in the native binary. Sandboxes never get it.
+  const lines = readFileSync(path.resolve("tooling/deploy/setup-host.sh"), "utf8").split("\n");
+  const start = lines.indexOf('if [[ "$ROLE" == brain ]]; then');
+  const end = lines.indexOf("fi", start);
 
-  expect(script).toContain('"@anthropic-ai/claude-code@$claude_code_version"');
-  expect(script).toContain("--allow-scripts=@anthropic-ai/claude-code");
-  expect(script).toContain('claude_code_version="2.1.346"');
-  expect(script).toContain('"$claude_code_version (Claude Code)"');
-  expect(script).toContain('if [[ "$ROLE" == brain ]]; then');
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const brainOnly = lines.slice(start + 1, end).join("\n");
+  const elsewhere = [...lines.slice(0, start), ...lines.slice(end + 1)].join("\n");
+
+  const install = brainOnly.search(
+    /npm install --global --prefix "\$local_dir" \\\n\s+--allow-scripts=@anthropic-ai\/claude-code \\\n\s+"@anthropic-ai\/claude-code@\$claude_code_version"\n/,
+  );
+
+  const check = brainOnly.indexOf(
+    '[[ "$(claude --version)" == "$claude_code_version (Claude Code)" ]] || {',
+  );
+
+  expect(brainOnly).toMatch(/^\s+claude_code_version="\d+\.\d+\.\d+"$/m);
+  expect(install).toBeGreaterThan(-1);
+  expect(check).toBeGreaterThan(install);
+  expect(elsewhere).not.toMatch(/claude/i);
 });
 
 test("remote setup scripts reject invalid invocations before touching the host", () => {
