@@ -1,0 +1,67 @@
+{
+  "cli_version": "0.12.3-nightly.202610290619.38ef30056",
+  "checkpoint_id": "01M9RVTJD4FKV925T2XZ1GNR5Z",
+  "strategy": "manual-commit",
+  "branch": "rename-dogfood-to-deploy",
+  "checkpoints_count": 10,
+  "files_touched": [
+    ".github/workflows/deploy-dogfood.yml",
+    "AGENTS.md",
+    "README.md",
+    "brain/README.md",
+    "brain/src/lifecycle/base-setup.ts",
+    "brain/src/lifecycle/provisioner.ts",
+    "brain/src/server.ts",
+    "brain/test/provisioner.test.ts",
+    "contracts/src/base-image.ts",
+    "docs/product-updates.md",
+    "images/base/Dockerfile",
+    "images/base/README.md",
+    "infra/README.md",
+    "package.json",
+    "tooling/dogfood.ts",
+    "tooling/dogfood/README.md",
+    "tooling/dogfood/agents-config.ts",
+    "tooling/dogfood/bootstrap.ts",
+    "tooling/dogfood/setup-host.sh",
+    "tooling/dogfood/setup-sshd.sh",
+    "tooling/dogfood/start-brain.sh",
+    "tooling/pair.ts",
+    "tooling/sprites-tokens.ts",
+    "tooling/test/agents-config.test.ts",
+    "tooling/test/deploy-workflow.test.ts",
+    "tooling/test/dogfood-runtime.test.ts",
+    "tooling/test/dogfood.test.ts",
+    "tooling/test/runtime-install.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 367655,
+    "cache_creation_tokens": 0,
+    "cache_read_tokens": 4322560,
+    "output_tokens": 48301,
+    "api_call_count": 76
+  },
+  "redaction": {
+    "replacements": 2,
+    "layers": {
+      "betterleaks": 0,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 0,
+      "credentialed_uri": 0,
+      "entropy": 2,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

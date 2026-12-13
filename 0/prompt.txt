@@ -1,0 +1,29 @@
+How's the renaming of the dogfood scripts
+
+---
+
+hello
+
+---
+
+Can you debug why Claude code is not starting
+
+---
+
+Can you check why Claude code is not starting
+
+---
+
+The claude that is hanging, how was is installed?
+
+---
+
+Does it have an upgrade path with brew
+
+---
+
+Yes uninstall it
+
+---
+
+It's happening again
