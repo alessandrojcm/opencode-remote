@@ -32,6 +32,7 @@ tailscale --socket="$socket" up --auth-key="$auth_key" --hostname="$hostname" \
   --advertise-tags="$tag"
 
 # Localhost only: Serve's identity headers are trustworthy because nothing else reaches this port.
+# The relay listens on 8080 (RELAY_PORT in src/main.ts).
 tailscale --socket="$socket" serve --bg --https=443 http://127.0.0.1:8080
 
 exec node /app/main.mjs

@@ -251,3 +251,59 @@ test("without settings every request is a 503", async () => {
 
   expect(response.status).toBe(503);
 });
+
+/** Resolves with `value`, or with "timed out" after `ms`. */
+const within = <A>(promise: Promise<A>, ms: number) =>
+  Promise.race([
+    promise,
+    new Promise<"timed out">((resolve) => setTimeout(() => resolve("timed out"), ms)),
+  ]);
+
+test("a Brain response that breaks off mid-stream ends the client's response", async () => {
+  let breakOff = () => {};
+
+  const { origin } = await relayTo((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    response.write("data: first\n\n");
+    breakOff = () => response.socket?.destroy();
+  });
+
+  const response = await fetch(`${origin}/api/event`, { headers: { ...owner, ...password } });
+  const reader = response.body!.getReader();
+
+  await reader.read();
+  breakOff();
+
+  const ended = await within(
+    reader.read().then(
+      ({ done }) => (done ? "ended" : "more data"),
+      () => "errored",
+    ),
+    3000,
+  );
+
+  expect(ended).not.toBe("timed out");
+});
+
+test("a client that hangs up during the Brain's handshake leaves no upstream connection", async () => {
+  let brainSocket: Socket | undefined;
+  let brainClosed = false;
+
+  const { port } = await relayTo(
+    (_request, response) => response.end(),
+    (socket) => {
+      brainSocket = socket;
+      // The relay hanging up arrives as `end`; the fake's half-open socket closes only later.
+      socket.on("end", () => (brainClosed = true));
+      // An upgraded socket starts paused, and a paused socket reports nothing.
+      socket.resume();
+    },
+  );
+
+  const { socket } = await rawUpgrade(port, { ...owner, ...password });
+
+  await until(() => brainSocket !== undefined);
+  socket.destroy();
+  await until(() => brainClosed);
+  expect(brainClosed).toBe(true);
+});

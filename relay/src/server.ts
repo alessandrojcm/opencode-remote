@@ -2,7 +2,7 @@
 import * as http from "node:http";
 // effect-boundary: the proxy's upstream connections to the Brain, on node:https
 import * as https from "node:https";
-import type { Duplex } from "node:stream";
+import { pipeline, type Duplex } from "node:stream";
 import { Effect, Layer, Option, Schema } from "effect";
 import { decide, RelayConfig, type RelaySettings } from "./relay-policy.ts";
 import type { HeaderList, ProxyDecision, TailnetIdentity } from "./types.ts";
@@ -145,9 +145,12 @@ export const createRelayServer = (options: RelayServerOptions) => {
     upstream.on("response", (reply) => {
       response.writeHead(reply.statusCode ?? 502, responseHeaders(reply.rawHeaders).flat());
       response.flushHeaders();
-      reply.pipe(response);
-      reply.on("end", () =>
-        options.log(`proxy: ${forward.label} ${reply.statusCode} ${Date.now() - started}ms`),
+      // pipeline, not pipe: a Brain response that breaks off mid-stream (an SSE stream, say) must
+      // end the client's response too, so the client sees it and reconnects.
+      pipeline(reply, response, (error) =>
+        options.log(
+          `proxy: ${forward.label} ${error ? "interrupted" : reply.statusCode} ${Date.now() - started}ms`,
+        ),
       );
     });
     // Errors can carry the upstream URL, and with it the credential.
@@ -204,7 +207,25 @@ export const createRelayServer = (options: RelayServerOptions) => {
       ["Upgrade", upgrade],
     ]);
 
+    // The client can hang up while the Brain is still answering (waking, say). Server sockets are
+    // half-open, so that arrives as `end` before `close`: either one drops the upstream request,
+    // and any socket it upgrades to later.
+    // A paused socket reports neither, so keep reading it, holding any early bytes for the Brain.
+    const cancel = () => upstream.destroy();
+    const early: Buffer[] = [];
+    const hold = (chunk: Buffer) => void early.push(chunk);
+
+    socket.once("end", cancel);
+    socket.once("close", cancel);
+    socket.on("data", hold);
+
     upstream.on("upgrade", (reply, upstreamSocket, upstreamHead) => {
+      socket.off("end", cancel);
+      socket.off("close", cancel);
+      socket.off("data", hold);
+      socket.pause();
+
+      if (socket.destroyed || socket.readableEnded) return upstreamSocket.destroy();
       upstreamSocket.on("error", () => socket.destroy());
       socket.on("close", () => upstreamSocket.destroy());
       upstreamSocket.on("close", () => socket.destroy());
@@ -219,6 +240,8 @@ export const createRelayServer = (options: RelayServerOptions) => {
       if (upstreamHead.length > 0) socket.write(upstreamHead);
 
       if (head.length > 0) upstreamSocket.write(head);
+
+      for (const chunk of early) upstreamSocket.write(chunk);
       upstreamSocket.pipe(socket);
       socket.pipe(upstreamSocket);
       options.log(`proxy: ${forward.label} 101 ${Date.now() - started}ms`);
@@ -232,10 +255,11 @@ export const createRelayServer = (options: RelayServerOptions) => {
           ["Connection", "close"],
         ]),
       );
-      reply.pipe(socket);
+      pipeline(reply, socket, () => {});
       options.log(`proxy: ${forward.label} ${reply.statusCode} ${Date.now() - started}ms`);
     });
     upstream.on("error", () => {
+      if (socket.destroyed) return;
       options.log(`proxy: ${forward.label} 502 ${Date.now() - started}ms`);
       socket.end(
         rawResponse(502, "Bad Gateway", [["Cache-Control", "no-store"]], "Brain unavailable"),

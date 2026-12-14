@@ -108,7 +108,7 @@ test("the node answers its own health check without a credential or the Brain", 
   const health = responded(await run("/api/healthz"));
 
   expect(health.status).toBe(200);
-  expect(JSON.parse(String(health.body))).toEqual({ service: "worker", status: "ok" });
+  expect(JSON.parse(String(health.body))).toEqual({ service: "relay", status: "ok" });
 });
 
 test("a request without OpenCode's credential gets OpenCode's own 401", async () => {

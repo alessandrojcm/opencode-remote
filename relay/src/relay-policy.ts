@@ -21,7 +21,7 @@ export class RelayConfig extends Context.Service<RelayConfig, Option.Option<Rela
   "@remote-opencode/RelayConfig",
 ) {}
 
-/** The bindings the relay reads, as the Worker receives them. */
+/** The settings the relay reads from its environment (Fly App secrets and Machine env). */
 export interface RelayBindings {
   readonly BRAIN_ORIGIN?: string;
   readonly BRAIN_RELAY_TOKEN?: string;
@@ -88,7 +88,7 @@ const admitted = (who: TailnetIdentity | null, owner: string) =>
   who !== null && who.loginName === owner;
 
 const healthBody = Schema.encodeEffect(Schema.fromJsonString(Health))({
-  service: "worker",
+  service: "relay",
   status: "ok",
 });
 
