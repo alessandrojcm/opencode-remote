@@ -1,0 +1,25 @@
+there is an issue with the master controller, it releases the sandboxed X seconds after a command has been issued but that means the sanbdox goes to sleep and then an SSH command cannot wake it, meanin gthe shell is unresponsive; how can we fix this?
+
+---
+
+you can isnpect the current sandboxes we have and see how that happened
+
+---
+
+ok so it was a test that ran in the sandbox which was not designed to run in a sandbox?
+
+---
+
+okay so can we either rewrite that test so this does not happen again or can we skip it depending on the platform? also make the sandboxes oeprational again as i have some unsaved code there
+
+---
+
+okay so can we either rewrite that test so this does not happen again or can we skip it depending on the platform? also can you check the unsaved code in the sandbox and bring it here
+
+---
+
+okay lets commit this, we'll do a new deployment later adn that should fix the sandbox right?
+
+---
+
+okay do that
