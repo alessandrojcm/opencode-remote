@@ -24,26 +24,31 @@ CI deploys on every verified push to `main`, on the first of each month and on
 `workflow_dispatch` (`.github/workflows/deploy-brain.yml`, the **Deploy** workflow). It applies every
 plan unattended, Worker changes included. The run:
 
-1. Builds the checked-out commit (only while it is still `main`'s head), including the relay's
-   Tailscale engine with the pinned Go.
+1. Builds the checked-out commit (only while it is still `main`'s head), then builds the relay
+   image from `relay/` and pushes it to GHCR as `remote-opencode-relay:sha-<commit>`. The Fly
+   Machine pulls it anonymously, so the package must be public (Packages →
+   `remote-opencode-relay` → Change visibility, once after the first push).
 2. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
    that bumps the pin waits for `fs-agent-release.yml` to publish it.
 3. Runs `alchemy deploy --stage production --yes`, the only step that sees a secret.
 
 The `sprites-admin` environment (deployment branch `main`) holds:
 
-| Name                    | Kind     | What                                                                                |
-| ----------------------- | -------- | ----------------------------------------------------------------------------------- |
-| `SPRITES2_ROOT_TOKEN`   | secret   | The Sprites 2 root token: creates the Brain Sprite and mints its tokens             |
-| `CLOUDFLARE_API_TOKEN`  | secret   | Alchemy's Cloudflare credentials; it also finds the state store with it             |
-| `TAILSCALE_AUTHKEY`     | secret   | A reusable, pre-approved Tailscale auth key for the relay node                      |
-| `TAILNET_OWNER`         | secret   | The Tailscale login the relay admits; a secret only so public workflow logs mask it |
-| `CLOUDFLARE_ACCOUNT_ID` | variable |                                                                                     |
+| Name                            | Kind     | What                                                                                     |
+| ------------------------------- | -------- | ---------------------------------------------------------------------------------------- |
+| `SPRITES2_ROOT_TOKEN`           | secret   | The Sprites 2 root token: creates the Brain Sprite and mints its tokens                  |
+| `CLOUDFLARE_API_TOKEN`          | secret   | Alchemy's Cloudflare credentials; it also finds the state store with it                  |
+| `FLY_API_TOKEN`                 | secret   | A Fly.io org token for the Sprites organization: the relay's App, secrets, Machine       |
+| `TAILSCALE_OAUTH_CLIENT_SECRET` | secret   | A Tailscale OAuth client secret (`auth_keys`, `tag:opencode-relay`) the relay joins with |
+| `TAILNET_OWNER`                 | secret   | The Tailscale login the relay admits; a secret only so public workflow logs mask it      |
+| `CLOUDFLARE_ACCOUNT_ID`         | variable |                                                                                          |
 
 The `ACCESS_*` and `CLOUDFLARE_ZONE_ID` entries from the Cloudflare One design are no longer read
 and can be deleted once the switch has deployed.
 
-The workflow skips until the two secrets and `CLOUDFLARE_ACCOUNT_ID` are set.
+The workflow skips until `SPRITES2_ROOT_TOKEN`, `CLOUDFLARE_API_TOKEN`, `FLY_API_TOKEN`,
+`TAILSCALE_OAUTH_CLIENT_SECRET` and `CLOUDFLARE_ACCOUNT_ID` are set. `TAILSCALE_AUTHKEY` is no
+longer read; its key had expired.
 
 **The Cloudflare deploy token.** `CLOUDFLARE_API_TOKEN` is an account-owned token
 (`remote-opencode-deploy`) with these permissions:

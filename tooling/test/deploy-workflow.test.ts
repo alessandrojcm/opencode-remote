@@ -67,6 +67,8 @@ describe("Deploy workflow", () => {
       "secrets.SPRITES2_ROOT_TOKEN != ''",
       "secrets.CLOUDFLARE_API_TOKEN != ''",
       "vars.CLOUDFLARE_ACCOUNT_ID != ''",
+      "secrets.FLY_API_TOKEN != ''",
+      "secrets.TAILSCALE_OAUTH_CLIENT_SECRET != ''",
     ])
       expect(configured).toContain(input);
     expect(workflow.jobs.deploy.if).toContain("needs.gate.outputs.configured == 'true'");
@@ -85,11 +87,14 @@ describe("Deploy workflow", () => {
 
     expect(withSecrets).toEqual([deploy]);
     expect(JSON.stringify(workflow.jobs.deploy.env ?? {})).not.toContain("secrets.");
-    expect(deploy?.run).toBe("pnpm exec alchemy deploy --stage production --yes --no-input");
+    expect(deploy?.run).toContain("pnpm exec alchemy deploy --stage production --yes --no-input");
     expect(deploy?.env?.SPRITES2_ROOT_TOKEN).toBe("${{ secrets.SPRITES2_ROOT_TOKEN }}");
     expect(deploy?.env?.CLOUDFLARE_API_TOKEN).toBe("${{ secrets.CLOUDFLARE_API_TOKEN }}");
     expect(deploy?.env?.CLOUDFLARE_ACCOUNT_ID).toBe("${{ vars.CLOUDFLARE_ACCOUNT_ID }}");
-    expect(deploy?.env?.TAILSCALE_AUTHKEY).toBe("${{ secrets.TAILSCALE_AUTHKEY }}");
+    expect(deploy?.env?.FLY_API_TOKEN).toBe("${{ secrets.FLY_API_TOKEN }}");
+    expect(deploy?.env?.TAILSCALE_OAUTH_CLIENT_SECRET).toBe(
+      "${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}",
+    );
     // Public-repository logs show step environments; a secret is masked there.
     expect(deploy?.env?.TAILNET_OWNER).toBe("${{ secrets.TAILNET_OWNER }}");
     expect(Object.keys(deploy?.env ?? {}).filter((name) => name.startsWith("ACCESS_"))).toEqual([]);
@@ -99,6 +104,18 @@ describe("Deploy workflow", () => {
     const setup = steps.find((step) => step.uses === "jdx/mise-action@v3");
 
     expect(setup?.with?.install_args?.split(/\s+/)).toContain("go");
+  });
+
+  test("the relay image is built from the build's output, pushed, and deployed by digest", () => {
+    const push = steps.findIndex((step) => step.uses === "docker/build-push-action@v6");
+
+    expect(steps[push]?.with?.context).toBe("relay");
+    expect(steps[push]?.with?.push).toBe(true);
+    expect(index("pnpm run build")).toBeLessThan(push);
+    expect(push).toBeLessThan(index("alchemy deploy"));
+    expect(deploy?.env?.RELAY_IMAGE).toContain("@${{ steps.relay-build.outputs.digest }}");
+    expect(deploy?.run).toMatch(/@sha256:\[a-f0-9\]\{64\}\$/);
+    expect(workflow.jobs.deploy.permissions).toEqual({ contents: "read", packages: "write" });
   });
 
   test("the build and the fs agent gate run before the deploy, and the gate is never skipped", () => {
