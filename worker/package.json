@@ -10,13 +10,10 @@
     "test": "vp test run --config vitest.config.ts"
   },
   "dependencies": {
-    "@remote-opencode/contracts": "workspace:*",
     "@remote-opencode/sprites": "workspace:*",
-    "@remote-opencode/tailnet": "workspace:*",
     "effect": "4.1.0"
   },
   "devDependencies": {
-    "@anomaly/tear": "0.3.1",
     "@cloudflare/vite-plugin": "1.64.0",
     "@cloudflare/vitest-plugin": "1.4.4",
     "typescript": "7.0.2",

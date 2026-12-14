@@ -70,8 +70,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           version: 2026.10.13 # as check.yml
-          # Go builds the relay's Tailscale engine (tailnet/) during `pnpm run build`.
-          install_args: node pnpm go
+          install_args: node pnpm
       - name: Install the pinned Sprites CLI (checksum-verified)
         env:
           SPRITE_CLI_VERSION: 2026-09-02

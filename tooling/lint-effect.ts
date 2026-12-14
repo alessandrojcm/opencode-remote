@@ -11,6 +11,7 @@ export const EFFECT_SOURCES = [
   "sprites-api/src",
   "sprites-api/scripts",
   "worker/src",
+  "relay/src",
   "contracts/src",
 ];
 

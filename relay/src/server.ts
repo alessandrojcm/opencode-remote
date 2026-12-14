@@ -1,4 +1,6 @@
+// effect-boundary: a streaming reverse proxy that splices upgraded sockets, on node:http
 import * as http from "node:http";
+// effect-boundary: the proxy's upstream connections to the Brain, on node:https
 import * as https from "node:https";
 import type { Duplex } from "node:stream";
 import { Effect, Layer, Option, Schema } from "effect";

@@ -3,7 +3,7 @@
 Type: prototype
 Status: claimed
 Blocked by: None
-Branch: `spike/fly-machine-relay`
+Branch: `fly-relay`
 
 ## Question
 
@@ -30,8 +30,11 @@ paused Sprite. A separate Machine only forwards to the Sprite URL, so requests s
 
 ## Shape
 
-- A Fly Machine (`shared-cpu-1x`, 256 MB, always on, one Machine, no public IP or services) runs
-  `tailscaled` with state on a small volume or re-joining from a tagged auth key.
+- A Fly Machine (`shared-cpu-1x`, 256 MB, `lhr`, always on, one Machine, no public IP or services)
+  runs `tailscaled` with its state on a 1 GB volume, so restarts keep the node and its certificate.
+  It joins with a Tailscale OAuth client secret, which the official client accepts as an auth key
+  for tagged nodes and which does not expire. Alchemy's Fly provider owns the App, its secrets and
+  the Machine; the Deploy workflow builds the image and pushes it to GHCR.
 - `tailscale serve` terminates HTTPS on `opencode.<tailnet>.ts.net` with Tailscale's certificate
   and forwards to `127.0.0.1:<port>`. Serve strips client-supplied identity headers and sets
   `Tailscale-User-Login` for user devices only; tagged devices get none, sharees do
@@ -64,10 +67,12 @@ on the Free plan. ([pricing](https://fly.io/docs/about/pricing.md),
 
 ## Open
 
-- Which Fly organization: the personal one on the Free plan shares its $5 with any Sprites there.
-- Deployment: Alchemy has no Fly Machines resource we know of; `flyctl` from the Deploy workflow,
-  or the Machines API, with a Fly token in `sprites-admin`.
-- The auth key: production's relay is stuck in `NeedsLogin`, so the current `TAILSCALE_AUTHKEY`
-  may be expired or used up. Prefer a tagged, reusable, pre-approved key.
+- Organization and region: the Sprites organization (`alessandro-cuppari-sprites-2`), `lhr` (the
+  User is about 15 ms from London; the Sprites API exposes no region).
+- The Sprites root token (`fm2_…`) is refused by Fly's Machines API (401), so CI needs its own
+  `FLY_API_TOKEN`.
+- `TAILSCALE_AUTHKEY` is invalid: Tailscale answered "invalid key: API key … not valid" when a
+  throwaway in-memory node tried it on 2026-12-14. That is why the Durable Object stayed in
+  `NeedsLogin`. Replaced by `TAILSCALE_OAUTH_CLIENT_SECRET`.
 - What leaves the repo once this works: `tailnet/`, `RelayNode`, the relay Worker, and the
   Cloudflare parts of the stack that only it uses. ADR 0006 gets a successor.

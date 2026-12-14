@@ -33,7 +33,7 @@ A checkout of a Project's repository on its Sandbox, at the same path the Brain'
 _Avoid_: Worktree (when meaning any checkout), clone, mount, project directory
 
 **Control plane**:
-What stands between the User's devices and the Brain: the relay, a node on the User's tailnet in a Cloudflare Durable Object, which checks the caller's tailnet identity and Sign-in and wakes the Brain through its private Sprite URL (ADR 0006). It has no UI of its own; the User works through stock OpenCode clients, and manages Projects and Sandboxes by asking the agent. Fly's own management API is the Sprites API, not the Control plane.
+What stands between the User's devices and the Brain: the relay, a node on the User's tailnet on a Fly Machine, which checks the caller's tailnet identity and Sign-in and wakes the Brain through its private Sprite URL (ADR 0007). It has no UI of its own; the User works through stock OpenCode clients, and manages Projects and Sandboxes by asking the agent. Fly's own management API is the Sprites API, not the Control plane.
 _Avoid_: Gateway, Worker (when meaning all of it), backend, dashboard
 
 ### Work

@@ -100,12 +100,6 @@ describe("Deploy workflow", () => {
     expect(Object.keys(deploy?.env ?? {}).filter((name) => name.startsWith("ACCESS_"))).toEqual([]);
   });
 
-  test("the toolchain includes Go, which builds the relay's Tailscale engine", () => {
-    const setup = steps.find((step) => step.uses === "jdx/mise-action@v3");
-
-    expect(setup?.with?.install_args?.split(/\s+/)).toContain("go");
-  });
-
   test("the relay image is built from the build's output, pushed, and deployed by digest", () => {
     const push = steps.findIndex((step) => step.uses === "docker/build-push-action@v6");
 

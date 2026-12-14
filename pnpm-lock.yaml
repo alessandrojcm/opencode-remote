@@ -362,26 +362,15 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  tailnet: {}
-
   worker:
     dependencies:
-      '@remote-opencode/contracts':
-        specifier: workspace:*
-        version: link:../contracts
       '@remote-opencode/sprites':
         specifier: workspace:*
         version: link:../sprites
-      '@remote-opencode/tailnet':
-        specifier: workspace:*
-        version: link:../tailnet
       effect:
         specifier: 4.1.0
         version: 4.1.0
     devDependencies:
-      '@anomaly/tear':
-        specifier: 0.3.1
-        version: 0.3.1(effect@4.1.0)(typescript@7.0.2)(vitest@5.1.0)
       '@cloudflare/vite-plugin':
         specifier: 1.64.0
         version: 1.64.0(@types/node@26.6.6)(@voidzero-dev/vite-plus-core@1.5.0(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(typescript@7.0.2)(yaml@2.9.1))(wrangler@4.151.1(@cloudflare/workers-types@5.20261016.1)(@types/node@26.6.6))

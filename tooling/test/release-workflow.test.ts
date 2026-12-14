@@ -15,7 +15,7 @@ test.each([
   const setup = steps.find((step) => step.uses === "jdx/mise-action@v3");
   const installed = setup?.with?.install_args?.split(/\s+/);
 
-  expect(installed).toEqual(expect.arrayContaining(["node", "pnpm", "ast-grep", "fnox", "go"]));
+  expect(installed).toEqual(expect.arrayContaining(["node", "pnpm", "ast-grep", "fnox"]));
 });
 
 test("fnox selects a pinned CLI archive rather than a Packslip skill artifact", () => {
