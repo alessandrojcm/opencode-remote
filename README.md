@@ -26,8 +26,8 @@ required. Existing Fly/fnox mise entries remain for research.
 
 | Directory                           | Responsibility                                                          |
 | ----------------------------------- | ----------------------------------------------------------------------- |
-| [`worker/`](worker/README.md)       | Control plane: the tailnet relay Worker and its Durable Object          |
-| [`tailnet/`](tailnet/README.md)     | Vendored tailnet-do: a Tailscale node in a Durable Object (Go to WASM)  |
+| [`relay/`](relay/README.md)         | Control plane: the tailnet relay, Tailscale on a Fly Machine            |
+| [`worker/`](worker/README.md)       | workerd test bed for the Sprites client's workerd transport             |
 | [`brain/`](brain/README.md)         | Loopback Node server; future embedded OpenCode/runtime                  |
 | [`fs-agent/`](fs-agent/README.md)   | Public, self-contained Sandbox filesystem agent and shared RPC contract |
 | [`contracts/`](contracts/README.md) | Runtime-neutral Effect schemas; emitted ESM and declarations            |
@@ -56,19 +56,12 @@ the product formatter's scope.
 ### Deployment
 
 One Alchemy stack (`alchemy.run.ts`) owns the production Brain Sprite, its Sprites tokens and
-password, host setup, the Brain release, and the tailnet relay Worker. CI's
+password, host setup, the Brain release, and the relay's Fly Machine. CI's
 Deploy workflow applies it on every verified merge to `main` and monthly; Project Sandboxes are
 created by the Brain itself. `deploy:verify` checks the Brain's authenticated API. See
 [deployment](tooling/deploy/README.md) for credentials, recreating the Brain and recovery.
 
-### Local Worker
-
-Run the gateway Worker locally (the Brain runs separately, for example the deployed Brain):
-
-```sh
-cp worker/.dev.vars.example worker/.dev.vars
-mise exec -- pnpm exec vp -C worker dev --port 8787
-```
+### Local Brain
 
 Run a local Brain with:
 
@@ -82,17 +75,17 @@ CLI, invoke these through `pnpm exec` or the root scripts.
 
 ### The relay
 
-The Worker is the relay: a Tailscale node on the User's tailnet in a Durable Object, built on the
-vendored [`tailnet/`](tailnet/README.md) package, that admits the owner's devices and forwards to
-the Brain ([ADR 0006](docs/adr/0006-stock-opencode-clients-through-the-users-tailnet.md),
-[Worker](worker/README.md), [production provisioning](infra/README.md)). It has no local dev
-server; building it needs the Go toolchain pinned in `mise.toml`. The Brain's loopback `/healthz`
-is only liveness, not an OpenCode server.
+The relay is a Fly Machine running the official Tailscale client: `tailscale serve` terminates
+HTTPS on its MagicDNS name and passes the caller's identity to the relay on localhost, which admits
+the owner's devices and forwards to the Brain
+([ADR 0007](docs/adr/0007-tailnet-relay-on-a-fly-machine.md), [relay](relay/README.md),
+[production provisioning](infra/README.md)). It has no local dev server. The Brain's loopback
+`/healthz` is only liveness, not an OpenCode server.
 
 ## Verification and CI
 
-GitHub Actions installs Node, pnpm and Go through mise, installs from `pnpm-lock.yaml`
-and runs `pnpm run verify`: the relay's policy in workerd, Brain handlers, the built Brain over Node HTTP, emitted contract
+GitHub Actions installs Node and pnpm through mise, installs from `pnpm-lock.yaml`
+and runs `pnpm run verify`: the relay's policy and server, Brain handlers, the built Brain over Node HTTP, emitted contract
 consumption, authenticated embedded OpenCode on Node and a deliberate
 OpenCode/client mismatch. Production-only Alchemy plan/deploy commands are
 configured, but no live deployment has been performed for ticket 33 yet.

@@ -1,6 +1,6 @@
 # Deploys the whole production stack (alchemy.run.ts, ticket 73) after every verified push to main:
 # the Brain Sprite, its Sprites tokens and password, host setup, the agents-config sync, the Brain
-# runtime, and the tailnet relay Worker. The monthly run renews Sprites tokens before they
+# runtime, and the relay Machine on Fly (its image is built and pushed here first). The monthly run renews Sprites tokens before they
 # expire. Every plan is applied unattended. Secrets live only in the `sprites-admin` environment
 # (deployment branches: main) and reach only the deploy step; this workflow never runs on
 # `pull_request`, and a `workflow_run` from a pull request's check is skipped.
@@ -37,7 +37,7 @@ jobs:
       sha: ${{ steps.sha.outputs.sha }}
     steps:
       - id: configured
-        run: echo "configured=${{ secrets.SPRITES2_ROOT_TOKEN != '' && secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
+        run: echo "configured=${{ secrets.SPRITES2_ROOT_TOKEN != '' && secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != '' && secrets.FLY_API_TOKEN != '' && secrets.TAILSCALE_OAUTH_CLIENT_SECRET != '' }}" >> "$GITHUB_OUTPUT"
       # Deploy exactly the commit the check verified, and only while it is still main's head: an
       # older commit whose check finished late must not replace a newer release.
       - id: sha
@@ -57,6 +57,11 @@ jobs:
     runs-on: ubuntu-latest
     environment: sprites-admin
     timeout-minutes: 60
+    permissions:
+      contents: read
+      # The relay image goes to GHCR. The package must be public: the Fly Machine pulls it
+      # anonymously (Packages -> remote-opencode-relay -> Change visibility, once).
+      packages: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,8 +70,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           version: 2026.10.13 # as check.yml
-          # Go builds the relay's Tailscale engine (tailnet/) during `pnpm run build`.
-          install_args: node pnpm go
+          install_args: node pnpm
       - name: Install the pinned Sprites CLI (checksum-verified)
         env:
           SPRITE_CLI_VERSION: 2026-09-02
@@ -81,6 +85,33 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # check.yml already ran the full verify on this exact commit; the deploy needs the build.
       - run: pnpm run build
+      - id: relay-image
+        name: Name the relay image
+        env:
+          SHA: ${{ needs.gate.outputs.sha }}
+        run: |
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "repository=ghcr.io/$owner/remote-opencode-relay" >> "$GITHUB_OUTPUT"
+          echo "tag=sha-${SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # relay/dist/main.mjs comes from the build above; the image only copies it.
+      - id: relay-build
+        name: Build and push the relay image
+        uses: docker/build-push-action@v6
+        with:
+          context: relay
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.relay-image.outputs.repository }}:${{ steps.relay-image.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ needs.gate.outputs.sha }}
+          provenance: false
       # The gate is never skipped. A merge that bumps the fs agent pin is published by
       # fs-agent-release.yml alongside this run, so wait (bounded) for that publication; different
       # published bytes or a registry error still fail at once.
@@ -95,6 +126,10 @@ jobs:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-          TAILSCALE_AUTHKEY: ${{ secrets.TAILSCALE_AUTHKEY }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
           TAILNET_OWNER: ${{ secrets.TAILNET_OWNER }}
-        run: pnpm exec alchemy deploy --stage production --yes --no-input
+          RELAY_IMAGE: ${{ steps.relay-image.outputs.repository }}:${{ steps.relay-image.outputs.tag }}@${{ steps.relay-build.outputs.digest }}
+        run: |
+          [[ "$RELAY_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "no relay image digest" >&2; exit 1; }
+          pnpm exec alchemy deploy --stage production --yes --no-input

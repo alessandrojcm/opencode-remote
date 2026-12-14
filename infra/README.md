@@ -1,10 +1,11 @@
-# Production Cloudflare infrastructure
+# Production infrastructure
 
 Alchemy and `@alchemy.run/cloudflare` are pinned at the workspace root (`2.0.0-beta.87`) and Node/pnpm are
 pinned by mise. This directory owns the production-only Alchemy stack in
-[`../alchemy.run.ts`](../alchemy.run.ts): the relay Worker ([ADR 0006](../docs/adr/0006-stock-opencode-clients-through-the-users-tailnet.md)), whose
-Durable Object is a node on the User's tailnet, with its cron trigger and bindings. There is no
-public route, custom domain or Access application.
+[`../alchemy.run.ts`](../alchemy.run.ts): the Brain ([`brain.ts`](brain.ts)) and the relay
+([`relay.ts`](relay.ts), [ADR 0007](../docs/adr/0007-tailnet-relay-on-a-fly-machine.md)), a Fly
+App with its secrets and one Machine that is a node on the User's tailnet. The relay has no public
+route, custom domain or Access application. Cloudflare holds only Alchemy's state store.
 
 Alchemy beta.86 and later declare an `effect` peer of `^4.1.4`, while the workspace pins Effect
 4.1.0 to OpenCode's release; pnpm reports the peer mismatch. The stack's plan test, typecheck and
@@ -135,7 +136,13 @@ the `GitHubOwner` and `OwnerThroughCloudflareOne` policies. The Organization's d
 so its Cloudflare One settings (`allowAuthenticateViaWarp` and the rest) stay as they are. The
 GitHub IdP and the posture rule were referenced by ID and are untouched. The `sprites-admin`
 environment needs `TAILSCALE_AUTHKEY` and `TAILNET_OWNER`; the `ACCESS_*` and `CLOUDFLARE_ZONE_ID`
-inputs are no longer read.
+inputs are no longer read. That deploy ran on 2026-12-13; the node never joined, because the auth
+key had expired.
+
+On 2026-12-14 (ticket 75, ADR 0007) the relay moved to a Fly Machine. The first deploy of that
+change, not yet run, deletes the `Gateway` Worker and its Durable Object and creates the `Relay`
+Fly App, its three secrets and the `RelayMachine`. The `sprites-admin` environment needs
+`FLY_API_TOKEN` and `TAILSCALE_OAUTH_CLIENT_SECRET`; `TAILSCALE_AUTHKEY` is no longer read.
 
 ## Provisioning inputs
 
@@ -143,12 +150,14 @@ Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill
 these values. Use `fnox` or another secret provider instead of `.env` if that
 is your established local workflow. Never commit the populated file.
 
-| Input                                    | Source / handling                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Cloudflare credentials                   | Prefer `mise exec -- pnpm exec alchemy profile edit --add Cloudflare`. The Cloudflare profile stores deployment credentials locally. CI uses `CLOUDFLARE_ACCOUNT_ID` plus `CLOUDFLARE_API_TOKEN`.                                                                                                                                                                                                                  |
-| `TAILNET_OWNER`                          | The Tailscale login whose devices the relay admits (`tailscale status --json`, `User.*.LoginName`). Tagged devices are refused whatever created them. A CI secret, so public logs mask it.                                                                                                                                                                                                                         |
-| `TAILSCALE_AUTHKEY`                      | A reusable, pre-approved Tailscale auth key. Bound as a Worker secret; the node uses it only when its Durable Object holds no Tailscale state (first deploy, or that state lost). Keys expire after at most 90 days, so a lost state after that needs a new key. The node advertises `tag:opencode-relay`, which the tailnet policy must define (`tagOwners`); the key's creator must be an admin or own that tag. |
-| `SPRITES2_ROOT_TOKEN` / `SPRITES2_TOKEN` | The Sprites 2 root token (CI secret / operator fnox). The stack creates the Brain Sprite and mints its tokens with it; it never reaches a Sprite or the Worker. Every Alchemy command on this stack needs it, `alchemy state` included.                                                                                                                                                                            |
+| Input                                    | Source / handling                                                                                                                                                                                                                                                                                          |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare credentials                   | Prefer `mise exec -- pnpm exec alchemy profile edit --add Cloudflare`. The Cloudflare profile stores deployment credentials locally. CI uses `CLOUDFLARE_ACCOUNT_ID` plus `CLOUDFLARE_API_TOKEN`.                                                                                                          |
+| `TAILNET_OWNER`                          | The Tailscale login whose devices the relay admits (`tailscale status --json`, `User.*.LoginName`). Tagged devices are refused whatever created them. A CI secret, so public logs mask it.                                                                                                                 |
+| `TAILSCALE_OAUTH_CLIENT_SECRET`          | A Tailscale OAuth client secret (Settings → Trust credentials) with the `auth_keys` write scope and the tag `tag:opencode-relay`. A Fly App secret; the Machine joins with it only when its volume holds no Tailscale state, and it does not expire. The tailnet policy must define the tag (`tagOwners`). |
+| `FLY_API_TOKEN`                          | A Fly.io org token for the Sprites organization (`fly tokens create org`). Alchemy creates the relay's App, secrets and Machine with it. The Sprites root token is not accepted by the Machines API.                                                                                                       |
+| `RELAY_IMAGE`                            | The relay image, digest-pinned. CI builds `relay/` and pushes it to GHCR; the package must be public.                                                                                                                                                                                                      |
+| `SPRITES2_ROOT_TOKEN` / `SPRITES2_TOKEN` | The Sprites 2 root token (CI secret / operator fnox). The stack creates the Brain Sprite and mints its tokens with it; it never reaches a Sprite or the relay. Every Alchemy command on this stack needs it, `alchemy state` included.                                                                     |
 
 Before the first apply, confirm the Alchemy profile's active account ID. Do not rely on
 historical account identifiers.

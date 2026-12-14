@@ -58,7 +58,7 @@ const workspaces = [
   "sprites-api",
   "fs-agent",
   "worker",
-  "tailnet",
+  "relay",
 ];
 
 /** The production-only install of a staged runtime (`pnpm <args>` in the release directory). */

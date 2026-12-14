@@ -21,7 +21,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           version: 2026.10.13
-          install_args: node pnpm ast-grep fnox go
+          install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - id: pnpm-store
         run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"

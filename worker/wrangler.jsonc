@@ -1,19 +1,9 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "remote-opencode",
+  // Test bed only (see src/index.ts); nothing deploys it.
+  "name": "remote-opencode-test",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-18",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
-  // The relay node; see src/index.ts. infra/stack.ts declares the same binding and schedule.
-  "durable_objects": { "bindings": [{ "name": "NODE", "class_name": "RelayNode" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayNode"] }],
-  "triggers": { "crons": ["* * * * *"] },
-  "vars": { "TS_HOSTNAME": "opencode" },
-  // The relay logs only its own credential-safe lines.
-  "observability": {
-    "enabled": true,
-    "logs": { "enabled": true, "invocation_logs": false },
-    "traces": { "enabled": false },
-  },
 }

@@ -6,7 +6,7 @@ packages:
   - sprites
   - sprites-api
   - sandbox
-  - tailnet
+  - relay
 
 allowBuilds:
   "@parcel/watcher": true

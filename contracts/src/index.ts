@@ -38,6 +38,6 @@ export {
 
 /** Scaffold-only response, not a product RPC contract. */
 export const Health = Schema.Struct({
-  service: Schema.Literals(["brain", "worker"]),
+  service: Schema.Literals(["brain", "relay"]),
   status: Schema.Literal("ok"),
 });

@@ -42,7 +42,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           version: 2026.10.13 # as check.yml
-          install_args: node pnpm ast-grep fnox go
+          install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
       - uses: changesets/action/version@v2
@@ -64,7 +64,7 @@ jobs:
       - uses: jdx/mise-action@v3
         with:
           version: 2026.10.13 # as check.yml
-          install_args: node pnpm ast-grep fnox go
+          install_args: node pnpm ast-grep fnox
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
       - run: pnpm run verify

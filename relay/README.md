@@ -1,0 +1,85 @@
+# Relay
+
+The Control plane is a node on the User's tailnet ([ADR 0007](../docs/adr/0007-tailnet-relay-on-a-fly-machine.md)):
+
+```text
+OpenCode app ─ Tailscale ─ tailscale serve (https://opencode.<tailnet>.ts.net, Fly Machine)
+  ─ relay on 127.0.0.1:8080 ─ HTTPS ─ private Sprite URL ─ Brain
+```
+
+The stock OpenCode clients reach the Brain's full OpenCode API through it. There is no route
+allowlist, no Project authorization at the edge and no product UI.
+
+## The Machine
+
+One always-on Fly Machine (`shared-cpu-1x`, 256 MB, `lhr`) in the Sprites organization, declared by
+the stack ([`infra/relay.ts`](../infra/relay.ts)). It has no public services or addresses.
+`start.sh` starts `tailscaled` (userspace networking) with its state on the volume at
+`/var/lib/tailscale`, joins as `TS_HOSTNAME` tagged `TS_TAG`, configures `tailscale serve` for
+HTTPS on 443 to `127.0.0.1:8080`, and runs the relay. The node joins with
+`TAILSCALE_OAUTH_CLIENT_SECRET` (as `TS_AUTHKEY`) only when the volume holds no state; Tailscale
+accepts an OAuth client secret as an auth key for tagged nodes, and it does not expire.
+
+The image (`Dockerfile`) is `node:26.12.0-alpine` with Tailscale 1.106.5's binaries and the
+self-contained `dist/main.mjs`. The Deploy workflow builds it and pushes it to GHCR.
+
+## Authentication
+
+Each request is decided by `decide` (`src/relay-policy.ts`) before anything reaches the Brain:
+
+1. **The tailnet identity.** `tailscale serve` passes the caller's login in
+   `Tailscale-User-Login`. It strips that header from what clients send and sets it only for user
+   devices, so tagged devices have none. The login must be `TAILNET_OWNER`; anyone else gets 401.
+   The header is trustworthy only because the relay listens on `127.0.0.1`: nothing but Serve can
+   reach it. The tailnet policy also keeps tagged devices from starting connections.
+2. **The OpenCode credential** (`src/opencode-credential.ts`): the Brain password, or the 30-day
+   session token a pairing link issues, sent as Basic `opencode:<secret>` or OpenCode's
+   `auth_token` query (which wins, as in OpenCode). Session tokens are checked like
+   `ServerAuth.verifySession` in `@opencode/server` 2.4.3; re-check that when bumping the OpenCode
+   pin. A missing, wrong, expired or tampered credential gets OpenCode's own 401 body
+   (`UnauthorizedError`) without a Brain request.
+
+Requests OpenCode itself admits without its credential, because it validates their single-use
+code or ticket, skip check 2 but not 1: `GET /auth/connect/<code>` (pairing redemption), ticketed
+`/api/pty/<id>/connect`, `/api/experimental/persistent-pty/<id>/connect` and
+`/api/experimental/client-mcp`, and `OPTIONS` preflights. `GET /api/healthz` is answered by the
+relay itself after check 1.
+
+Missing or malformed settings (`BRAIN_ORIGIN`, `BRAIN_RELAY_TOKEN`, `BRAIN_PASSWORD`,
+`TAILNET_OWNER`) make every request a 503; the relay never runs open.
+
+## Forwarding
+
+A forwarded request goes to `BRAIN_ORIGIN`, the Brain's private Sprite URL (`src/server.ts`):
+
+- the verified OpenCode secret moves to `auth_token` (Fly's proxy owns `Authorization`), and any
+  caller-supplied `auth_token` is replaced; the Sprite bearer, `BRAIN_RELAY_TOKEN`, goes in
+  `Authorization`. It is a child token with only `proxy` on the Brain Sprite
+  ([ticket 64](../.scratch/remote-opencode/issues/64-sprites-2-scoped-tokens.md));
+- cookies, `Tailscale-*`, `cf-*`, `x-forwarded-*`, `forwarded`, `x-real-ip` and `host` headers
+  are dropped, and hop-by-hop headers are the proxy's own;
+- bodies and server-sent events stream both ways, and WebSocket upgrades are spliced through;
+- responses keep the Brain's status and body, lose `Set-Cookie` and are `Cache-Control: no-store`;
+  an unreachable Brain is a bare 502, and nothing is replayed after a failure.
+
+A request to the Sprite URL wakes a paused Brain. The relay logs one line per forwarded request
+(route label, status, duration) and never queries, headers, bodies or upstream errors.
+
+## Pairing
+
+`mise exec -- fnox --no-daemon exec -- pnpm run pair` (`tooling/pair.ts`) asks the Brain for a
+single-use pairing code through its Sprite URL and prints
+`<RELAY_ORIGIN>/auth/connect/<code>` (5 minutes) to paste into the OpenCode app's server field,
+with Tailscale on. `RELAY_ORIGIN` is in `infra/relay-origin.ts`.
+
+## Local commands
+
+```sh
+mise exec -- pnpm --filter @remote-opencode/relay build      # dist/main.mjs
+mise exec -- pnpm --filter @remote-opencode/relay test
+docker build --platform linux/amd64 -t remote-opencode-relay relay   # after build
+```
+
+The tests cover the policy (including a tear property test), and the server against an
+in-process fake Brain: refusals without a Brain request, forwarding, streaming, WebSocket splicing,
+a refused upgrade, an unreachable Brain and missing settings.

@@ -1,5 +1,6 @@
 import * as Alchemy from "alchemy";
 import * as Cloudflare from "@alchemy.run/cloudflare";
+import * as Fly from "@alchemy.run/fly";
 import { SpritesSdk } from "@remote-opencode/sprites";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -38,6 +39,7 @@ export default Alchemy.Stack(
   {
     providers: Layer.mergeAll(
       Cloudflare.providers(),
+      Fly.providers(),
       brainProviders().pipe(Layer.provide(sprites)),
     ),
     state: Cloudflare.state(),
@@ -51,14 +53,17 @@ export default Alchemy.Stack(
       );
     }
 
-    // The Tailscale login whose devices the relay admits, and the key its node joins with.
+    // The relay's image (pushed by the Deploy workflow), the Tailscale login whose devices it
+    // admits, and the OAuth client secret its node joins with.
+    const relayImage = yield* Config.String("RELAY_IMAGE");
     const tailnetOwner = yield* Config.String("TAILNET_OWNER");
-    const tailscaleAuthKey = yield* Config.Redacted("TAILSCALE_AUTHKEY");
+    const tailscaleClientSecret = yield* Config.Redacted("TAILSCALE_OAUTH_CLIENT_SECRET");
     const deployed = yield* brain.pipe(Effect.provide(sprites));
 
     return yield* infrastructure({
+      relayImage,
       tailnetOwner,
-      tailscaleAuthKey,
+      tailscaleClientSecret,
       brainOrigin: deployed.origin,
       brainRelayToken: deployed.relayToken,
       brainPassword: deployed.password,
