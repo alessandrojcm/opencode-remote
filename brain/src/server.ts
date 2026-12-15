@@ -5,6 +5,7 @@ import path from "node:path";
 import { SdkPlugins } from "@opencode/core/plugin/sdk";
 import { Session } from "@opencode/core/session";
 import { SessionRestart } from "@opencode/core/session/execution/restart";
+import { ServerFetch } from "@opencode/server/fetch";
 import { createRoutes } from "@opencode/server/routes";
 import { Global } from "@opencode/util/global";
 import { Health } from "@remote-opencode/contracts";
@@ -66,14 +67,17 @@ export const healthRoute = HttpRouter.route(
 
 /**
  * The Brain's HTTP application: its own routes first, then everything else to `opencode`,
- * the embedded OpenCode server (which enforces Basic auth itself).
+ * the embedded OpenCode server (which enforces Basic auth itself). OpenCode's served-handler
+ * middleware runs in front, as under `opencode serve`: cross-site browser requests get 403, and
+ * CORS admits OpenCode's own clients. Without it the desktop app (`oc://renderer`) cannot reach
+ * the Brain, since `createRoutes` alone answers no preflight.
  */
 export const brainApplication = <E, R>(
   opencode: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
 ) =>
   HttpRouter.toHttpEffect(
     Layer.mergeAll(HttpRouter.addAll([healthRoute]), HttpRouter.add("*", "*", opencode)),
-  );
+  ).pipe(Effect.map(ServerFetch.middleware({})));
 
 const PluginList = Schema.Struct({
   data: Schema.Array(

@@ -1,6 +1,6 @@
 import { NodeHttpServer } from "@effect/platform-node";
 import { ConfigProvider, Effect, FileSystem, Layer, Redacted } from "effect";
-import { HttpClient, HttpServer, HttpServerResponse } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpServer, HttpServerResponse } from "effect/http";
 import { describe, expect, test } from "vite-plus/test";
 import brainPackage from "../package.json" with { type: "json" };
 import { BrainConfigError, brainConfig } from "../src/config.ts";
@@ -8,7 +8,10 @@ import { FS_AGENT_NAME } from "../src/files/sandbox-fs-agent.ts";
 import { brainApplication } from "../src/server.ts";
 
 /** Serves the Brain application in-process on a free port, with a stand-in OpenCode server. */
-const request = (pathname: string) =>
+const request = (
+  pathname: string,
+  init: { method?: "GET" | "OPTIONS"; headers?: Record<string, string> } = {},
+) =>
   Effect.gen(function* () {
     const app = yield* brainApplication(
       Effect.succeed(HttpServerResponse.text("opencode", { status: 418 })),
@@ -17,10 +20,24 @@ const request = (pathname: string) =>
     yield* app.pipe(HttpServer.serveEffect());
 
     const client = yield* HttpClient.HttpClient;
-    const response = yield* client.get(pathname);
 
-    return { status: response.status, body: yield* response.text };
+    const response = yield* client.execute(
+      HttpClientRequest.make(init.method ?? "GET")(pathname, { headers: init.headers ?? {} }),
+    );
+
+    return {
+      status: response.status,
+      body: yield* response.text,
+      allowOrigin: response.headers["access-control-allow-origin"],
+    };
   }).pipe(Effect.scoped, Effect.provide(NodeHttpServer.layerTest), Effect.runPromise);
+
+/** What Chromium sends from the desktop app's renderer to a remote server. */
+const desktop = {
+  Origin: "oc://renderer",
+  "Sec-Fetch-Site": "cross-site",
+  "Sec-Fetch-Mode": "cors",
+};
 
 describe("Brain HTTP application", () => {
   test("serves a schema-encoded health response", async () => {
@@ -31,7 +48,34 @@ describe("Brain HTTP application", () => {
   });
 
   test("hands every other path to the embedded OpenCode server", async () => {
-    expect(await request("/projects")).toEqual({ status: 418, body: "opencode" });
+    expect(await request("/projects")).toMatchObject({ status: 418, body: "opencode" });
+  });
+
+  test("admits the desktop app's renderer across origins, as `opencode serve` does", async () => {
+    const preflight = await request("/auth/connect/code", {
+      method: "OPTIONS",
+      headers: {
+        ...desktop,
+        "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "authorization",
+      },
+    });
+
+    expect(preflight.status).toBeLessThan(300);
+    expect(preflight.allowOrigin).toBe("oc://renderer");
+
+    const get = await request("/auth/connect/code", { headers: desktop });
+
+    expect(get).toMatchObject({ status: 418, body: "opencode", allowOrigin: "oc://renderer" });
+  });
+
+  test("refuses other sites' browser requests before OpenCode sees them", async () => {
+    const foreign = await request("/api/session", {
+      headers: { ...desktop, Origin: "https://evil.example.test" },
+    });
+
+    expect(foreign.status).toBe(403);
+    expect(foreign.allowOrigin).toBeUndefined();
   });
 });
 
