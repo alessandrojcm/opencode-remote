@@ -119,6 +119,9 @@ Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode ser
 (`createRoutes` without `database.path` would keep them in memory).
 
 `GET /healthz` is unauthenticated; every other path is OpenCode's own API behind the password.
+As under `opencode serve`, OpenCode's served-handler middleware fronts both: other sites' browser
+requests get 403, and CORS admits OpenCode's clients (the desktop app's `oc://renderer`,
+`*.opencode.ai`, localhost).
 Boot order (`startBrain`): build routes; register the Brain plugins, `brain.task` first; sweep
 every configured Sandbox of commands an earlier boot left running; listen; boot `BRAIN_DIRECTORY`
 through the API and wait until its guarded Brain plugins have activated; resume Sessions whose
@@ -662,7 +665,9 @@ core are Brain-home state only: database blob migrations, the private-executable
 
 - **Entry points:** `@opencode/server/routes` `createRoutes(options, urls, replacements)`;
   `SessionRestart.Service.resumeSuspendedSessions`; `NodeHttpServer.make` as `ServerProcess` uses it.
-  `ServerProcess.start` cannot take replacements, so the Brain reproduces its listen/continuity part.
+  `ServerProcess.start` cannot take replacements, so the Brain reproduces its listen/continuity part,
+  including `ServerFetch.middleware` (cross-site 403 and CORS for OpenCode's own origins such as
+  the desktop app's `oc://renderer`); without it browser-based clients cannot reach the Brain.
 - **Nodes and services:** `CrossSpawnSpawner.node`; `FSUtil.node`, `FSUtil.layer`,
   `FSUtil.FileSystemError`; `Environment.node`/`Service`, `makeFiles`, `makeLocalDriver`, `Failed`,
   `NotFound`, `WrongKind`; `EffectFlock.node` (decorated by `src/flock.ts`); `Watcher.node`/`Service`; `Project.node.mapLayer`
