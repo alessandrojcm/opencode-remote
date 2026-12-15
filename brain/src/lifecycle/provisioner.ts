@@ -113,7 +113,13 @@ export const SSHD_START = [
   'exec /usr/sbin/sshd -D -e -f "$config"',
 ].join("\n");
 
-/** Installs what the routed transport and base setup need: sshd, rsync, git, curl and gnupg. */
+/**
+ * Installs what the routed transport and base setup need: sshd, rsync, git, curl and gnupg, plus
+ * the D-Bus session bus and gnome-keyring binaries GitButler's secret-service token storage
+ * requires. The stock image ships neither (`but` then runs but loses its forge token with a
+ * DBus autolaunch error); actually persisting it also needs a running session bus with an
+ * unlocked keyring, verified live in a Sandbox under `dbus-run-session`.
+ */
 const PACKAGES = [
   'need=""',
   '[ -x /usr/sbin/sshd ] || need="$need openssh-server"',
@@ -121,6 +127,8 @@ const PACKAGES = [
   'command -v git >/dev/null || need="$need git"',
   'command -v curl >/dev/null || need="$need curl"',
   'command -v gpg >/dev/null || need="$need gnupg"',
+  'command -v dbus-daemon >/dev/null || need="$need dbus gnome-keyring"',
+  'command -v gnome-keyring-daemon >/dev/null || need="$need dbus gnome-keyring"',
   'if [ -n "$need" ]; then',
   "  export DEBIAN_FRONTEND=noninteractive",
   "  sudo apt-get update -qq >&2",

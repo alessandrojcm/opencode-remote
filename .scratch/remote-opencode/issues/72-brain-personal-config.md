@@ -48,6 +48,9 @@ its steps.
   provider (built into `@opencode/core`) needs the optional `@anthropic-ai/claude-agent-sdk` peer
   and a local Claude Code login; the Brain has neither, so these selections can't run there. Left
   unchanged for the User to decide (for example a Brain `model` override in its `opencode.json`).
+  Update 2026-12-15: `brain` now depends on `@anthropic-ai/claude-agent-sdk@0.3.301` (the peer
+  `@opencode/core@2.5.0` pins), so a production install resolves it; a Claude Code login on the
+  Brain itself is still required before `claude-agent/opus` can run there.
 - This repository's own `.opencode/plugins/git-guardian.ts` is removed: it shared the plugin ID
   `git-guardian` with the personal plugin, so whichever loaded second failed (`Duplicate plugin
   ID`), on the Mac as on the Brain. The personal plugin enforces GitButler in both places; a

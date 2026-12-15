@@ -386,6 +386,12 @@ describe("infrastructure setup script", () => {
     const script = templateSetup(AGENT);
 
     expect(script).toContain("openssh-server");
+    // GitButler persists its forge token via a D-Bus secret service, so the template carries
+    // both binaries it needs (verified live under dbus-run-session with an unlocked keyring).
+    expect(script).toContain("command -v dbus-daemon");
+    expect(script).toContain("command -v gnome-keyring-daemon");
+    expect(script).toContain('need="$need dbus gnome-keyring"');
+    expect(infraSetup()).toContain('need="$need dbus gnome-keyring"');
     expect(script).toContain("'fs-agent@1.2.3'");
     expect(script).not.toMatch(/ssh-keygen|authorized_keys|sshd_config|services create/);
   });

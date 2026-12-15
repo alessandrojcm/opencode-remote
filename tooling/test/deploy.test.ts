@@ -445,6 +445,23 @@ test("sshd listens for the internal network as a TCP Sprite service, with volati
   writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
     mode: 0o700,
   });
+
+  // Fail before the script runs if `sprite-env` would resolve anywhere but the stub. Resolution
+  // replays the script's own PATH export (extracted, not copied) so a PATH-order change in the
+  // script fails here instead of reaching the real binary on a Sprite and repointing its sshd
+  // at this temp directory — damage done before the log assertion below could fire.
+  const pathLine = readFileSync(path.resolve("tooling/deploy/setup-sshd.sh"), "utf8")
+    .split("\n")
+    .find((line) => line.startsWith("export PATH="));
+
+  expect(pathLine).toBeDefined();
+
+  const resolved = execFileSync("bash", ["-c", `${pathLine}; command -v sprite-env`], {
+    encoding: "utf8",
+    env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
+  }).trim();
+
+  expect(resolved).toBe(path.join(bin, "sprite-env"));
   execFileSync("bash", [path.resolve("tooling/deploy/setup-sshd.sh"), config], {
     env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
   });
