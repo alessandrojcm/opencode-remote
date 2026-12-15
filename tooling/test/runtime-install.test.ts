@@ -80,6 +80,22 @@ test("a fresh production-only install of the staged runtime boots the emitted Br
   );
 
   expect(install.status, install.stderr).toBe(0);
+
+  // The claude-agent provider dynamically imports @opencode/core's optional
+  // @anthropic-ai/claude-agent-sdk peer; the production install must resolve it from the Brain.
+  const sdk = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      "console.log(typeof (await import('@anthropic-ai/claude-agent-sdk')).query)",
+    ],
+    { cwd: path.join(runtime, "brain"), encoding: "utf8" },
+  );
+
+  expect(sdk.status, sdk.stderr).toBe(0);
+  expect(sdk.stdout.trim()).toBe("function");
+
   const home = path.join(temp, "home");
   mkdirSync(home);
 
