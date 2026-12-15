@@ -20,9 +20,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       sudo ca-certificates curl gnupg git git-lfs openssh-server openssh-client rsync ripgrep \
       fd-find jq xz-utils unzip build-essential python3 procps util-linux iproute2 less locales \
-      tzdata sqlite3 \
-      # GitButler's CLI links libdbus.
-      libdbus-1-3 \
+      tzdata sqlite3 dbus gnome-keyring \
  && sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
  && locale-gen \
  && update-locale LANG=en_US.UTF-8 \

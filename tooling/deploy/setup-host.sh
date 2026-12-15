@@ -20,7 +20,7 @@ case "$ROLE" in brain|sandbox) ;; *) usage ;; esac
 export DEBIAN_FRONTEND=noninteractive
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends \
-  git openssh-server rsync curl xz-utils ripgrep build-essential python3
+  git openssh-server rsync curl xz-utils ripgrep build-essential python3 dbus gnome-keyring
 
 case "$(uname -m)" in
   x86_64) node_arch=x64 ;;

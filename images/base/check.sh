@@ -44,7 +44,7 @@ version gh 2.106.1 gh --version
 version dotagents 3.5.0 dotagents --version
 version but 0.22.3 but --version
 
-for tool in git git-lfs rsync rg fd jq sqlite3 python3 make gcc unzip xz curl gpg; do
+for tool in git git-lfs rsync rg fd jq sqlite3 python3 make gcc unzip xz curl gpg dbus-daemon gnome-keyring-daemon; do
   command -v "$tool" >/dev/null || fail "$tool is missing"
 done
 echo "apt tools present"

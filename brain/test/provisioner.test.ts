@@ -386,6 +386,11 @@ describe("infrastructure setup script", () => {
     const script = templateSetup(AGENT);
 
     expect(script).toContain("openssh-server");
+    // GitButler persists its forge token in a secret service; a headless Sprite needs both
+    // the D-Bus session bus and gnome-keyring or the token write fails after authorization.
+    expect(script).toContain("gnome-keyring-daemon");
+    expect(script).toContain('need="$need dbus gnome-keyring"');
+    expect(infraSetup()).toContain('need="$need dbus gnome-keyring"');
     expect(script).toContain("'fs-agent@1.2.3'");
     expect(script).not.toMatch(/ssh-keygen|authorized_keys|sshd_config|services create/);
   });
