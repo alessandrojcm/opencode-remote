@@ -21,9 +21,28 @@ export type ProxyDecision =
       };
     }
   | {
-      readonly respond: {
-        readonly status: number;
+      /**
+       * Ask the Brain for a pairing code (`POST url`), then answer with `pairingRedirect` on the
+       * Brain's reply: the relay pairs the owner's device itself.
+       */
+      readonly pair: {
+        readonly url: string;
         readonly headers: HeaderList;
-        readonly body: string;
+        readonly label: string;
+        /** The node's own origin, where the paired app will reach the Brain. */
+        readonly origin: string;
       };
-    };
+    }
+  | Answer;
+
+/** A decision the relay answers itself. */
+export interface Answer {
+  readonly respond: ProxyResponse;
+}
+
+/** An answer the relay gives itself, without the Brain's. */
+export interface ProxyResponse {
+  readonly status: number;
+  readonly headers: HeaderList;
+  readonly body: string;
+}

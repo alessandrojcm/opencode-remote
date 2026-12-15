@@ -1,4 +1,5 @@
 import { scratchStack, toEffect, type MakeOptions } from "@alchemy.run/test/Core";
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Fly from "@alchemy.run/fly";
 import type * as Plan from "alchemy/Plan";
 import * as Provider from "alchemy/Provider";
@@ -9,7 +10,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { expect, test } from "vite-plus/test";
-import { RELAY_HOSTNAME } from "../../infra/relay-origin.ts";
+import { PAIR_DOMAIN, PAIR_URL, RELAY_HOSTNAME } from "../../infra/relay-origin.ts";
 import { RELAY_ORGANIZATION, RELAY_REGION, RELAY_TAG } from "../../infra/relay.ts";
 import { infrastructure, type InfrastructureConfig } from "../../infra/stack.ts";
 
@@ -24,22 +25,27 @@ const secretClass: ResourceClass<ResourceLike> = Fly.Secret;
 // @ts-expect-error ResourceClass<Machine> is a ResourceClass keyed by "Fly.Machine".
 const machineClass: ResourceClass<ResourceLike> = Fly.Machine;
 
+// @ts-expect-error ResourceClass<Worker> is a ResourceClass keyed by "Cloudflare.Worker".
+const workerClass: ResourceClass<ResourceLike> = Cloudflare.Worker;
+
 interface FakeProvider {
   // SAFETY: fakes return only the attributes these declarations read, not each provider's full set.
   readonly reconcile: (input: { readonly news: object }) => Effect.Effect<any>;
   readonly delete: (input: { readonly id: string }) => Effect.Effect<void>;
 }
 
-/** Fake Fly providers built from `make(type)`; nothing reaches an account. */
+/** Fake Fly and Cloudflare providers built from `make(type)`; nothing reaches an account. */
 const testOptions = (stage: string, make: (type: string) => FakeProvider) => {
-  const classes = [appClass, secretClass, machineClass];
-
   const providers = Layer.provideMerge(
-    Layer.effect(Fly.Providers, Provider.collection(classes)),
+    Layer.mergeAll(
+      Layer.effect(Fly.Providers, Provider.collection([appClass, secretClass, machineClass])),
+      Layer.effect(Cloudflare.Providers, Provider.collection([workerClass])),
+    ),
     Layer.mergeAll(
       Provider.succeed(appClass, make("Fly.App")),
       Provider.succeed(secretClass, make("Fly.Secret")),
       Provider.succeed(machineClass, make("Fly.Machine")),
+      Provider.succeed(workerClass, make("Cloudflare.Worker")),
     ),
   );
 
@@ -66,11 +72,12 @@ const fixture: InfrastructureConfig = {
   brainPassword: Redacted.make("test-brain-password"),
 };
 
-test("plans the relay's Fly App, its three secrets and one Machine, and nothing else", async () => {
+test("plans the relay's Fly App, its three secrets, one Machine and the pairing redirect, and nothing else", async () => {
   const plan = await Effect.runPromise(toEffect(scratch.plan(infrastructure(fixture)), options));
   const resources = Object.values(plan.resources).filter(isPlannedResource);
 
   expect(resources.map((resource) => resource.resource.Type).sort()).toEqual([
+    "Cloudflare.Worker",
     "Fly.App",
     "Fly.Machine",
     "Fly.Secret",
@@ -122,9 +129,28 @@ test("plans the relay's Fly App, its three secrets and one Machine, and nothing 
     "TS_HOSTNAME",
     "TS_TAG",
   ]);
+
+  // The public pairing address only redirects to the relay's tailnet-only /pair.
+  const redirect = resourceOfType(resources, "Cloudflare.Worker");
+
+  expect(redirect.props).toMatchObject({
+    domain: PAIR_DOMAIN,
+    workersDev: false,
+  });
+
+  const { script } = Schema.decodeUnknownSync(WorkerScript)(redirect.props);
+
+  // The module the Worker runtime would load, run here as Node evaluates the same ES module.
+  const worker: RedirectWorker = await import(`data:text/javascript,${encodeURIComponent(script)}`);
+
+  const response = worker.default.fetch();
+
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe(PAIR_URL);
+  expect(response.headers.get("cache-control")).toBe("no-store");
 });
 
-test("destroying the stack deletes the relay's Fly resources", async () => {
+test("destroying the stack deletes the relay's Fly resources and the pairing redirect", async () => {
   const deleted: string[] = [];
 
   const lifecycle = testOptions("test_infrastructure_lifecycle", (type) => ({
@@ -138,6 +164,7 @@ test("destroying the stack deletes the relay's Fly resources", async () => {
   await Effect.runPromise(toEffect(stack.destroy(), lifecycle));
 
   expect(deleted.sort()).toEqual([
+    "Cloudflare.Worker:PairRedirect",
     "Fly.App:Relay",
     "Fly.Machine:RelayMachine",
     "Fly.Secret:RelayBrainPassword",
@@ -166,6 +193,11 @@ type PlannedResource = Plan.Create | Plan.Update | Plan.Replace;
 
 const MachineEnv = Schema.Struct({ env: Schema.Record(Schema.String, Schema.Unknown) });
 const SecretProps = Schema.Struct({ name: Schema.String, value: Schema.Unknown });
+const WorkerScript = Schema.Struct({ script: Schema.String });
+
+interface RedirectWorker {
+  readonly default: { readonly fetch: () => Response };
+}
 
 function machineEnv(props: PlannedResource["props"]) {
   if (!Schema.is(MachineEnv)(props)) throw new Error("The Machine has no env");

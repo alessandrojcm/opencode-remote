@@ -62,6 +62,7 @@ longer read; its key had expired.
 | Secrets Store: Read and **Edit**                            | Account                  | Finding the state store's token; Edit is needed to bind it into the preview Worker          |
 | Account Settings: Read                                      | Account                  | Account lookups                                                                             |
 | Zone: Read                                                  | Zone `alessandrojcm.dev` | Detaching the old custom domain (first tailnet deploy only)                                 |
+| Workers Routes: Edit                                        | Zone `alessandrojcm.dev` | The pairing redirect Worker's custom domain, `opencode.alessandrojcm.dev`                   |
 
 In CI Alchemy has no cached state-store credentials, so it reads the store's auth token through
 a short-lived preview Worker bound to the Secrets Store secret. With Secrets Store Read only, that
@@ -70,7 +71,7 @@ fails as `Edge-preview secret read failed: Failed to create edge preview session
 credentials and never takes this path, so it can't reveal a missing permission.
 
 Minting or changing this token needs a credential with the account-level **API Tokens: Edit**
-permission; create one with a short expiry only when needed, and revoke it afterwards.
+permission; the User edits it in the dashboard.
 
 To deploy from a Mac (for example while CI is down), with the Alchemy Cloudflare profile and the
 stack inputs in `.env` or the environment. Like CI, it runs the fs-agent publication gate first:
@@ -132,8 +133,9 @@ node tooling/deploy.ts digest                                            # local
 
 Connect with `sprite console -o alessandro-cuppari-sprites-2 -s brain-main`, then run
 `opencode-tui [<Project directory>]`. There is no operator SSH: `sprite proxy` fails on Sprites 2
-(`websocket: bad handshake`). Pair the OpenCode app with `mise exec -- fnox --no-daemon exec --
-pnpm run pair`.
+(`websocket: bad handshake`). Pair the OpenCode app by opening `https://opencode.alessandrojcm.dev`
+on a tailnet device ([relay pairing](../../relay/README.md#pairing)), or with `mise exec -- fnox
+--no-daemon exec -- pnpm run pair`.
 
 **Idle sleep** ([ticket 69](../../.scratch/remote-opencode/issues/69-idle-sleep.md)). An open
 internal-network connection holds both the Brain and a Sandbox awake, so the Brain closes its fs

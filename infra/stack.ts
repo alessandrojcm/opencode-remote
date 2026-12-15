@@ -3,7 +3,8 @@ import { isResolved } from "alchemy/Diff";
 import type { Input } from "alchemy/Input";
 import * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
-import { RELAY_ORIGIN } from "./relay-origin.ts";
+import { pairRedirect } from "./pair-redirect.ts";
+import { PAIR_DOMAIN, RELAY_ORIGIN } from "./relay-origin.ts";
 import { relay } from "./relay.ts";
 
 export interface InfrastructureConfig {
@@ -39,7 +40,9 @@ export const infrastructure = (config: InfrastructureConfig) =>
       brainPassword: config.brainPassword,
     });
 
-    return { relayOrigin: RELAY_ORIGIN };
+    yield* pairRedirect;
+
+    return { relayOrigin: RELAY_ORIGIN, pairUrl: `https://${PAIR_DOMAIN}` };
   });
 
 function normalizeBrainOrigin(origin: string): string {

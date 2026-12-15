@@ -1,5 +1,12 @@
 import { Health, privateSpriteOrigin } from "@remote-opencode/contracts";
-import type { HeaderList, ProxyDecision, ProxyRequestHead, TailnetIdentity } from "./types.ts";
+import type {
+  Answer,
+  HeaderList,
+  ProxyDecision,
+  ProxyRequestHead,
+  ProxyResponse,
+  TailnetIdentity,
+} from "./types.ts";
 import { Context, Effect, Option, Redacted, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { AUTH_TOKEN_QUERY, openCodeSecret } from "./opencode-credential.ts";
@@ -50,7 +57,7 @@ export const OpenCodeUnauthorized = Schema.TaggedStruct("UnauthorizedError", {
 
 const noStore = ["Cache-Control", "no-store"] as const;
 
-const respond = (status: number, contentType: string, body: string): ProxyDecision => ({
+const respond = (status: number, contentType: string, body: string): Answer => ({
   respond: { status, headers: [["Content-Type", contentType], noStore], body },
 });
 
@@ -68,6 +75,52 @@ const credentialFree = (method: string, url: URL) =>
     /^\/api\/(pty\/[^/]+\/connect|experimental\/persistent-pty\/[^/]+\/connect|experimental\/client-mcp)$/.test(
       url.pathname,
     ));
+
+/** Where the owner's browser gets the app paired: a redirect into the app with a fresh code. */
+export const PAIR_PATH = "/pair";
+
+/** The Brain's reply to `POST /api/pair` (OpenCode's pairing code, single use). */
+const PairingCode = Schema.Struct({ code: Schema.NonEmptyString, expires_in: Schema.Number });
+
+const decodePairingCode = Schema.decodeUnknownOption(Schema.fromJsonString(PairingCode));
+
+/**
+ * The OpenCode app's pairing deep link, which opens the app without a browser fetching (and so
+ * spending) the code: `opencode-ios://pair?code=…&url=…`. The Android app registers the same
+ * scheme (`OpenCodePairingLink.deepLinkURL` in anomalyco/opencode-android).
+ */
+export const pairingDeepLink = (origin: string, code: string) =>
+  `opencode-ios://pair?code=${encodeURIComponent(code)}&url=${encodeURIComponent(origin)}&name=Brain`;
+
+/**
+ * The answer to a `pair` decision, from the Brain's reply: a redirect into the app, or a 502 that
+ * quotes nothing the Brain said.
+ */
+export const pairingRedirect = Effect.fn("RelayPolicy.pairingRedirect")(function* (
+  origin: string,
+  status: number,
+  body: string,
+) {
+  const pairing = status >= 200 && status < 300 ? decodePairingCode(body) : Option.none();
+
+  if (Option.isNone(pairing)) {
+    yield* Effect.logInfo("relay").pipe(
+      Effect.annotateLogs({ route: `GET ${PAIR_PATH}`, outcome: "pairing-failed", status }),
+    );
+
+    return text(502, "Pairing failed");
+  }
+
+  const redirect: ProxyResponse = {
+    status: 302,
+    headers: [["Location", pairingDeepLink(origin, pairing.value.code)], noStore],
+    body: "",
+  };
+
+  const answer: Answer = { respond: redirect };
+
+  return answer;
+});
 
 /** Forwarding, identity and caller credential headers never reach the Brain. */
 const forwardedHeader = (name: string) =>
@@ -125,6 +178,27 @@ export const decide = Effect.fn("RelayPolicy.decide")(function* (
   if (head.method === "GET" && url.pathname === "/api/healthz")
     return respond(200, "application/json", yield* Effect.orDie(healthBody));
 
+  // The owner's identity is the whole check: the relay spends its own Brain password on the code.
+  if (head.method === "GET" && url.pathname === PAIR_PATH) {
+    const target = new URL("/api/pair", settings.brainOrigin);
+
+    target.searchParams.set(
+      AUTH_TOKEN_QUERY,
+      Base64.encode(`opencode:${Redacted.value(settings.password)}`),
+    );
+
+    const pairing: ProxyDecision = {
+      pair: {
+        url: target.href,
+        headers: [["Authorization", `Bearer ${Redacted.value(settings.relayToken)}`]],
+        label: route,
+        origin: url.origin,
+      },
+    };
+
+    return pairing;
+  }
+
   const headers = new Headers(head.headers.map(([name, value]) => [name, value]));
   const secret = yield* openCodeSecret(new Request(url, { headers }), settings.password);
 
@@ -154,5 +228,9 @@ export const decide = Effect.fn("RelayPolicy.decide")(function* (
     ["Authorization", `Bearer ${Redacted.value(settings.relayToken)}`],
   ];
 
-  return { forward: { url: target.href, headers: forwarded, label: route } };
+  const forward: ProxyDecision = {
+    forward: { url: target.href, headers: forwarded, label: route },
+  };
+
+  return forward;
 });
