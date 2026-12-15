@@ -445,6 +445,7 @@ test("sshd listens for the internal network as a TCP Sprite service, with volati
   writeFileSync(path.join(bin, "sprite-env"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, {
     mode: 0o700,
   });
+
   // Fail before the script runs if `sprite-env` would resolve anywhere but the stub. The script
   // prepends $HOME/.local/bin and /.sprite/bin to PATH, so a stub placed anywhere else (or a
   // PATH-order change in the script) would reach the real binary on a Sprite and repoint that
