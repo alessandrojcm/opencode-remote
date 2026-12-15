@@ -4,7 +4,8 @@ import { PAIR_DOMAIN, PAIR_URL } from "./relay-origin.ts";
 
 /**
  * The address the User types to pair a device: a Worker on {@link PAIR_DOMAIN} that redirects to
- * the relay's `/pair`, which redirects into the OpenCode app with a fresh code. The redirect is
+ * the relay's `/pair`, which hands the OpenCode app a fresh code (a deep link on phones, a link to
+ * paste on desktops). The redirect is
  * public, but its target resolves only on the tailnet and admits only the owner, so off the tailnet
  * it leads nowhere. It is a Worker on a custom domain, not a zone redirect rule, so it owns
  * nothing else in the zone.

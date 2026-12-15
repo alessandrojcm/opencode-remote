@@ -7,8 +7,9 @@ pinned by mise. This directory owns the production-only Alchemy stack in
 App with its secrets and one Machine that is a node on the User's tailnet. The relay has no public
 route, custom domain or Access application. Cloudflare holds Alchemy's state store and the
 pairing redirect ([`pair-redirect.ts`](pair-redirect.ts)): a Worker on `opencode.alessandrojcm.dev`
-that 302s to the relay's tailnet-only `/pair`, so typing that address on a tailnet device opens
-the OpenCode app paired ([relay pairing](../relay/README.md#pairing)). It is a custom-domain
+that 302s to the relay's tailnet-only `/pair`, so typing that address on a tailnet phone opens
+the OpenCode app paired, and on a desktop shows a link to paste into the desktop app
+([relay pairing](../relay/README.md#pairing)). It is a custom-domain
 Worker rather than a zone redirect rule because Alchemy's `Ruleset` owns a zone phase's whole
 ruleset.
 

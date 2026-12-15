@@ -150,13 +150,22 @@ test("the owner's request goes to the Brain with the credential moved and identi
   expect(logs.join("\n")).not.toContain("auth_token");
 });
 
-test("the owner's /pair redirects into the app with a code the relay got from the Brain", async () => {
-  const { origin, seen, logs } = await relayTo((_request, response) => {
-    response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(JSON.stringify({ code: "abc_DEF-123", expires_in: 300 }));
-  });
+const pairingBrain: http.RequestListener = (_request, response) => {
+  response.writeHead(200, { "Content-Type": "application/json" });
+  response.end(JSON.stringify({ code: "abc_DEF-123", expires_in: 300 }));
+};
 
-  const response = await fetch(`${origin}/pair`, { headers: owner, redirect: "manual" });
+test("the owner's phone /pair redirects into the app with a code the relay got from the Brain", async () => {
+  const { origin, seen, logs } = await relayTo(pairingBrain);
+
+  const response = await fetch(`${origin}/pair`, {
+    headers: {
+      ...owner,
+      "User-Agent":
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+    },
+    redirect: "manual",
+  });
 
   expect(response.status).toBe(302);
   expect(response.headers.get("cache-control")).toBe("no-store");
@@ -179,6 +188,32 @@ test("the owner's /pair redirects into the app with a code the relay got from th
   expect(url.pathname).toBe("/api/pair");
   expect(url.searchParams.get("auth_token")).toBe(btoa("opencode:brain-password"));
   expect(logs.find((line) => line.startsWith("proxy: GET /pair 302"))).toBeDefined();
+  expect(logs.join("\n")).not.toContain("abc_DEF-123");
+});
+
+test("the owner's desktop /pair gets a page with the link to paste into the desktop app", async () => {
+  const { origin, seen, logs } = await relayTo(pairingBrain);
+
+  const response = await fetch(`${origin}/pair`, {
+    headers: {
+      ...owner,
+      "User-Agent":
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+    },
+    redirect: "manual",
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.text()).toContain(
+    `value="${origin.replace("http:", "https:")}/auth/connect/abc_DEF-123"`,
+  );
+  // Showing the page spends nothing: the Brain only minted the code.
+  expect(seen.map((request) => new URL(request.url, "https://brain").pathname)).toEqual([
+    "/api/pair",
+  ]);
+  expect(logs.find((line) => line.startsWith("proxy: GET /pair 200"))).toBeDefined();
   expect(logs.join("\n")).not.toContain("abc_DEF-123");
 });
 

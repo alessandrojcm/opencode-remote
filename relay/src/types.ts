@@ -22,7 +22,7 @@ export type ProxyDecision =
     }
   | {
       /**
-       * Ask the Brain for a pairing code (`POST url`), then answer with `pairingRedirect` on the
+       * Ask the Brain for a pairing code (`POST url`), then answer with `pairingAnswer` on the
        * Brain's reply: the relay pairs the owner's device itself.
        */
       readonly pair: {
@@ -31,9 +31,16 @@ export type ProxyDecision =
         readonly label: string;
         /** The node's own origin, where the paired app will reach the Brain. */
         readonly origin: string;
+        readonly handoff: PairingHandoff;
       };
     }
   | Answer;
+
+/**
+ * How a pairing code reaches the app: `app` redirects into the phone app's deep link; `page`
+ * shows a link to paste into the desktop app, which registers no pairing deep link.
+ */
+export type PairingHandoff = "app" | "page";
 
 /** A decision the relay answers itself. */
 export interface Answer {
