@@ -154,7 +154,7 @@ link.addEventListener("focus", () => link.select());
 copy.addEventListener("click", () =>
   navigator.clipboard.writeText(link.value).then(
     () => { copy.textContent = "Copied"; },
-    () => { link.focus(); copy.textContent = "Press ⌘C"; },
+    () => { link.focus(); copy.textContent = "Copy the selected link"; },
   ),
 );
 </script>
