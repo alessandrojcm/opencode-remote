@@ -4,7 +4,7 @@ import * as http from "node:http";
 import * as https from "node:https";
 import { pipeline, type Duplex } from "node:stream";
 import { Effect, Layer, Option, Schema } from "effect";
-import { decide, pairingRedirect, RelayConfig, type RelaySettings } from "./relay-policy.ts";
+import { decide, pairingAnswer, RelayConfig, type RelaySettings } from "./relay-policy.ts";
 import type { HeaderList, ProxyDecision, ProxyResponse, TailnetIdentity } from "./types.ts";
 
 /**
@@ -116,7 +116,7 @@ export const createRelayServer = (options: RelayServerOptions) => {
     response.end(body);
   };
 
-  /** Asks the Brain for a pairing code and redirects the owner's browser into the app with it. */
+  /** Asks the Brain for a pairing code and hands it to the owner's device (`pairingAnswer`). */
   const pair = (
     target: Extract<ProxyDecision, { pair: unknown }>["pair"],
     response: http.ServerResponse,
@@ -136,7 +136,7 @@ export const createRelayServer = (options: RelayServerOptions) => {
         const status = reply.statusCode ?? 502;
 
         Effect.runPromise(
-          pairingRedirect(target.origin, status, Buffer.concat(chunks).toString()),
+          pairingAnswer(target.origin, target.handoff, status, Buffer.concat(chunks).toString()),
         ).then(
           (answer) => {
             options.log(

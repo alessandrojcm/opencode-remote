@@ -5,8 +5,10 @@ import { expect, test } from "vite-plus/test";
 import {
   decide,
   OpenCodeUnauthorized,
+  pairingAnswer,
+  pairingConnectLink,
   pairingDeepLink,
-  pairingRedirect,
+  pairingHandoff,
   RelayConfig,
   relaySettings,
   routeLabel,
@@ -23,6 +25,9 @@ const bindings: RelayBindings = {
 const owner: TailnetIdentity = { loginName: "owner@example.test" };
 
 const node = "https://opencode.tailnet.ts.net";
+
+const iPhone =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
 
 const basic = (secret: string, username = "opencode") => `Basic ${btoa(`${username}:${secret}`)}`;
 
@@ -125,15 +130,76 @@ test("the owner's /pair asks the Brain for a code with the relay's own password"
   expect(decision.pair.headers).toEqual([["Authorization", "Bearer proxy-only-relay-token"]]);
   expect(decision.pair.origin).toBe(node);
   expect(decision.pair.label).toBe("GET /pair");
+  expect(decision.pair.handoff).toBe("page");
+
+  const phone = await run("/pair", { headers: [["User-Agent", iPhone]] });
+
+  if (!("pair" in phone)) throw new Error(`expected a pairing, got ${JSON.stringify(phone)}`);
+  expect(phone.pair.handoff).toBe("app");
 
   // Only a plain GET pairs; anything else under the path is the Brain's, behind the credential.
   expect(responded(await run("/pair", { method: "POST" })).status).toBe(401);
   expect(responded(await run("/pair/extra")).status).toBe(401);
 });
 
+test("phones go into the app; desktops, and iPads reporting a Mac, get the page", () => {
+  for (const agent of [
+    iPhone,
+    "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1 Mobile/15E148 Safari/604.1",
+  ])
+    expect(pairingHandoff(agent), agent).toBe("app");
+
+  for (const agent of [
+    undefined,
+    "",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0",
+  ])
+    expect(pairingHandoff(agent), String(agent)).toBe("page");
+});
+
+test("a desktop gets a page with the link to paste, never as an href, and the deep link", async () => {
+  const page = await Effect.runPromise(
+    pairingAnswer(node, "page", 200, JSON.stringify({ code: "abc_DEF-123", expires_in: 300 })),
+  ).then((decision) => decision.respond);
+
+  expect(page.status).toBe(200);
+  expect(header(page.headers, "content-type")).toEqual(["text/html; charset=utf-8"]);
+  expect(page.headers).toContainEqual(["Cache-Control", "no-store"]);
+  expect(header(page.headers, "content-security-policy")[0]).toContain("default-src 'none'");
+  expect(header(page.headers, "location")).toEqual([]);
+
+  const link = pairingConnectLink(node, "abc_DEF-123");
+
+  expect(link).toBe(`${node}/auth/connect/abc_DEF-123`);
+  expect(page.body).toContain(`value="${link}"`);
+  expect(page.body).not.toContain(`href="${link}"`);
+  expect(page.body).toContain(
+    `href="${pairingDeepLink(node, "abc_DEF-123").replaceAll("&", "&amp;")}"`,
+  );
+  expect(page.body).toContain("expires in 5 minutes");
+
+  // Whatever the Brain calls a code reaches the page only escaped.
+  const hostile = await Effect.runPromise(
+    pairingAnswer(
+      node,
+      "page",
+      200,
+      JSON.stringify({ code: `"'><script>alert(1)</script>`, expires_in: 300 }),
+    ),
+  ).then((decision) => decision.respond);
+
+  expect(hostile.body).not.toContain("<script>alert(1)");
+  expect(hostile.body).not.toMatch(/value="[^"]*"'>/);
+});
+
 test("a pairing code becomes a redirect into the app; anything else is a bare 502", async () => {
   const answer = (status: number, body: string) =>
-    Effect.runPromise(pairingRedirect(node, status, body)).then((decision) => decision.respond);
+    Effect.runPromise(pairingAnswer(node, "app", status, body)).then(
+      (decision) => decision.respond,
+    );
 
   const redirect = await answer(200, JSON.stringify({ code: "abc_DEF-123", expires_in: 300 }));
 

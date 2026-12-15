@@ -67,16 +67,22 @@ A request to the Sprite URL wakes a paused Brain. The relay logs one line per fo
 
 ## Pairing
 
-Type `opencode.alessandrojcm.dev` in the phone's browser with Tailscale on:
+Type `opencode.alessandrojcm.dev` in a browser on a device with Tailscale on:
 
 1. The `PairRedirect` Worker on that hostname ([`infra/pair-redirect.ts`](../infra/pair-redirect.ts))
    302s to `<RELAY_ORIGIN>/pair`, which resolves only on the tailnet.
 2. The relay checks the tailnet identity, then spends its own Brain password on a single-use
    pairing code (`POST /api/pair` on the Brain, 5 minutes).
-3. It 302s to the OpenCode app's pairing deep link,
-   `opencode-ios://pair?code=…&url=<RELAY_ORIGIN>&name=Brain`, which the app redeems without a
-   browser fetching (and spending) the code. The Android app registers that scheme
-   (`OpenCodePairingLink.deepLinkURL` in anomalyco/opencode-android).
+3. A phone (an `iPhone`, `iPad`, `iPod` or `Android` user agent) gets a 302 to the OpenCode app's
+   pairing deep link, `opencode-ios://pair?code=…&url=<RELAY_ORIGIN>&name=Brain`, which the app
+   redeems without a browser fetching (and spending) the code. The Android app registers that
+   scheme (`OpenCodePairingLink.deepLinkURL` in anomalyco/opencode-android).
+4. Any other browser gets a page showing `<RELAY_ORIGIN>/auth/connect/<code>` with a Copy button,
+   to paste into the desktop app's **Add server**. The desktop app registers `opencode://` but
+   handles no pairing link on it (checked in 2.5.1 and upstream `dev`), so there is no deep link
+   to send. The page shows the link as text, never as an `href`: a browser that followed it would
+   spend the code on the web app. It also offers the deep link, because iPadOS Safari reports a
+   Mac user agent.
 
 Every load of `/pair` mints a fresh code, and the code never reaches the logs. A Brain refusal
 or a malformed reply is a bare 502 (`Pairing failed`); an unreachable Brain is a 502 too.

@@ -2,6 +2,7 @@ import { Health, privateSpriteOrigin } from "@remote-opencode/contracts";
 import type {
   Answer,
   HeaderList,
+  PairingHandoff,
   ProxyDecision,
   ProxyRequestHead,
   ProxyResponse,
@@ -76,7 +77,10 @@ const credentialFree = (method: string, url: URL) =>
       url.pathname,
     ));
 
-/** Where the owner's browser gets the app paired: a redirect into the app with a fresh code. */
+/**
+ * Where the owner's browser gets the app paired with a fresh code: a redirect into the phone app,
+ * or a page with the link to paste into the desktop app.
+ */
 export const PAIR_PATH = "/pair";
 
 /** The Brain's reply to `POST /api/pair` (OpenCode's pairing code, single use). */
@@ -93,11 +97,90 @@ export const pairingDeepLink = (origin: string, code: string) =>
   `opencode-ios://pair?code=${encodeURIComponent(code)}&url=${encodeURIComponent(origin)}&name=Brain`;
 
 /**
- * The answer to a `pair` decision, from the Brain's reply: a redirect into the app, or a 502 that
- * quotes nothing the Brain said.
+ * The link the desktop app pairs from when it is pasted into Add server (`pairingLink` in
+ * OpenCode's `servers/connect/pairing.ts`). The desktop app registers `opencode://` but handles
+ * no pairing link on it, so this is the only way in.
  */
-export const pairingRedirect = Effect.fn("RelayPolicy.pairingRedirect")(function* (
+export const pairingConnectLink = (origin: string, code: string) =>
+  new URL(`/auth/connect/${encodeURIComponent(code)}`, origin).href;
+
+/**
+ * Phones and old iPads go straight into the app. iPadOS Safari reports a Mac user agent, so an
+ * iPad gets the page, which also offers the deep link.
+ */
+export const pairingHandoff = (userAgent: string | undefined): PairingHandoff =>
+  /\b(iPhone|iPad|iPod|Android)\b/.test(userAgent ?? "") ? "app" : "page";
+
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ??
+      character,
+  );
+
+/**
+ * The page a desktop browser gets: the link as text to copy, never an `href` a click would follow
+ * (a browser redeeming it spends the code on the web app), and the deep link for an iPad.
+ */
+export const pairingPage = (origin: string, code: string, expiresIn: number) => {
+  const link = escapeHtml(pairingConnectLink(origin, code));
+  const deepLink = escapeHtml(pairingDeepLink(origin, code));
+  const minutes = Math.max(1, Math.round(expiresIn / 60));
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Pair OpenCode</title>
+<style>
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 36rem; margin: 3rem auto; padding: 0 1rem; }
+input { width: 100%; box-sizing: border-box; font: 14px ui-monospace, monospace; padding: .5rem; }
+.row { display: flex; gap: .5rem; margin: 1rem 0; }
+button, a.button { font: inherit; padding: .5rem 1rem; white-space: nowrap; }
+</style>
+</head>
+<body>
+<h1>Pair OpenCode</h1>
+<p>In the OpenCode desktop app, choose <strong>Add server</strong> and paste this pairing link. It works once and expires in ${minutes} minutes.</p>
+<div class="row"><input id="link" readonly value="${link}" aria-label="Pairing link"><button id="copy" type="button">Copy</button></div>
+<p>On an iPad or phone, <a class="button" href="${deepLink}">open the OpenCode app</a> instead.</p>
+<script>
+const link = document.getElementById("link");
+const copy = document.getElementById("copy");
+link.addEventListener("focus", () => link.select());
+copy.addEventListener("click", () =>
+  navigator.clipboard.writeText(link.value).then(
+    () => { copy.textContent = "Copied"; },
+    () => { link.focus(); copy.textContent = "Copy the selected link"; },
+  ),
+);
+</script>
+</body>
+</html>
+`;
+};
+
+const pageHeaders: HeaderList = [
+  ["Content-Type", "text/html; charset=utf-8"],
+  noStore,
+  [
+    "Content-Security-Policy",
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  ],
+  ["Referrer-Policy", "no-referrer"],
+  ["X-Content-Type-Options", "nosniff"],
+];
+
+/**
+ * The answer to a `pair` decision, from the Brain's reply: a redirect into the app or the desktop
+ * page, or a 502 that quotes nothing the Brain said.
+ */
+export const pairingAnswer = Effect.fn("RelayPolicy.pairingAnswer")(function* (
   origin: string,
+  handoff: PairingHandoff,
   status: number,
   body: string,
 ) {
@@ -109,6 +192,18 @@ export const pairingRedirect = Effect.fn("RelayPolicy.pairingRedirect")(function
     );
 
     return text(502, "Pairing failed");
+  }
+
+  if (handoff === "page") {
+    const page: Answer = {
+      respond: {
+        status: 200,
+        headers: pageHeaders,
+        body: pairingPage(origin, pairing.value.code, pairing.value.expires_in),
+      },
+    };
+
+    return page;
   }
 
   const redirect: ProxyResponse = {
@@ -193,6 +288,9 @@ export const decide = Effect.fn("RelayPolicy.decide")(function* (
         headers: [["Authorization", `Bearer ${Redacted.value(settings.relayToken)}`]],
         label: route,
         origin: url.origin,
+        handoff: pairingHandoff(
+          head.headers.find(([name]) => name.toLowerCase() === "user-agent")?.[1],
+        ),
       },
     };
 
