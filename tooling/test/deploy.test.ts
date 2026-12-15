@@ -455,6 +455,7 @@ test("sshd listens for the internal network as a TCP Sprite service, with volati
     .find((line) => line.startsWith("export PATH="));
 
   expect(pathLine).toBeDefined();
+
   const resolved = execFileSync("bash", ["-c", `${pathLine}; command -v sprite-env`], {
     encoding: "utf8",
     env: { ...process.env, HOME: root, PATH: `${bin}:${process.env.PATH}` },
