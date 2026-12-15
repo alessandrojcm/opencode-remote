@@ -5,6 +5,8 @@ import { expect, test } from "vite-plus/test";
 import {
   decide,
   OpenCodeUnauthorized,
+  pairingDeepLink,
+  pairingRedirect,
   RelayConfig,
   relaySettings,
   routeLabel,
@@ -83,7 +85,7 @@ test("only the owner's untagged devices get in; nothing else reaches the Brain",
   ];
 
   for (const who of strangers)
-    for (const path of ["/", "/api/healthz", "/api/event", "/auth/connect/code"]) {
+    for (const path of ["/", "/api/healthz", "/api/event", "/auth/connect/code", "/pair"]) {
       const decision = responded(
         await run(path, { headers: [["Authorization", basic("brain-password")]] }, who),
       );
@@ -109,6 +111,54 @@ test("the node answers its own health check without a credential or the Brain", 
 
   expect(health.status).toBe(200);
   expect(JSON.parse(String(health.body))).toEqual({ service: "relay", status: "ok" });
+});
+
+test("the owner's /pair asks the Brain for a code with the relay's own password", async () => {
+  const decision = await run("/pair");
+
+  if (!("pair" in decision)) throw new Error(`expected a pairing, got ${JSON.stringify(decision)}`);
+  const target = new URL(decision.pair.url);
+
+  expect(target.origin).toBe("https://brain-fixture.sprites.app");
+  expect(target.pathname).toBe("/api/pair");
+  expect(target.searchParams.get("auth_token")).toBe(btoa("opencode:brain-password"));
+  expect(decision.pair.headers).toEqual([["Authorization", "Bearer proxy-only-relay-token"]]);
+  expect(decision.pair.origin).toBe(node);
+  expect(decision.pair.label).toBe("GET /pair");
+
+  // Only a plain GET pairs; anything else under the path is the Brain's, behind the credential.
+  expect(responded(await run("/pair", { method: "POST" })).status).toBe(401);
+  expect(responded(await run("/pair/extra")).status).toBe(401);
+});
+
+test("a pairing code becomes a redirect into the app; anything else is a bare 502", async () => {
+  const answer = (status: number, body: string) =>
+    Effect.runPromise(pairingRedirect(node, status, body)).then((decision) => decision.respond);
+
+  const redirect = await answer(200, JSON.stringify({ code: "abc_DEF-123", expires_in: 300 }));
+
+  expect(redirect.status).toBe(302);
+  expect(redirect.headers).toContainEqual(["Cache-Control", "no-store"]);
+  expect(header(redirect.headers, "location")).toEqual([pairingDeepLink(node, "abc_DEF-123")]);
+
+  const link = new URL(pairingDeepLink(node, "a&b=c"));
+
+  expect(link.protocol).toBe("opencode-ios:");
+  expect(link.host).toBe("pair");
+  expect(link.searchParams.get("code")).toBe("a&b=c");
+  expect(link.searchParams.getAll("url")).toEqual([node]);
+
+  for (const [status, body] of [
+    [401, '{"_tag":"UnauthorizedError","message":"secret detail"}'],
+    [200, "not json"],
+    [200, JSON.stringify({ code: "", expires_in: 300 })],
+    [200, JSON.stringify({ expires_in: 300 })],
+  ] as const) {
+    const failed = await answer(status, body);
+
+    expect(failed.status).toBe(502);
+    expect(failed.body).toBe("Pairing failed");
+  }
 });
 
 test("a request without OpenCode's credential gets OpenCode's own 401", async () => {

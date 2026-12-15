@@ -43,7 +43,7 @@ Requests OpenCode itself admits without its credential, because it validates the
 code or ticket, skip check 2 but not 1: `GET /auth/connect/<code>` (pairing redemption), ticketed
 `/api/pty/<id>/connect`, `/api/experimental/persistent-pty/<id>/connect` and
 `/api/experimental/client-mcp`, and `OPTIONS` preflights. `GET /api/healthz` is answered by the
-relay itself after check 1.
+relay itself after check 1, and `GET /pair` (below) is handled by the relay after check 1 alone.
 
 Missing or malformed settings (`BRAIN_ORIGIN`, `BRAIN_RELAY_TOKEN`, `BRAIN_PASSWORD`,
 `TAILNET_OWNER`) make every request a 503; the relay never runs open.
@@ -67,10 +67,23 @@ A request to the Sprite URL wakes a paused Brain. The relay logs one line per fo
 
 ## Pairing
 
-`mise exec -- fnox --no-daemon exec -- pnpm run pair` (`tooling/pair.ts`) asks the Brain for a
-single-use pairing code through its Sprite URL and prints
-`<RELAY_ORIGIN>/auth/connect/<code>` (5 minutes) to paste into the OpenCode app's server field,
-with Tailscale on. `RELAY_ORIGIN` is in `infra/relay-origin.ts`.
+Type `opencode.alessandrojcm.dev` in the phone's browser with Tailscale on:
+
+1. The `PairRedirect` Worker on that hostname ([`infra/pair-redirect.ts`](../infra/pair-redirect.ts))
+   302s to `<RELAY_ORIGIN>/pair`, which resolves only on the tailnet.
+2. The relay checks the tailnet identity, then spends its own Brain password on a single-use
+   pairing code (`POST /api/pair` on the Brain, 5 minutes).
+3. It 302s to the OpenCode app's pairing deep link,
+   `opencode-ios://pair?code=…&url=<RELAY_ORIGIN>&name=Brain`, which the app redeems without a
+   browser fetching (and spending) the code. The Android app registers that scheme
+   (`OpenCodePairingLink.deepLinkURL` in anomalyco/opencode-android).
+
+Every load of `/pair` mints a fresh code, and the code never reaches the logs. A Brain refusal
+or a malformed reply is a bare 502 (`Pairing failed`); an unreachable Brain is a 502 too.
+
+`mise exec -- fnox --no-daemon exec -- pnpm run pair` (`tooling/pair.ts`) is the fallback from a
+Mac: it asks for a code through the Brain's Sprite URL and prints `<RELAY_ORIGIN>/auth/connect/<code>`
+and a QR code for the app's scanner. `RELAY_ORIGIN` is in `infra/relay-origin.ts`.
 
 ## Local commands
 

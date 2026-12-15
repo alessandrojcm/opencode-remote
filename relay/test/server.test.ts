@@ -150,6 +150,60 @@ test("the owner's request goes to the Brain with the credential moved and identi
   expect(logs.join("\n")).not.toContain("auth_token");
 });
 
+test("the owner's /pair redirects into the app with a code the relay got from the Brain", async () => {
+  const { origin, seen, logs } = await relayTo((_request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ code: "abc_DEF-123", expires_in: 300 }));
+  });
+
+  const response = await fetch(`${origin}/pair`, { headers: owner, redirect: "manual" });
+
+  expect(response.status).toBe(302);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+
+  const link = new URL(response.headers.get("location") ?? "");
+
+  expect(`${link.protocol}//${link.host}`).toBe("opencode-ios://pair");
+  expect(link.searchParams.get("code")).toBe("abc_DEF-123");
+  // Serve terminates HTTPS, so the node's origin is the Host header over https.
+  expect(link.searchParams.get("url")).toBe(origin.replace("http:", "https:"));
+
+  const [request] = seen;
+
+  expect(request?.method).toBe("POST");
+  expect(request?.headers.authorization).toBe("Bearer proxy-only-relay-token");
+  expect(request?.headers["tailscale-user-login"]).toBeUndefined();
+
+  const url = new URL(request?.url ?? "", "https://brain-fixture.sprites.app");
+
+  expect(url.pathname).toBe("/api/pair");
+  expect(url.searchParams.get("auth_token")).toBe(btoa("opencode:brain-password"));
+  expect(logs.find((line) => line.startsWith("proxy: GET /pair 302"))).toBeDefined();
+  expect(logs.join("\n")).not.toContain("abc_DEF-123");
+});
+
+test("/pair is a bare 502 when the Brain refuses or is unreachable", async () => {
+  const refusing = await relayTo((_request, response) => {
+    response.writeHead(401, { "Content-Type": "application/json" });
+    response.end('{"_tag":"UnauthorizedError","message":"Authentication required"}');
+  });
+
+  const refused = await fetch(`${refusing.origin}/pair`, { headers: owner, redirect: "manual" });
+
+  expect(refused.status).toBe(502);
+  expect(await refused.text()).toBe("Pairing failed");
+
+  const unreachable = await relayTo();
+  const down = await fetch(`${unreachable.origin}/pair`, { headers: owner, redirect: "manual" });
+
+  expect(down.status).toBe(502);
+
+  const stranger = await fetch(`${refusing.origin}/pair`, { redirect: "manual" });
+
+  expect(stranger.status).toBe(401);
+  expect(refusing.seen).toHaveLength(1);
+});
+
 test("server-sent events reach the client as the Brain sends them", async () => {
   let finish = () => {};
 

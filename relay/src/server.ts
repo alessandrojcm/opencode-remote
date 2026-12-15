@@ -4,8 +4,8 @@ import * as http from "node:http";
 import * as https from "node:https";
 import { pipeline, type Duplex } from "node:stream";
 import { Effect, Layer, Option, Schema } from "effect";
-import { decide, RelayConfig, type RelaySettings } from "./relay-policy.ts";
-import type { HeaderList, ProxyDecision, TailnetIdentity } from "./types.ts";
+import { decide, pairingRedirect, RelayConfig, type RelaySettings } from "./relay-policy.ts";
+import type { HeaderList, ProxyDecision, ProxyResponse, TailnetIdentity } from "./types.ts";
 
 /**
  * The relay behind `tailscale serve` (ADR 0007): Serve terminates HTTPS on the node's MagicDNS name
@@ -111,6 +111,51 @@ export const createRelayServer = (options: RelayServerOptions) => {
     response.end(message);
   };
 
+  const send = (response: http.ServerResponse, { status, headers, body }: ProxyResponse) => {
+    response.writeHead(status, headers.map(([n, v]) => [n, v]).flat());
+    response.end(body);
+  };
+
+  /** Asks the Brain for a pairing code and redirects the owner's browser into the app with it. */
+  const pair = (
+    target: Extract<ProxyDecision, { pair: unknown }>["pair"],
+    response: http.ServerResponse,
+    started: number,
+  ) => {
+    const upstream = upstreamRequest(new URL(target.url), "POST", [
+      ...endToEnd(target.headers),
+      ["Content-Length", "0"],
+    ]);
+
+    upstream.on("response", (reply) => {
+      const chunks: Buffer[] = [];
+
+      reply.on("data", (chunk: Buffer) => chunks.push(chunk));
+      reply.on("error", () => upstream.destroy());
+      reply.on("end", () => {
+        const status = reply.statusCode ?? 502;
+
+        Effect.runPromise(
+          pairingRedirect(target.origin, status, Buffer.concat(chunks).toString()),
+        ).then(
+          (answer) => {
+            options.log(
+              `proxy: ${target.label} ${answer.respond.status} ${Date.now() - started}ms`,
+            );
+            send(response, answer.respond);
+          },
+          () => fail(response, 500, "Relay error"),
+        );
+      });
+    });
+    // Errors can carry the upstream URL, and with it the password.
+    upstream.on("error", () => {
+      options.log(`proxy: ${target.label} 502 ${Date.now() - started}ms`);
+      fail(response, 502, "Brain unavailable");
+    });
+    upstream.end();
+  };
+
   const onRequest = async (request: http.IncomingMessage, response: http.ServerResponse) => {
     const started = Date.now();
     let decision: ProxyDecision;
@@ -124,15 +169,9 @@ export const createRelayServer = (options: RelayServerOptions) => {
       return fail(response, 500, "Relay error");
     }
 
-    if ("respond" in decision) {
-      response.writeHead(
-        decision.respond.status,
-        decision.respond.headers.map(([n, v]) => [n, v]).flat(),
-      );
-      response.end(decision.respond.body);
+    if ("pair" in decision) return pair(decision.pair, response, started);
 
-      return;
-    }
+    if ("respond" in decision) return send(response, decision.respond);
 
     const { forward } = decision;
 
@@ -175,6 +214,14 @@ export const createRelayServer = (options: RelayServerOptions) => {
       options.log("proxy: decide failed");
       socket.end(
         rawResponse(500, "Internal Server Error", [["Cache-Control", "no-store"]], "Relay error"),
+      );
+
+      return;
+    }
+
+    if ("pair" in decision) {
+      socket.end(
+        rawResponse(400, "Bad Request", [["Cache-Control", "no-store"]], "Not upgradable"),
       );
 
       return;

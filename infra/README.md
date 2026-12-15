@@ -5,7 +5,12 @@ pinned by mise. This directory owns the production-only Alchemy stack in
 [`../alchemy.run.ts`](../alchemy.run.ts): the Brain ([`brain.ts`](brain.ts)) and the relay
 ([`relay.ts`](relay.ts), [ADR 0007](../docs/adr/0007-tailnet-relay-on-a-fly-machine.md)), a Fly
 App with its secrets and one Machine that is a node on the User's tailnet. The relay has no public
-route, custom domain or Access application. Cloudflare holds only Alchemy's state store.
+route, custom domain or Access application. Cloudflare holds Alchemy's state store and the
+pairing redirect ([`pair-redirect.ts`](pair-redirect.ts)): a Worker on `opencode.alessandrojcm.dev`
+that 302s to the relay's tailnet-only `/pair`, so typing that address on a tailnet device opens
+the OpenCode app paired ([relay pairing](../relay/README.md#pairing)). It is a custom-domain
+Worker rather than a zone redirect rule because Alchemy's `Ruleset` owns a zone phase's whole
+ruleset.
 
 Alchemy beta.86 and later declare an `effect` peer of `^4.1.4`, while the workspace pins Effect
 4.1.0 to OpenCode's release; pnpm reports the peer mismatch. The stack's plan test, typecheck and
@@ -143,6 +148,11 @@ On 2026-12-14 (ticket 75, ADR 0007) the relay moved to a Fly Machine. The first 
 change, not yet run, deletes the `Gateway` Worker and its Durable Object and creates the `Relay`
 Fly App, its three secrets and the `RelayMachine`. The `sprites-admin` environment needs
 `FLY_API_TOKEN` and `TAILSCALE_OAUTH_CLIENT_SECRET`; `TAILSCALE_AUTHKEY` is no longer read.
+
+On 2026-12-14 the stack gained the `PairRedirect` Worker on `opencode.alessandrojcm.dev`, not yet
+deployed. Its custom domain needs **Workers Routes: Edit** on the zone in `CLOUDFLARE_API_TOKEN`
+([deploy token](../tooling/deploy/README.md#deploying)). The hostname had no DNS record and the
+zone no redirect rules on 2026-12-14.
 
 ## Provisioning inputs
 
