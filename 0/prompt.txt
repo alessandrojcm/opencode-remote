@@ -1,0 +1,166 @@
+can we modify the project so it uses tailscale instead of cloudflare one? would that work? i want to use the same vpn that i use with my laptop
+
+---
+
+why cant tailscale be run on the relay we have today
+
+---
+
+what about https://github.com/littledivy/tailnet-do or tailflare
+
+---
+
+yeah sure why not, we can vendor it even; but we'd have to support https
+
+---
+
+From the terminal:
+> TAILSCALE_KEY
+
+done
+
+---
+
+so can we just not track this code as another package instead of applying patches, let's fully vendor it
+
+---
+
+> Add the secrets TAILSCALE_AUTHKEY and TAILNET_OWNER (me@alessandrojcm.dev) to the sprites-admin GitHub environment. T
+
+you can do this
+
+> Should I delete the Worker?
+
+yes
+
+will it delete the worker?
+
+---
+
+commit on a branch
+
+---
+
+sorry what? did you unignore the build filder?
+
+---
+
+why? cant we build it on demand?
+
+---
+
+Read https://raw.githubusercontent.com/anomalyco/tear/dev/skills/tear/SKILL.md and follow it. Look for bugs in this repo by writing Tear models. Only track state in a model when necessary; focus on writing quick models to find likely bugs. just to make sure our new changes work
+
+---
+
+yes go on, also continue fixing the rest of the package(s) spawn subagents if you need it
+
+---
+
+> Faking its WASM engine
+
+why do we need to fake it
+
+---
+
+yeah lets do that
+
+---
+
+> Nothing in the repo tags it
+
+can we tag it from code?
+
+> Hardening, depending on your tailnet ACL:
+
+can you elaborete?
+
+---
+
+okay so lets tag it and set up the policy here https://console.tailscale.com/admin/machines
+
+---
+
+yeah do that
+
+---
+
+okay two entire trails should be running can you monitor them and fix any issues
+
+---
+
+> CLOUDFLARE_API_KEY
+
+okay remove it i don think anything uses it
+
+---
+
+fix conflicts
+
+---
+
+okay do
+
+---
+
+the relay node is there though so we can debug that
+
+---
+
+okay so how do we fix this... what is the cron for?
+
+---
+
+> Start the node on deploy
+
+yes i'd do this, having to wait after deployment to use it seems a bit silly; we can have a secret to wake it up
+
+---
+
+Now that I think about this  I know that we might be  Dock truck  I think we are  Bending over backwards a little bit with this durable object  The US WASM  Could we just not run  Tails scale the  On a fly machine like you suggested earlier because it doesn't need much memory I don't think  And  We could stay way  Under flies  Free threshold  If we just used 400 or 512 megabytes of memory  And then it's just a dollar container  As we're ready to use in Sprite so  I I think you can just networking with this work out of the box and then we don't have  New vendor package that we are not so sure  How secure it is why do you think
+
+---
+
+Yeah that's fine probably we can just  You can just discard that were with it there and then just revert  To the commit that hot  Cloudflare one trust if we need to or if there is something we want to use here just use that  And just check flies  Um documentation because they brought back the free plant recently so just verify how much it cost us  And then just work away let me know what you need for me
+
+---
+
+A 256mb machine should suffice?
+The user quoted the following from earlier in the conversation:
+> Log in to Fly
+
+The user made the following comment regarding this quote: This should be part of ci
+The user quoted the following from earlier in the conversation:
+> Organization and region
+
+The user made the following comment regarding this quote: Same as the sprites
+The user quoted the following from earlier in the conversation:
+> A working Tailscale auth key:
+
+The user made the following comment regarding this quote: Don't we have this in ci
+
+---
+
+Go on
+
+---
+
+client id is k6RPgELY7f11CNTRL, client secret is TAILSCALE_OAUTH_CLIENT_SECRET in fnox, flyctl is logged so you can genereate and store in github env
+
+---
+
+> the Sprites organization is a shared org
+
+shared with who?
+
+---
+
+yeah cause the forced me to create a new org for the sprites 2 beta
+
+---
+
+nah it's okay just push this then
+
+---
+
+just out of curiosity, whats the brain memory usage? at this point we're using a fly machine for the relay so i wonder does it make sense to have the brain there as well; not sure what we'd gain
