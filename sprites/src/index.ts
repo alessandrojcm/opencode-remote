@@ -337,7 +337,7 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
           request.pipe(
             HttpClientRequest.prependUrl(SPRITES_API_URL),
             HttpClientRequest.bearerToken(token),
-            HttpClientRequest.setHeader("Sprites-Api-Beta", SPRITES_API_VERSION),
+            HttpClientRequest.setHeader("Sprites-Api-Version", SPRITES_API_VERSION),
           ),
         ),
         HttpClient.transformResponse(

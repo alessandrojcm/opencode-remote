@@ -1,5 +1,5 @@
 /**
- * Gaps in the published Sprites beta spec, patched before generation. Each patch first checks
+ * Gaps in the published Sprites spec, patched before generation. Each patch first checks
  * that its gap is still there and fails with `SpecDrift` when it is not, so a spec refresh that
  * fixes (or moves) a gap stops generation instead of silently patching the wrong thing.
  */
@@ -166,28 +166,6 @@ const clusterGrants = Effect.fn("patches.clusterGrants")(function* (spec: Schema
   return { source: CLUSTER_GRANTS, patch } satisfies SpecPatch;
 });
 
-const HTTP_EXEC = "http-exec-body";
-
-/**
- * `POST /v1/sprites/{name}/exec` declares only an `application/octet-stream` body (stdin), while
- * its description documents a JSON form whose fields the spec does not describe. The generator
- * sends only JSON, multipart and form bodies, so the generated operation could carry neither.
- * Exec runs over the WebSocket upgrade of `GET .../exec` (`@remote-opencode/sprites`), so the
- * HTTP form is removed rather than guessed.
- */
-const httpExec = Effect.fn("patches.httpExec")(function* (spec: Schema.Json) {
-  const path = `/paths/${token("/v1/sprites/{name}/exec")}/post`;
-  const content = yield* objectAt(HTTP_EXEC, spec, `${path}/requestBody/content`);
-
-  if (Object.keys(content).join() !== "application/octet-stream")
-    return yield* new SpecDrift({
-      patch: HTTP_EXEC,
-      detail: "exec now declares another body; generate the HTTP form instead",
-    });
-
-  return { source: HTTP_EXEC, patch: [{ op: "remove", path }] } satisfies SpecPatch;
-});
-
 const PARTIAL_LABELS = "partial-label-updates";
 
 /**
@@ -216,6 +194,7 @@ const Paths = Schema.Struct({
 });
 
 const Operation = Schema.Struct({
+  parameters: Schema.optionalKey(Schema.Array(Schema.Json)),
   requestBody: Schema.optionalKey(Schema.Json),
   responses: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Struct({ content: Schema.optionalKey(JsonObject) })),
@@ -307,12 +286,54 @@ const ndjsonResponses = (spec: Schema.Json): SpecPatch => ({
   ),
 });
 
+const DEFAULT_RESPONSES = "default-responses";
+
+/**
+ * Some operations declare a `default` response (an `Error` for any other status). For
+ * `delete_sprite`, whose success is a bodiless 204, the generator remaps it to a success with a
+ * warning. Failed statuses never reach the generated decoders (`@remote-opencode/sprites` reads
+ * each failure's code first), so every `default` response is removed.
+ */
+const defaultResponses = (spec: Schema.Json): SpecPatch => ({
+  source: DEFAULT_RESPONSES,
+  patch: operations(spec).flatMap(({ pointer, operation }) =>
+    Object.hasOwn(operation.responses ?? {}, "default")
+      ? [{ op: "remove", path: `${pointer}/responses/default` } as const]
+      : [],
+  ),
+});
+
+const VERSION_HEADER = "version-header-parameter";
+
+const isVersionHeader = (parameter: Schema.Json) =>
+  isObject(parameter) &&
+  parameter["in"] === "header" &&
+  parameter["name"] === "Sprites-Api-Version";
+
+/**
+ * Every operation declares the required `Sprites-Api-Version` header as a parameter, so the
+ * generated calls would each take it. `@remote-opencode/sprites` sets it on every request from
+ * `SPRITES_API_VERSION` instead, so the parameter is removed. Runs last, so the operations
+ * `clusterGrants` copies lose it too. Indexes are removed highest first, as each removal shifts
+ * the rest.
+ */
+const versionHeader = (spec: Schema.Json): SpecPatch => ({
+  source: VERSION_HEADER,
+  patch: operations(spec).flatMap(({ pointer, operation }) =>
+    (operation.parameters ?? [])
+      .flatMap((parameter, index) => (isVersionHeader(parameter) ? [index] : []))
+      .toReversed()
+      .map((index) => ({ op: "remove", path: `${pointer}/parameters/${index}` }) as const),
+  ),
+});
+
 const PATCHES: readonly ((spec: Schema.Json) => Effect.Effect<SpecPatch, SpecDrift>)[] = [
   clusterGrants,
-  httpExec,
   partialLabels,
   (spec) => Effect.succeed(getBodies(spec)),
   (spec) => Effect.succeed(ndjsonResponses(spec)),
+  (spec) => Effect.succeed(defaultResponses(spec)),
+  (spec) => Effect.succeed(versionHeader(spec)),
 ];
 
 /** The spec with every patch applied in order; each patch is built from the previous result. */

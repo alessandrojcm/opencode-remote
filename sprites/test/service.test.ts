@@ -701,7 +701,7 @@ describe("SpritesSdk.layer against an offline REST API", () => {
     });
   });
 
-  it("sends the pinned beta header, the Bearer token and the mint request", async () => {
+  it("sends the pinned API version header, the Bearer token and the mint request", async () => {
     const requests = fakeApi();
 
     value(
@@ -717,7 +717,7 @@ describe("SpritesSdk.layer against an offline REST API", () => {
 
     expect(requests).toHaveLength(1);
     expect(requests[0]!.headers.get("Authorization")).toBe("Bearer fixture-sbx");
-    expect(requests[0]!.headers.get("Sprites-Api-Beta")).toBe(SPRITES_API_VERSION);
+    expect(requests[0]!.headers.get("Sprites-Api-Version")).toBe(SPRITES_API_VERSION);
     expect(await requests[0]!.json()).toEqual({
       ttl: 5400,
       name_prefix: "sbx-child-",

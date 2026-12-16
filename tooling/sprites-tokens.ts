@@ -220,7 +220,7 @@ export const tokenStatusWithPlatform: TokenStatus = (token) =>
 
     const response = yield* HttpClientRequest.get(`${SPRITES_API_URL}/v1/tokens/self`).pipe(
       HttpClientRequest.bearerToken(Redacted.value(token)),
-      HttpClientRequest.setHeader("Sprites-Api-Beta", SPRITES_API_VERSION),
+      HttpClientRequest.setHeader("Sprites-Api-Version", SPRITES_API_VERSION),
       http.execute,
       Effect.timeout("30 seconds"),
       Effect.mapError(() => new AdminError({ reason: "tokens/self did not answer" })),
