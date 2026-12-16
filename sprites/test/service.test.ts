@@ -382,11 +382,39 @@ describe.each(platforms)("restricted Sprites over $name", (platform) => {
       value: { reason: "upstream", code: "checkpoint_already_exists" },
     });
     expect(result.fork).toMatchObject({ name: "sbx-fork", labels: ["template"] });
-    expect(Result.getFailure(result.unknown)).toMatchObject({ value: { reason: "upstream" } });
+    expect(Result.getFailure(result.unknown)).toMatchObject({
+      value: { reason: "upstream", code: "checkpoint_not_found" },
+    });
     expect(result.self.spritesCreated).toBe(2);
     expect(result.listed.map((each) => each.id)).toEqual(["golden", "second"]);
     expect(result.remaining.map((each) => each.id)).toEqual(["second"]);
     expect(Result.getFailure(result.missing)).toMatchObject({ value: { reason: "upstream" } });
+  });
+
+  it("fails to list a suspended Sprite's checkpoints until it is started, as Sprites does", async () => {
+    const layer = sprites(
+      "sbx-",
+      platform.sdk({
+        sprites: [{ id: "template", name: "sbx-template", status: "suspended", labels: [] }],
+      }),
+    );
+
+    const result = value(
+      await run(layer, (service) =>
+        Effect.gen(function* () {
+          const suspended = yield* Effect.result(service.listCheckpoints("sbx-template"));
+
+          yield* service.start("sbx-template");
+
+          return { suspended, started: yield* service.listCheckpoints("sbx-template") };
+        }),
+      ),
+    );
+
+    expect(Result.getFailure(result.suspended)).toMatchObject({
+      value: { reason: "upstream", code: "internal_error" },
+    });
+    expect(result.started).toEqual([]);
   });
 
   it("mints and revokes a child token narrowed to the prefix", async () => {

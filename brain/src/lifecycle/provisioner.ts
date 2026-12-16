@@ -377,9 +377,11 @@ export class SandboxProvisioner extends Context.Service<
    * the Brain's restricted token can do neither, but it can fork, and a fork keeps its source's
    * labels.
    *
-   * - `create` makes sure the template has a checkpoint for the current `templateSetup` (building
-   *   and checkpointing it through Sprites exec when not, and pruning old ones to
-   *   `keepCheckpoints`), then forks it. It refuses a fork without `sandboxLabel`.
+   * - `create` forks the template's checkpoint for the current `templateSetup`. Only when the fork
+   *   answers `checkpoint_not_found` does it build and checkpoint the template through Sprites
+   *   exec (pruning old ones to `keepCheckpoints`) and fork again. It never lists checkpoints
+   *   first: Sprites answers 500 for a suspended Sprite's list, and an idle template is
+   *   suspended. It refuses a fork without `sandboxLabel`.
    * - `connect` is the fork's first boot: it refuses a Sandbox without the label, writes sshd's
    *   config and a host key of its own (`infraSetup()`), registers sshd through the API
    *   and pins the host key. The fs agent is not checked again: the checkpoint id names its
@@ -474,74 +476,97 @@ export class SandboxProvisioner extends Context.Service<
             ),
           );
 
-        /**
-         * The template checkpoint for the current `templateSetup`, built when missing. Serialised,
-         * so concurrent creations build it once.
-         */
-        const ensureTemplate = building.withPermits(1)(
-          Effect.gen(function* () {
-            const info = yield* sprites
-              .get(template)
-              .pipe(
-                Effect.mapError(() =>
-                  failed(
-                    template,
-                    `The Sandbox template ${template} is missing; run tooling/sprites-tokens.ts setup with the root token`,
-                  ),
-                ),
-              );
-
-            if (!info.labels.includes(label))
-              return yield* failed(
-                template,
-                `The Sandbox template ${template} lacks the ${label} label; run tooling/sprites-tokens.ts setup`,
-              );
-
-            const listed = yield* sprites
-              .listCheckpoints(template)
-              .pipe(
-                Effect.mapError(() =>
-                  failed(template, "The template's checkpoints could not be listed"),
-                ),
-              );
-
-            if (listed.some((each) => each.id === checkpoint)) return;
-
-            yield* Effect.logInfo("Building the Sandbox template", { template, checkpoint });
-            yield* exec(
-              template,
-              templateSetup(fsAgent),
-              "The Sandbox template could not be built",
-            );
-            yield* checkAgent(template);
-            yield* sprites
-              .checkpoint(
-                template,
-                checkpoint,
-                `remote-opencode Sandbox template, fs agent ${fsAgent.version}`,
-              )
-              .pipe(
-                Effect.mapError(() =>
-                  failed(template, "The Sandbox template could not be checkpointed"),
-                ),
-              );
-
-            // Old checkpoints only cost storage; a failed delete is logged, never fatal.
-            yield* Effect.forEach(prunableCheckpoints(listed, checkpoint, keep), (old) =>
-              sprites.deleteCheckpoint(template, old).pipe(
-                Effect.catchTag("SpritesError", (error) =>
-                  Effect.logWarning("An old template checkpoint could not be deleted", {
-                    template,
-                    checkpoint: old,
-                    code: error.code,
-                  }),
+        /** Reading a Sprite works whatever its state, so this holds for a suspended template. */
+        const requireTemplate = Effect.gen(function* () {
+          const info = yield* sprites
+            .get(template)
+            .pipe(
+              Effect.mapError(() =>
+                failed(
+                  template,
+                  `The Sandbox template ${template} is missing; run tooling/sprites-tokens.ts setup with the root token`,
                 ),
               ),
             );
-          }),
-        );
 
-        /** Forks Sandbox `name` from the template, refusing to adopt one that already exists. */
+          if (!info.labels.includes(label))
+            return yield* failed(
+              template,
+              `The Sandbox template ${template} lacks the ${label} label; run tooling/sprites-tokens.ts setup`,
+            );
+        });
+
+        /**
+         * Builds and checkpoints the template for the current `templateSetup`, then prunes old
+         * checkpoints. Only after a fork found no current checkpoint: listing a suspended Sprite's
+         * checkpoints answers 500, while the build's exec wakes the template first.
+         */
+        const buildTemplate = Effect.gen(function* () {
+          yield* Effect.logInfo("Building the Sandbox template", { template, checkpoint });
+          yield* exec(template, templateSetup(fsAgent), "The Sandbox template could not be built");
+          yield* checkAgent(template);
+          yield* sprites
+            .checkpoint(
+              template,
+              checkpoint,
+              `remote-opencode Sandbox template, fs agent ${fsAgent.version}`,
+            )
+            .pipe(
+              Effect.mapError(() =>
+                failed(template, "The Sandbox template could not be checkpointed"),
+              ),
+            );
+
+          // Old checkpoints only cost storage; a failed list or delete is logged, never fatal.
+          const listed = yield* sprites.listCheckpoints(template).pipe(
+            Effect.catchTag("SpritesError", (error) =>
+              Effect.logWarning("The template's checkpoints could not be listed for pruning", {
+                template,
+                code: error.code,
+              }).pipe(Effect.as([])),
+            ),
+          );
+
+          yield* Effect.forEach(prunableCheckpoints(listed, checkpoint, keep), (old) =>
+            sprites.deleteCheckpoint(template, old).pipe(
+              Effect.catchTag("SpritesError", (error) =>
+                Effect.logWarning("An old template checkpoint could not be deleted", {
+                  template,
+                  checkpoint: old,
+                  code: error.code,
+                }),
+              ),
+            ),
+          );
+        });
+
+        /** Template builds this process completed, so a waiting creation knows to fork again. */
+        const builds = yield* Ref.make(0);
+
+        /**
+         * Forks `name` from the current checkpoint; none when the template has no such checkpoint.
+         * Sprites answers that fork with HTTP 404 `checkpoint_not_found` and creates nothing
+         * (checked live with both version headers, 2026-12-16).
+         */
+        const forkFromCheckpoint = (name: string) =>
+          sprites.fork(template, checkpoint, name).pipe(
+            Effect.map(Option.some),
+            Effect.catchIf(
+              (error) => error.code === "checkpoint_not_found",
+              () => Effect.succeedNone,
+            ),
+            Effect.mapError(() =>
+              failed(name, "The Sandbox could not be forked from the template"),
+            ),
+          );
+
+        /**
+         * Forks Sandbox `name` from the template, refusing to adopt one that already exists. The
+         * template is built only when its current checkpoint is missing, under one permit, so
+         * concurrent creations build it once and the others fork from that build. A fork counts
+         * against the token's creation allowance even when it fails, so a creation forks again
+         * before building only if another build finished since its own attempt.
+         */
         const fork = (name: string) =>
           Effect.gen(function* () {
             const existing = yield* sprites.get(name).pipe(Effect.option);
@@ -549,15 +574,34 @@ export class SandboxProvisioner extends Context.Service<
             if (Option.isSome(existing))
               return yield* failed(name, `Sandbox ${name} already exists; refusing to adopt it`);
 
-            yield* ensureTemplate;
+            yield* requireTemplate;
 
-            const info = yield* sprites
-              .fork(template, checkpoint, name)
-              .pipe(
-                Effect.mapError(() =>
-                  failed(name, "The Sandbox could not be forked from the template"),
-                ),
-              );
+            const before = yield* Ref.get(builds);
+            const forked = yield* forkFromCheckpoint(name);
+
+            const info = Option.isSome(forked)
+              ? forked.value
+              : yield* building.withPermits(1)(
+                  Effect.gen(function* () {
+                    if ((yield* Ref.get(builds)) !== before) {
+                      const again = yield* forkFromCheckpoint(name);
+
+                      if (Option.isSome(again)) return again.value;
+                    }
+
+                    yield* buildTemplate;
+                    yield* Ref.update(builds, (count) => count + 1);
+
+                    const built = yield* forkFromCheckpoint(name);
+
+                    if (Option.isSome(built)) return built.value;
+
+                    return yield* failed(
+                      name,
+                      "The template's checkpoint was missing right after it was made",
+                    );
+                  }),
+                );
 
             if (!info.labels.includes(label))
               return yield* failed(
