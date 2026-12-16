@@ -334,6 +334,9 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
           return new Response(null, { status: 204 });
         }
 
+        // As Sprites answered on 2026-12-16: listing a suspended Sprite's checkpoints fails.
+        if (info.status === "suspended") return jsonError(500, "internal_error");
+
         return Response.json(
           [...checkpoints].flatMap((each, index) =>
             each.startsWith(`${info.name}/`)
@@ -352,7 +355,9 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
       case "fork": {
         const fork = await body<{ id: string; new_sprite_name: string }>(request);
 
-        if (!checkpoints.has(`${info.name}/${fork.id}`)) return streamError("not_found");
+        // Sprites answers a missing checkpoint before streaming: HTTP 404, not an NDJSON error.
+        if (!checkpoints.has(`${info.name}/${fork.id}`))
+          return jsonError(404, "checkpoint_not_found");
 
         const forked = {
           id: `api-${fork.new_sprite_name}`,

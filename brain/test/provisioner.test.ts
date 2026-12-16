@@ -3,8 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeServices } from "@effect/platform-node";
-import { Sprites, SpritesSdk, type ExecResult } from "@remote-opencode/sprites";
-import { Effect, Layer } from "effect";
+import { Sprites, SpritesSdk, type ExecResult, type SpriteInfo } from "@remote-opencode/sprites";
+import { Effect, Layer, type Types } from "effect";
 import { afterAll, describe, expect, test } from "vite-plus/test";
 import type { FsAgentPackage } from "../src/files/sandbox-fs-agent.ts";
 import {
@@ -77,6 +77,8 @@ const internal = (
     readonly fsAgent?: FsAgentPackage;
     readonly keep?: number;
     readonly template?: boolean;
+    /** The template's state; an idle template on Sprites is `suspended`. */
+    readonly templateStatus?: string;
   } = {},
 ) => {
   const directory = path.join(root, `ssh-${++directories}`);
@@ -88,11 +90,14 @@ const internal = (
       "sbx-rekeyed",
       "sbx-broken",
       ...(options.template === false ? [] : ["sbx-template"]),
-    ].map((name) => ({
-      id: name,
-      name,
-      labels: [...labels],
-    })),
+    ].map((name) => {
+      const info: Types.Mutable<SpriteInfo> = { id: name, name, labels: [...labels] };
+
+      if (name === "sbx-template" && options.templateStatus !== undefined)
+        info.status = options.templateStatus;
+
+      return info;
+    }),
     exec: answer,
   });
 
@@ -228,6 +233,59 @@ describe("SandboxProvisioner.layer", () => {
       fsAgentCheck(AGENT),
     ]);
     expect(execs.filter((call) => call.name !== "sbx-template")).toEqual([]);
+  });
+
+  test("forks a suspended template's current checkpoint without listing, waking or building it", async () => {
+    execs.length = 0;
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const provisioner = yield* SandboxProvisioner;
+        const sdk = yield* SpritesSdk;
+
+        // Built earlier; the template has since idled and been suspended.
+        yield* sdk.checkpoint("sbx-template", templateCheckpoint(AGENT));
+        yield* provisioner.create("sbx-new");
+
+        return {
+          info: yield* sdk.get("sbx-new"),
+          template: yield* sdk.get("sbx-template"),
+        };
+      }),
+      ["ro-sandbox"],
+      { templateStatus: "suspended" },
+    );
+
+    expect(result.info.labels).toEqual(["ro-sandbox"]);
+    expect(result.template.status).toBe("suspended");
+    expect(execs.filter((call) => call.name === "sbx-template")).toEqual([]);
+  });
+
+  test("builds a suspended template whose current checkpoint is missing, then forks it", async () => {
+    execs.length = 0;
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const provisioner = yield* SandboxProvisioner;
+        const sdk = yield* SpritesSdk;
+
+        yield* provisioner.create("sbx-new");
+
+        return {
+          info: yield* sdk.get("sbx-new"),
+          checkpoints: yield* sdk.listCheckpoints("sbx-template"),
+        };
+      }),
+      ["ro-sandbox"],
+      { templateStatus: "suspended" },
+    );
+
+    expect(result.info.labels).toEqual(["ro-sandbox"]);
+    expect(result.checkpoints.map((each) => each.id)).toEqual([templateCheckpoint(AGENT)]);
+    expect(execs.flatMap((call) => (call.name === "sbx-template" ? [call.argv[2]] : []))).toEqual([
+      templateSetup(AGENT),
+      fsAgentCheck(AGENT),
+    ]);
   });
 
   test("rebuilds the template when the fs agent pin changes and prunes old checkpoints", async () => {

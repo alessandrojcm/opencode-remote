@@ -673,8 +673,15 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 Object.values(org.sprites).filter((info) => info.name.startsWith(prefix)),
               ),
             ),
+          // As on Sprites, an exec starts the Sprite whatever its state.
           exec: (name, argv, execOptions) =>
             existing(name).pipe(
+              Effect.andThen(
+                SynchronizedRef.update(state, (org) => ({
+                  ...org,
+                  sprites: { ...org.sprites, [name]: { ...org.sprites[name]!, status: "running" } },
+                })),
+              ),
               Effect.flatMap(() =>
                 options.exec ? Effect.succeed(options.exec(name, argv)) : Effect.fail(upstream()),
               ),
@@ -791,8 +798,12 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
                 checkpoints: [...org.checkpoints, `${name}/${id}`],
               });
             }),
+          // Sprites answers 500 for a suspended Sprite's checkpoint list (2026-12-16); fork works.
           listCheckpoints: (name) =>
             existing(name).pipe(
+              Effect.flatMap((info) =>
+                info.status === "suspended" ? rejected("internal_error") : Effect.void,
+              ),
               Effect.andThen(SynchronizedRef.get(state)),
               Effect.map((org) =>
                 org.checkpoints
@@ -817,8 +828,10 @@ export class SpritesSdk extends Context.Service<SpritesSdk, SpritesSdkInterface>
             modify((org) => {
               const source = org.sprites[name];
 
-              if (!source || !org.checkpoints.includes(`${name}/${checkpoint}`))
-                return rejected("not_found");
+              if (!source) return rejected("not_found");
+
+              if (!org.checkpoints.includes(`${name}/${checkpoint}`))
+                return rejected("checkpoint_not_found");
 
               if (Object.hasOwn(org.sprites, newName)) return rejected("already_exists");
 
