@@ -38,7 +38,7 @@ import {
 import { Blueprints, type BlueprintEntry } from "./blueprints.ts";
 import { GitHubRepositories, type GitHubRepository } from "./github.ts";
 import { ProjectStore, type CapturedSetup, type ProjectRecord } from "./project-store.ts";
-import { SandboxProvisioner } from "./provisioner.ts";
+import { SandboxProvisioner, type PreparedTemplate } from "./provisioner.ts";
 
 /** A lifecycle request was refused. Credential-safe; `issues` locate validation errors. */
 export class LifecycleError extends Schema.TaggedError<LifecycleError>()("LifecycleError", {
@@ -113,6 +113,8 @@ export interface ProjectLifecycleInterface {
   readonly fnoxStatus: (project: string) => Effect.Effect<FnoxStatus, LifecycleError>;
   /** Waits until the Project's build (if any) has settled. */
   readonly awaitBuild: (project: string) => Effect.Effect<void>;
+  /** Builds the Sandbox template's current checkpoint unless it exists; the deploy calls it. */
+  readonly prepareTemplate: Effect.Effect<PreparedTemplate, LifecycleError>;
 }
 
 export interface LifecycleOptions {
@@ -846,6 +848,16 @@ export class ProjectLifecycle extends Context.Service<
               ),
               Effect.asVoid,
             ),
+          // Held like a build, so the Brain stays awake while the template is built.
+          prepareTemplate: Effect.scoped(
+            Effect.andThen(
+              holds.scoped(
+                { kind: "lifecycle", id: "template" },
+                { for: "10 minutes", purpose: "Preparing the Sandbox template" },
+              ),
+              provisioner.prepareTemplate,
+            ),
+          ).pipe(Effect.mapError((error) => refused(error.reason))),
         });
       }),
     );

@@ -27,12 +27,23 @@ export class ProvisionError extends Schema.TaggedError<ProvisionError>()("Provis
   }
 }
 
+/** The template checkpoint Sandboxes fork from; `built` when this call made it. */
+export interface PreparedTemplate {
+  readonly checkpoint: string;
+  readonly built: boolean;
+}
+
 /** Creating a Project's Sandbox and making it reachable through the Brain's transport. */
 export interface SandboxProvisionerInterface {
   /** Creates Sandbox `name`. Fails, creating nothing, when it already exists. */
   readonly create: (name: string) => Effect.Effect<void, ProvisionError>;
   /** Makes an existing Sandbox reachable through the Brain's transport. Idempotent. */
   readonly connect: (name: string) => Effect.Effect<void, ProvisionError>;
+  /**
+   * Makes sure the template has the checkpoint `create` forks, building it when missing, so the
+   * first creation after a release does not wait for a build. Idempotent.
+   */
+  readonly prepareTemplate: Effect.Effect<PreparedTemplate, ProvisionError>;
 }
 
 export interface SpriteProvisionerOptions {
@@ -610,9 +621,44 @@ export class SandboxProvisioner extends Context.Service<
               );
           });
 
+        /**
+         * Builds the current checkpoint unless the template already has it. Unlike `create`, it
+         * must know without forking, so it starts the template first: Sprites answers 500 for a
+         * suspended Sprite's checkpoint list. The template idles back to sleep afterwards.
+         */
+        const prepareTemplate = building.withPermits(1)(
+          Effect.gen(function* () {
+            yield* requireTemplate;
+            yield* sprites
+              .start(template)
+              .pipe(
+                Effect.mapError(() =>
+                  failed(template, "The Sandbox template could not be started"),
+                ),
+              );
+
+            const listed = yield* sprites
+              .listCheckpoints(template)
+              .pipe(
+                Effect.mapError(() =>
+                  failed(template, "The template's checkpoints could not be listed"),
+                ),
+              );
+
+            if (listed.some((each) => each.id === checkpoint))
+              return { checkpoint, built: false } satisfies PreparedTemplate;
+
+            yield* buildTemplate;
+            yield* Ref.update(builds, (count) => count + 1);
+
+            return { checkpoint, built: true } satisfies PreparedTemplate;
+          }),
+        );
+
         return SandboxProvisioner.of({
           // A restricted token cannot choose labels, even at creation: they come from the template.
           create: (name) => fork(name),
+          prepareTemplate,
           connect: (name) =>
             Effect.gen(function* () {
               yield* requireLabel(name);
@@ -630,7 +676,8 @@ export class SandboxProvisioner extends Context.Service<
 
   /**
    * Sandboxes that share the Brain's disk (`SandboxTransports.layerLocal` or the fake ssh), for
-   * fixtures and tests: nothing to create, and every Sandbox is already reachable.
+   * fixtures and tests: nothing to create, every Sandbox is already reachable, and there is no
+   * template to prepare.
    */
   static readonly layerLocal = Layer.effect(
     SandboxProvisioner,
@@ -654,6 +701,7 @@ export class SandboxProvisioner extends Context.Service<
             ),
           ),
         connect: () => Effect.void,
+        prepareTemplate: Effect.succeed({ checkpoint: "local", built: false }),
       });
     }),
   );
@@ -665,6 +713,9 @@ export class SandboxProvisioner extends Context.Service<
       SandboxProvisioner.of({
         create: (name) => Effect.fail(new ProvisionError({ sandbox: name, reason })),
         connect: (name) => Effect.fail(new ProvisionError({ sandbox: name, reason })),
+        prepareTemplate: Effect.fail(
+          new ProvisionError({ sandbox: SandboxNetwork.template, reason }),
+        ),
       }),
     );
 }

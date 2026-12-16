@@ -210,6 +210,22 @@ export const BrainLifecycleRpc = Rpc.define({
         error: Schema.optional(Schema.String),
       }),
     },
+    /**
+     * Builds the Sandbox template's checkpoint for this Brain unless it exists, so the first
+     * creation after a release forks at once. The deploy calls it after each release.
+     */
+    prepareTemplate: {
+      input: Schema.Struct({}),
+      output: Schema.Union([
+        Schema.Struct({
+          ok: Schema.Literal(true),
+          checkpoint: Schema.String,
+          /** Whether this call built it. */
+          built: Schema.Boolean,
+        }),
+        Failure,
+      ]),
+    },
     /** Interrupts a running build; its resources stay recorded, nothing is destroyed. */
     cancel: {
       input: ProjectArgument,

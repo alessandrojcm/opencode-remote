@@ -19,7 +19,7 @@ export const OPENCODE_VERSION = brainPackage.dependencies["@opencode/server"];
  * release. The loader refuses a file whose `serverVersion` differs, so a plugin built for
  * another server never runs. Bump the leading number when `BrainHostInterface` changes.
  */
-export const BRAIN_HOST_VERSION = `10+opencode-${OPENCODE_VERSION}`;
+export const BRAIN_HOST_VERSION = `11+opencode-${OPENCODE_VERSION}`;
 
 /**
  * Brain plugins whose loss breaks the app, Control plane features included. Config `remove`s

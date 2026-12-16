@@ -258,16 +258,24 @@ never interrupts one.
     [base image](../images/base/README.md) (ticket 71). The Brain owns the template's contents;
     on the base image they install nothing but Rex and the fs agent, and an older template on the
     stock image still gets everything it lacks:
-    - `create` makes sure the template has the checkpoint `ro-<digest>`, where the digest covers
-      `templateSetup` (the base packages, Rex, the fs agent spec and version, `BASE_SETUP`). When it is
-      missing (first use, a new fs agent pin or changed base tools), the Brain runs
-      `templateSetup` on the template through Sprites exec (packages, the pinned fs agent, fnox
-      base setup; no key, sshd config or service), checks the fs agent version and checkpoints it.
-      It then deletes its own oldest `ro-*` checkpoints beyond three (the platform allows 100;
-      other checkpoints are never touched, and a failed delete is only logged). Builds are
-      serialised, so concurrent creations build once. It then forks
-      (`POST /v1/sprites/<template>/fork`, `{id, new_sprite_name}`) and refuses a fork without the
-      label. Fork depth stays 1: the template is never itself a fork.
+    - `create` forks the template's checkpoint `ro-<digest>`
+      (`POST /v1/sprites/<template>/fork`, `{id, new_sprite_name}`), where the digest covers
+      `templateSetup` (the base packages, Rex, the fs agent spec and version, `BASE_SETUP`), and
+      refuses a fork without the label. It never lists checkpoints first: Sprites answers 500 for a
+      suspended Sprite's checkpoint list, and an idle template is suspended, while the fork works
+      in any state. Only when the fork answers 404 `checkpoint_not_found` (first use, a new fs agent
+      pin or changed base tools) does the Brain run `templateSetup` on the template through Sprites
+      exec (packages, the pinned fs agent, fnox base setup; no key, sshd config or service), check
+      the fs agent version, checkpoint it and fork again. It then deletes its own oldest `ro-*`
+      checkpoints beyond three (the platform allows 100; other checkpoints are never touched, and a
+      failed list or delete is only logged). Builds are serialised, so concurrent creations build
+      once, and a creation forks again before building only when another build finished
+      meanwhile: a failed fork still counts against the token's creation allowance. Fork depth
+      stays 1: the template is never itself a fork.
+    - `prepareTemplate` (`brain.lifecycle.prepareTemplate`) builds the current checkpoint unless it
+      exists, so the first creation after a release forks at once. The deploy calls it after each
+      release ([the deploy](../tooling/deploy/README.md#what-a-deploy-changes)). It starts the
+      template first, because it must list checkpoints, and lets it idle back to sleep.
     - `connect` is the fork's first boot: it refuses a Sandbox without the label, runs
       `infraSetup()` (sshd on `0.0.0.0`, a host key of its own), registers sshd through the API
       (`PUT /v1/sprites/<name>/services/sshd`, TCP 2222, `restart: always`), checks the endpoint

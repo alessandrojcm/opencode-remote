@@ -304,6 +304,56 @@ describe("SandboxProvisioner.layer", () => {
     ]);
   });
 
+  test("prepares a suspended template that has its checkpoint by starting it, building nothing", async () => {
+    execs.length = 0;
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const sdk = yield* SpritesSdk;
+
+        yield* sdk.checkpoint("sbx-template", templateCheckpoint(AGENT));
+
+        return {
+          prepared: yield* (yield* SandboxProvisioner).prepareTemplate,
+          template: yield* sdk.get("sbx-template"),
+        };
+      }),
+      ["ro-sandbox"],
+      { templateStatus: "suspended" },
+    );
+
+    expect(result.prepared).toEqual({ checkpoint: templateCheckpoint(AGENT), built: false });
+    // Started, so its checkpoints could be listed.
+    expect(result.template.status).toBe("running");
+    expect(execs.filter((call) => call.name === "sbx-template")).toEqual([]);
+  });
+
+  test("prepares a suspended template without its checkpoint by building it once", async () => {
+    execs.length = 0;
+
+    const { result } = await withInternal(
+      Effect.gen(function* () {
+        const provisioner = yield* SandboxProvisioner;
+
+        return {
+          first: yield* provisioner.prepareTemplate,
+          second: yield* provisioner.prepareTemplate,
+          checkpoints: yield* (yield* SpritesSdk).listCheckpoints("sbx-template"),
+        };
+      }),
+      ["ro-sandbox"],
+      { templateStatus: "suspended" },
+    );
+
+    expect(result.first).toEqual({ checkpoint: templateCheckpoint(AGENT), built: true });
+    expect(result.second).toEqual({ checkpoint: templateCheckpoint(AGENT), built: false });
+    expect(result.checkpoints.map((each) => each.id)).toEqual([templateCheckpoint(AGENT)]);
+    expect(execs.flatMap((call) => (call.name === "sbx-template" ? [call.argv[2]] : []))).toEqual([
+      templateSetup(AGENT),
+      fsAgentCheck(AGENT),
+    ]);
+  });
+
   test("rebuilds the template when the fs agent pin changes and prunes old checkpoints", async () => {
     const fixture = internal(["ro-sandbox"], { keep: 2 });
     const next: FsAgentPackage = { spec: "fs-agent@1.2.4", version: "1.2.4" };

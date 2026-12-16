@@ -31,8 +31,10 @@ import {
   runtimeDigest,
   settings,
   setupBrainHost,
+  tryPrepareTemplate,
   verify,
   type Command,
+  type TemplatePreparation,
   type HostVersions,
   type Rollback,
 } from "../tooling/deploy/bootstrap.ts";
@@ -524,9 +526,107 @@ export const BrainRelease = Action(
   }),
 );
 
+// ── The Sandbox template ───────────────────────────────────────────────────
+
+export interface SandboxTemplateProps {
+  /** The Brain host's generation: a recreated Brain (and template) prepares it again. */
+  readonly generation: string;
+  /** The active release's digest: a release may fork from another checkpoint. */
+  readonly release: string;
+}
+
+export interface SandboxTemplateAttributes {
+  readonly outcome: "ready" | "failed";
+  /** The checkpoint the release forks from, when it is ready. */
+  readonly checkpoint: string | null;
+}
+
+/**
+ * The Sandbox template's checkpoint for the active release, built ahead of the first Project
+ * creation. The released Brain prepares it (`brain.lifecycle.prepareTemplate`), so the checkpoint
+ * is the one its forks name. A failure is a warning, never a failed deploy: Project creation
+ * still builds a missing checkpoint itself. A resource rather than an Action, so a failed attempt
+ * is retried by the next deploy instead of being recorded as done.
+ */
+export type SandboxTemplate = Resource<
+  "RemoteOpenCode.SandboxTemplate",
+  SandboxTemplateProps,
+  SandboxTemplateAttributes
+>;
+
+export const SandboxTemplate = Resource<SandboxTemplate>("RemoteOpenCode.SandboxTemplate");
+
+/** Whether the next deploy must prepare it again: a new release or Brain, or the last one failed. */
+export const templateDue = (
+  olds: SandboxTemplateProps,
+  news: SandboxTemplateProps,
+  output: SandboxTemplateAttributes | undefined,
+) =>
+  output?.outcome !== "ready" ||
+  olds.generation !== news.generation ||
+  olds.release !== news.release;
+
+/** The provider over `runner`, which asks the Brain; tests pass an in-memory one. */
+export const sandboxTemplateProviderWith = <R>(
+  runner: Effect.Effect<Effect.Effect<TemplatePreparation>, never, R>,
+) =>
+  Provider.effect(
+    SandboxTemplate,
+    Effect.gen(function* () {
+      const prepare = yield* runner;
+
+      return {
+        diff: ({ olds, news, output }) =>
+          Effect.sync(() =>
+            isResolved(news) && olds !== undefined && templateDue(olds, news, output)
+              ? ({ action: "update" } as const)
+              : undefined,
+          ),
+        read: ({ output }) => Effect.succeed(output),
+        reconcile: Effect.fn(function* () {
+          const result = yield* prepare;
+
+          if (result.outcome === "failed") {
+            yield* Effect.logWarning(
+              `The Sandbox template was not prepared (${result.reason}); the first Project creation builds it, and the next deploy retries`,
+            );
+
+            return { outcome: "failed", checkpoint: null } satisfies SandboxTemplateAttributes;
+          }
+
+          yield* Effect.log(
+            result.built
+              ? `Built the Sandbox template's checkpoint ${result.checkpoint}`
+              : `The Sandbox template already has checkpoint ${result.checkpoint}`,
+          );
+
+          return {
+            outcome: "ready",
+            checkpoint: result.checkpoint,
+          } satisfies SandboxTemplateAttributes;
+        }),
+        delete: () => Effect.void,
+      };
+    }),
+  );
+
+/** The preparation over the `sprite` CLI with the root token. */
+const prepareOverSprite = Effect.gen(function* () {
+  const command = spriteCli(yield* SpritesRootToken);
+
+  return Effect.sync(() => tryPrepareTemplate(command, settings(host)));
+});
+
+export const SandboxTemplateProvider = () => sandboxTemplateProviderWith(prepareOverSprite);
+
 /** The providers of this module's resources; they need `SpritesSdk` and `SpritesRootToken`. */
 export const brainProviders = () =>
-  Layer.mergeAll(SpriteProvider(), SpriteTokenProvider(), AgentsConfigProvider());
+  Layer.mergeAll(
+    SpriteProvider(),
+    SpriteTokenProvider(),
+    AgentsConfigProvider(),
+    SandboxTemplateProvider(),
+  );
 
 // ── The Brain ──────────────────────────────────────────────────────────────
 
@@ -577,11 +677,17 @@ export const brain = Effect.gen(function* () {
     revision,
   });
 
-  yield* BrainRelease({
+  const release = yield* BrainRelease({
     host: hostSetup,
     agents: { outcome: agents.outcome },
     digest: runtimeDigest(repositoryRoot),
     relayToken: relayToken.token,
+  });
+
+  // After the release, so the Brain that forks from the checkpoint is the one that names it.
+  yield* SandboxTemplate("SandboxTemplate", {
+    generation: hostSetup.generation,
+    release: release.digest,
   });
 
   return { origin: brainSprite.origin, password: password.text, relayToken: relayToken.token };
