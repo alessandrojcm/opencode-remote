@@ -540,7 +540,14 @@ export class SandboxProvisioner extends Context.Service<
           );
         });
 
-        /** Forks `name` from the current checkpoint; none when the template has no such checkpoint. */
+        /** Template builds this process completed, so a waiting creation knows to fork again. */
+        const builds = yield* Ref.make(0);
+
+        /**
+         * Forks `name` from the current checkpoint; none when the template has no such checkpoint.
+         * Sprites answers that fork with HTTP 404 `checkpoint_not_found` and creates nothing
+         * (checked live with both version headers, 2026-12-16).
+         */
         const forkFromCheckpoint = (name: string) =>
           sprites.fork(template, checkpoint, name).pipe(
             Effect.map(Option.some),
@@ -556,7 +563,9 @@ export class SandboxProvisioner extends Context.Service<
         /**
          * Forks Sandbox `name` from the template, refusing to adopt one that already exists. The
          * template is built only when its current checkpoint is missing, under one permit, so
-         * concurrent creations build it once and the others fork from that build.
+         * concurrent creations build it once and the others fork from that build. A fork counts
+         * against the token's creation allowance even when it fails, so a creation forks again
+         * before building only if another build finished since its own attempt.
          */
         const fork = (name: string) =>
           Effect.gen(function* () {
@@ -567,17 +576,21 @@ export class SandboxProvisioner extends Context.Service<
 
             yield* requireTemplate;
 
+            const before = yield* Ref.get(builds);
             const forked = yield* forkFromCheckpoint(name);
 
             const info = Option.isSome(forked)
               ? forked.value
               : yield* building.withPermits(1)(
                   Effect.gen(function* () {
-                    const again = yield* forkFromCheckpoint(name);
+                    if ((yield* Ref.get(builds)) !== before) {
+                      const again = yield* forkFromCheckpoint(name);
 
-                    if (Option.isSome(again)) return again.value;
+                      if (Option.isSome(again)) return again.value;
+                    }
 
                     yield* buildTemplate;
+                    yield* Ref.update(builds, (count) => count + 1);
 
                     const built = yield* forkFromCheckpoint(name);
 

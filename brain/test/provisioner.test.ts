@@ -264,22 +264,38 @@ describe("SandboxProvisioner.layer", () => {
   test("builds a suspended template whose current checkpoint is missing, then forks it", async () => {
     execs.length = 0;
 
-    const { result } = await withInternal(
+    const fixture = internal(["ro-sandbox"], { templateStatus: "suspended" });
+    /** Every fork the provisioner asked for: a failed one still spends creation allowance. */
+    const forks: string[] = [];
+
+    const result = await Effect.runPromise(
       Effect.gen(function* () {
-        const provisioner = yield* SandboxProvisioner;
         const sdk = yield* SpritesSdk;
 
-        yield* provisioner.create("sbx-new");
+        // The same organisation the test reads, with its forks recorded.
+        const counting = SpritesSdk.of({
+          ...sdk,
+          fork: (name, checkpoint, newName) => {
+            forks.push(newName);
+
+            return sdk.fork(name, checkpoint, newName);
+          },
+        });
+
+        yield* Effect.provide(
+          Effect.flatMap(SandboxProvisioner, (p) => p.create("sbx-new")),
+          fixture.layer(Layer.succeed(SpritesSdk, counting)),
+        );
 
         return {
           info: yield* sdk.get("sbx-new"),
           checkpoints: yield* sdk.listCheckpoints("sbx-template"),
         };
-      }),
-      ["ro-sandbox"],
-      { templateStatus: "suspended" },
+      }).pipe(Effect.provide(fixture.sdk)),
     );
 
+    // One fork that finds no checkpoint, the build, then the fork that succeeds.
+    expect(forks).toEqual(["sbx-new", "sbx-new"]);
     expect(result.info.labels).toEqual(["ro-sandbox"]);
     expect(result.checkpoints.map((each) => each.id)).toEqual([templateCheckpoint(AGENT)]);
     expect(execs.flatMap((call) => (call.name === "sbx-template" ? [call.argv[2]] : []))).toEqual([
