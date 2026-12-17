@@ -79,7 +79,7 @@ export interface TokenMint {
   /** Creations the child may make, forks and failed creates included. */
   readonly maxSprites?: number;
   /** Sprite name, or `*`, to the actions allowed on it, such as `["read", "exec"]`. */
-  readonly sprites?: ReadonlyMap<string, readonly string[]>;
+  readonly sprites?: ReadonlyMap<string, readonly SpritesApi.TokenAction[]>;
   /** Sprites must carry every label. */
   readonly labels?: readonly string[];
   /** An SSH public key line or `SHA256:` fingerprint; the child then works only over SSH. */

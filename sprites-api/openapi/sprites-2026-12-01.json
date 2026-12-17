@@ -89,7 +89,7 @@
         "description": "The fields of `CreateTokenRequest` that narrow a child, all optional. Each narrows the copy.",
         "properties": {
           "connectors": {
-            "$ref": "#/components/schemas/AttenuateTokenRequestConnectors",
+            "$ref": "#/components/schemas/TokenConnectors",
             "description": "Gateway connection id to endpoint patterns; `[]` allows every one."
           },
           "labels": {
@@ -115,11 +115,11 @@
             "$ref": "#/components/schemas/TokenPrivileges"
           },
           "services": {
-            "$ref": "#/components/schemas/AttenuateTokenRequestServices",
+            "$ref": "#/components/schemas/TokenServices",
             "description": "Sprite URL service name to allowed ports; `[]` allows every port."
           },
           "sprites": {
-            "$ref": "#/components/schemas/AttenuateTokenRequestSprites",
+            "$ref": "#/components/schemas/TokenSprites",
             "description": "Sprite name, or `*` for every Sprite including new ones, to the actions allowed on it, such as `{\"agent-7\":[\"read\",\"exec\"]}`. Without it the token is organization-wide like the one it narrows."
           },
           "ssh_key": {
@@ -131,24 +131,6 @@
             "type": "integer"
           }
         },
-        "required": [],
-        "type": "object"
-      },
-      "AttenuateTokenRequestConnectors": {
-        "description": "Gateway connection id to endpoint patterns; `[]` allows every one.",
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "AttenuateTokenRequestServices": {
-        "description": "Sprite URL service name to allowed ports; `[]` allows every port.",
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "AttenuateTokenRequestSprites": {
-        "description": "Sprite name, or `*` for every Sprite including new ones, to the actions allowed on it, such as `{\"agent-7\":[\"read\",\"exec\"]}`. Without it the token is organization-wide like the one it narrows.",
-        "properties": {},
         "required": [],
         "type": "object"
       },
@@ -929,7 +911,7 @@
         "description": "A request with `ttl` mints a child, which the other fields but `description` and `policy` narrow; `sprite` with `ttl` is refused. A request with only `description`, `policy`, `privileges` and `sprite` creates a root instead.",
         "properties": {
           "connectors": {
-            "$ref": "#/components/schemas/CreateTokenRequestConnectors",
+            "$ref": "#/components/schemas/TokenConnectors",
             "description": "Gateway connection id to endpoint patterns; `[]` allows every one."
           },
           "description": {
@@ -962,7 +944,7 @@
             "$ref": "#/components/schemas/TokenPrivileges"
           },
           "services": {
-            "$ref": "#/components/schemas/CreateTokenRequestServices",
+            "$ref": "#/components/schemas/TokenServices",
             "description": "Sprite URL service name to allowed ports; `[]` allows every port."
           },
           "sprite": {
@@ -970,7 +952,7 @@
             "type": "string"
           },
           "sprites": {
-            "$ref": "#/components/schemas/CreateTokenRequestSprites",
+            "$ref": "#/components/schemas/TokenSprites",
             "description": "Sprite name, or `*` for every Sprite including new ones, to the actions allowed on it, such as `{\"agent-7\":[\"read\",\"exec\"]}`. Without it the token is organization-wide like the one it narrows."
           },
           "ssh_key": {
@@ -982,24 +964,6 @@
             "type": "integer"
           }
         },
-        "required": [],
-        "type": "object"
-      },
-      "CreateTokenRequestConnectors": {
-        "description": "Gateway connection id to endpoint patterns; `[]` allows every one.",
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "CreateTokenRequestServices": {
-        "description": "Sprite URL service name to allowed ports; `[]` allows every port.",
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "CreateTokenRequestSprites": {
-        "description": "Sprite name, or `*` for every Sprite including new ones, to the actions allowed on it, such as `{\"agent-7\":[\"read\",\"exec\"]}`. Without it the token is organization-wide like the one it narrows.",
-        "properties": {},
         "required": [],
         "type": "object"
       },
@@ -1019,7 +983,7 @@
             ]
           },
           "id": {
-            "description": "The token's id, which `DELETE /v1/tokens/{token_id}` takes. For a minted child, deleting it revokes that child and any tokens minted from it without affecting its parent or siblings.",
+            "description": "The token's id, which `DELETE /v1/tokens/{token_id}` takes. Deleting a root's id revokes it and every token minted from it. For a minted child, deleting it revokes that child and any tokens minted from it without affecting its parent or siblings.",
             "type": "string"
           },
           "token": {
@@ -1028,6 +992,7 @@
           }
         },
         "required": [
+          "id",
           "token"
         ],
         "type": "object"
@@ -1407,15 +1372,24 @@
         "type": "object"
       },
       "EgressEvent": {
-        "description": "One strict-egress audit record.",
+        "description": "One strict-egress audit record, with the fields its host wrote.",
         "properties": {
+          "at_ms": {
+            "description": "When the record was received, in Unix milliseconds.",
+            "type": "integer"
+          },
+          "data": {
+            "description": "A record that was not a JSON object, as text.",
+            "type": "string"
+          },
           "type": {
             "const": "egress",
             "type": "string"
           }
         },
         "required": [
-          "type"
+          "type",
+          "at_ms"
         ],
         "type": "object"
       },
@@ -1532,16 +1506,19 @@
         "required": [],
         "type": "object"
       },
-      "ExecOutput": {
-        "description": "The command's stdout and stderr, multiplexed with its exit code",
-        "format": "binary",
-        "type": "string"
-      },
       "ExecOutputEvent": {
-        "description": "Output as it arrives, as text.",
+        "description": "Output as it arrives: text, or base64 if the request set `output_encoding`. Each event's `data` is encoded on its own.",
         "properties": {
           "data": {
             "type": "string"
+          },
+          "encoding": {
+            "description": "`base64` when `data` is base64. Absent for text.",
+            "type": "string"
+          },
+          "lossy": {
+            "description": "`data` had bytes that aren't valid UTF-8; each invalid sequence was replaced with U+FFFD. Absent otherwise.",
+            "type": "boolean"
           },
           "type": {
             "$ref": "#/components/schemas/ExecOutputEventType"
@@ -1560,6 +1537,66 @@
         ],
         "type": "string"
       },
+      "ExecRequest": {
+        "description": "A command to run. Pass `argv` or `command`, not both.",
+        "properties": {
+          "argv": {
+            "description": "The program and its arguments.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "description": "A shell command, run with `/bin/sh -lc`.",
+            "type": "string"
+          },
+          "dir": {
+            "description": "Working directory.",
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Environment variables.",
+            "type": "object"
+          },
+          "max_output_bytes": {
+            "description": "Keep at most this many bytes each of stdout and stderr in the final `exec` event. Default 1048576 (1 MiB), at most 10485760 (10 MiB). The `stdout` and `stderr` events carry all the output; with `stream` set to `false`, output past the limit is dropped.",
+            "type": "integer"
+          },
+          "output_encoding": {
+            "$ref": "#/components/schemas/ExecRequestOutputEncoding",
+            "description": "How `stdout` and `stderr` are sent. `text`, the default, replaces bytes that aren't valid UTF-8 and marks the event `lossy`. `base64` sends the exact bytes."
+          },
+          "stream": {
+            "description": "`false` leaves out the `stdout` and `stderr` events. Default true.",
+            "type": "boolean"
+          },
+          "timeout_ms": {
+            "description": "Kill the command after this many milliseconds. Default 30000 (30 seconds), at most 600000 (10 minutes).",
+            "type": "integer"
+          },
+          "tty": {
+            "description": "Allocate a terminal.",
+            "type": "boolean"
+          },
+          "user": {
+            "description": "Run as this user instead of the image's default user: a user name, a uid, or `user:group`. A user the image doesn't have fails the command.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "ExecRequestOutputEncoding": {
+        "enum": [
+          "text",
+          "base64"
+        ],
+        "type": "string"
+      },
       "ExecResultEvent": {
         "description": "The final event: the command's exit status and collected output. A command still running at `timeout_ms` is killed and the stream ends with an `exec_timeout` error instead.",
         "properties": {
@@ -1569,8 +1606,16 @@
             },
             "type": "array"
           },
+          "encoding": {
+            "description": "`base64` when `stdout` and `stderr` are base64. Absent for text.",
+            "type": "string"
+          },
           "exit_status": {
             "type": "integer"
+          },
+          "lossy": {
+            "description": "`stdout` or `stderr` had bytes that aren't valid UTF-8; each invalid sequence was replaced with U+FFFD. Absent otherwise.",
+            "type": "boolean"
           },
           "name": {
             "type": "string"
@@ -1585,7 +1630,7 @@
             "type": "string"
           },
           "truncated": {
-            "description": "Output beyond `max_output_bytes` was dropped.",
+            "description": "`stdout` or `stderr` here was cut at `max_output_bytes`. The `stdout` and `stderr` events carry all the output; if `stream` was `false`, the rest was dropped.",
             "type": "boolean"
           },
           "type": {
@@ -1650,11 +1695,6 @@
           "type"
         ],
         "type": "object"
-      },
-      "ExecStdin": {
-        "description": "Raw bytes forwarded to stdin when `stdin=true`. Empty or omitted when stdin is disabled.",
-        "format": "binary",
-        "type": "string"
       },
       "FileContents": {
         "description": "Raw file bytes",
@@ -1724,12 +1764,6 @@
         ],
         "type": "object"
       },
-      "ForkOrigin": {
-        "description": "Source Sprite and checkpoint of a fork.",
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
       "ForkRequest": {
         "properties": {
           "ephemeral_disk": {
@@ -1772,11 +1806,102 @@
         ],
         "type": "object"
       },
+      "ImageData": {
+        "description": "An imported OCI image.",
+        "properties": {
+          "aliases": {
+            "description": "For an image the organization holds: the refs it used that resolved to the image.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "description": "Unix milliseconds.",
+            "type": "integer"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "image_url": {
+            "type": "string"
+          },
+          "last_error": {
+            "description": "Why the import failed.",
+            "type": "string"
+          },
+          "platform": {
+            "description": "For example `linux/amd64`.",
+            "type": "string"
+          },
+          "references": {
+            "$ref": "#/components/schemas/ImageReferences",
+            "description": "For an image the organization holds: what references it, by kind."
+          },
+          "reserved_bytes": {
+            "description": "For an image the organization holds, until its size is measured: the bytes reserved for it.",
+            "type": "integer"
+          },
+          "since": {
+            "description": "For an image the organization holds: when it first held the image, in Unix milliseconds.",
+            "type": "integer"
+          },
+          "stage": {
+            "description": "The import's current step.",
+            "type": "string"
+          },
+          "status": {
+            "description": "`pending`, `building`, `ready`, or `failed`.",
+            "type": "string"
+          },
+          "stored_bytes": {
+            "description": "Bytes the image stores, once measured.",
+            "type": "integer"
+          },
+          "updated_at": {
+            "description": "Unix milliseconds.",
+            "type": "integer"
+          },
+          "visibility": {
+            "description": "`public` or `private`.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "ImageReferences": {
+        "properties": {
+          "checkpoints_and_forks": {
+            "type": "integer"
+          },
+          "derived_images": {
+            "type": "integer"
+          },
+          "holding": {
+            "type": "integer"
+          },
+          "pins": {
+            "type": "integer"
+          },
+          "retained_deleted_sprites": {
+            "type": "integer"
+          },
+          "sprites": {
+            "type": "integer"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
       "KeepAwakeLease": {
         "description": "A Sprite's keep-awake lease and idle policy.",
         "properties": {
           "auto_idle": {
-            "description": "Whether the Sprite warm-stops or suspends when idle.",
+            "description": "Whether the Sprite stops when idle, warm or suspended; false keeps it running.",
             "type": "boolean"
           },
           "idle_timeout_ms": {
@@ -2151,7 +2276,7 @@
         "description": "Lines an operation may send before its result: `image_status` (progress importing the Sprite's image) and `sprite_suspended` (a warm stop saved the runtime).",
         "properties": {
           "image": {
-            "$ref": "#/components/schemas/OperationProgressEventImage"
+            "$ref": "#/components/schemas/ImageData"
           },
           "type": {
             "$ref": "#/components/schemas/OperationProgressEventType"
@@ -2160,11 +2285,6 @@
         "required": [
           "type"
         ],
-        "type": "object"
-      },
-      "OperationProgressEventImage": {
-        "properties": {},
-        "required": [],
         "type": "object"
       },
       "OperationProgressEventType": {
@@ -2359,33 +2479,17 @@
       "RestoreEvent": {
         "description": "The Sprite restarted from the checkpoint.",
         "properties": {
-          "restores": {
-            "items": {
-              "$ref": "#/components/schemas/RestoreEventRestoresItem"
-            },
-            "type": "array"
-          },
           "type": {
             "const": "restore",
             "type": "string"
           },
           "vm": {
-            "$ref": "#/components/schemas/RestoreEventVm"
+            "$ref": "#/components/schemas/Vm"
           }
         },
         "required": [
           "type"
         ],
-        "type": "object"
-      },
-      "RestoreEventRestoresItem": {
-        "properties": {},
-        "required": [],
-        "type": "object"
-      },
-      "RestoreEventVm": {
-        "properties": {},
-        "required": [],
         "type": "object"
       },
       "RestoreRequest": {
@@ -3019,8 +3123,60 @@
         "type": "object"
       },
       "ServiceStatusRuntime": {
-        "description": "Whether it is running (`running`), its process, and the last `error`, such as `vm_not_running`.",
-        "properties": {},
+        "description": "Whether the service is running, as the Sprite reports it.",
+        "properties": {
+          "circuit_open": {
+            "description": "Whether restarts stopped after repeated failures.",
+            "type": "boolean"
+          },
+          "desired_state": {
+            "type": "string"
+          },
+          "error": {
+            "description": "Why its status is unknown, such as `vm_not_running` or `guest_status_unavailable`.",
+            "type": "string"
+          },
+          "last_exit_status": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "last_stop_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ready": {
+            "description": "Whether its endpoint's port is listening, or for a service without an endpoint, whether it is running.",
+            "type": "boolean"
+          },
+          "reason": {
+            "description": "The error's cause, when there is one.",
+            "type": "string"
+          },
+          "restart": {
+            "type": "string"
+          },
+          "restart_backoff_ms": {
+            "type": "integer"
+          },
+          "restart_count": {
+            "type": "integer"
+          },
+          "restart_due": {
+            "description": "Whether a restart is scheduled.",
+            "type": "boolean"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "status": {
+            "description": "Such as `running` or `stopped`.",
+            "type": "string"
+          }
+        },
         "required": [],
         "type": "object"
       },
@@ -3110,17 +3266,9 @@
             "description": "Checkpoint the filesystem was last restored from.",
             "type": "string"
           },
-          "data": {
-            "$ref": "#/components/schemas/Sprite",
-            "description": "The same sprite again. Present only when getting a single sprite."
-          },
           "external_group_id": {
             "description": "Your own grouping ID.",
             "type": "string"
-          },
-          "fork_origin": {
-            "$ref": "#/components/schemas/ForkOrigin",
-            "description": "Source Sprite and checkpoint of a fork."
           },
           "id": {
             "description": "Sprite ID.",
@@ -3163,6 +3311,9 @@
           "status": {
             "description": "`running`, `warm` (stopped with its runtime kept), `suspended` (stopped with its memory in its disk; the next start resumes it), `cold` (stopped; filesystem only), `error`, or `deleting`.",
             "type": "string"
+          },
+          "stop_reason": {
+            "$ref": "#/components/schemas/StopReason"
           },
           "updated_at": {
             "format": "date-time",
@@ -3235,7 +3386,8 @@
             "type": "string"
           },
           "image_visibility": {
-            "description": "Response only: `public`, or `private` for a Sprite created with `image_auth`.",
+            "description": "`public`, or `private` for a Sprite created with `image_auth`.",
+            "readOnly": true,
             "type": "string"
           },
           "init": {
@@ -3255,33 +3407,12 @@
             "type": "number"
           },
           "platform": {
-            "description": "Response only, for example `linux/amd64`.",
+            "description": "For example `linux/amd64`.",
+            "readOnly": true,
             "type": "string"
           }
         },
         "required": [],
-        "type": "object"
-      },
-      "SpriteDeletedEvent": {
-        "description": "The Sprite was deleted.",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "ref": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
-          "type": {
-            "const": "sprite_deleted",
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
         "type": "object"
       },
       "SpriteEvent": {
@@ -3455,13 +3586,6 @@
             "example": 3,
             "type": "integer"
           },
-          "data": {
-            "description": "The same list as `sprites`",
-            "items": {
-              "$ref": "#/components/schemas/SpriteResponse"
-            },
-            "type": "array"
-          },
           "has_more": {
             "description": "Whether more results are available",
             "example": true,
@@ -3536,7 +3660,6 @@
         },
         "required": [
           "sprites",
-          "data",
           "has_more",
           "next_continuation_token",
           "pagination",
@@ -3586,10 +3709,6 @@
             "description": "Checkpoint the filesystem was last restored from.",
             "type": "string"
           },
-          "data": {
-            "$ref": "#/components/schemas/SpriteResponse",
-            "description": "The same sprite again. Present only when getting a single sprite."
-          },
           "environment_version": {
             "description": "Version of the sprite environment image.",
             "example": "v0.0.1-rc48",
@@ -3601,10 +3720,6 @@
           "external_group_id": {
             "description": "Your own grouping ID.",
             "type": "string"
-          },
-          "fork_origin": {
-            "$ref": "#/components/schemas/ForkOrigin",
-            "description": "Source Sprite and checkpoint of a fork."
           },
           "id": {
             "description": "Unique sprite identifier",
@@ -3755,17 +3870,12 @@
             "type": "string"
           },
           "vm": {
-            "$ref": "#/components/schemas/SpriteResumedEventVm"
+            "$ref": "#/components/schemas/Vm"
           }
         },
         "required": [
           "type"
         ],
-        "type": "object"
-      },
-      "SpriteResumedEventVm": {
-        "properties": {},
-        "required": [],
         "type": "object"
       },
       "SpriteRunningStatus": {
@@ -3955,6 +4065,9 @@
           "status": {
             "$ref": "#/components/schemas/SpriteRunningStatus",
             "description": "The sprite's status, on sprite states"
+          },
+          "stop_reason": {
+            "$ref": "#/components/schemas/StopReason"
           },
           "timestamp": {
             "description": "When the heartbeat was sent, on heartbeats",
@@ -4148,6 +4261,30 @@
         ],
         "type": "string"
       },
+      "TokenAction": {
+        "enum": [
+          "read",
+          "exec",
+          "fs",
+          "console",
+          "checkpoint",
+          "restore",
+          "fork",
+          "start",
+          "stop",
+          "destroy",
+          "services",
+          "mailbox",
+          "create",
+          "update",
+          "org_read",
+          "org_admin",
+          "automations",
+          "proxy",
+          "usage"
+        ],
+        "type": "string"
+      },
       "TokenCaveat": {
         "description": "A caveat as Fly macaroon libraries show it in JSON, with action masks as action names.",
         "properties": {
@@ -4177,6 +4314,15 @@
         "description": "The caveat's fields, such as `{\"sprites\": {\"*\": [\"read\"]}}`; `IfPresent` nests caveats in `ifs`. Null for a caveat this server cannot read, which denies every request.",
         "properties": {},
         "required": [],
+        "type": "object"
+      },
+      "TokenConnectors": {
+        "additionalProperties": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "type": "object"
       },
       "TokenList": {
@@ -4283,11 +4429,13 @@
             "type": "string"
           },
           "sprite_id": {
-            "description": "Read-only: the one Sprite a root made with `sprite` reaches. Set from `sprite`, never sent.",
+            "description": "The one Sprite a root made with `sprite` reaches. Set from `sprite`.",
+            "readOnly": true,
             "type": "string"
           },
           "sprite_name": {
-            "description": "Read-only: that Sprite's name when the token was made.",
+            "description": "That Sprite's name when the token was made.",
+            "readOnly": true,
             "type": "string"
           }
         },
@@ -4369,6 +4517,24 @@
           "opaque"
         ],
         "type": "string"
+      },
+      "TokenServices": {
+        "additionalProperties": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "type": "object"
+      },
+      "TokenSprites": {
+        "additionalProperties": {
+          "items": {
+            "$ref": "#/components/schemas/TokenAction"
+          },
+          "type": "array"
+        },
+        "type": "object"
       },
       "UpdateConnectionRequest": {
         "description": "Update connector request",
@@ -4622,6 +4788,10 @@
             "description": "Resident bytes of the Sprite's own FlyFS segments multiplied by observed running seconds.",
             "type": "number"
           },
+          "image_storage_byte_sec": {
+            "description": "Byte-seconds of the custom images the organization holds: the sum, over the bucket, of each held image's own stored size. An image imported by several organizations counts in full for each. Platform images are free and are never counted. An image keeps counting until its data is deleted, which for a private image can be some time after it is released. Present only on organization totals (no group_by, cluster_id or Sprite), and only while image storage is being measured. An image whose size is not measured yet is left out and sets partial.",
+            "type": "number"
+          },
           "last_recorded_at": {
             "description": "Latest observation in the bucket, or null if none exists.",
             "format": "date-time",
@@ -4662,7 +4832,7 @@
             "type": "number"
           },
           "storage_egress_bytes": {
-            "description": "Response payload bytes returned by the storage gateway, including ranged reads.",
+            "description": "Response payload bytes returned by the storage gateway, including ranged reads. Managed storage egress is free.",
             "type": "number"
           },
           "storage_ingress_bytes": {
@@ -4796,7 +4966,7 @@
             ]
           },
           "partial": {
-            "description": "True when the requested period extends past the last settled UTC minute (five-minute publication delay), a retained-storage estimate is incomplete, or recording gaps were detected. Totals include the available measurements. The optional suspend storage breakdown reports its own coverage with a null value.",
+            "description": "True when the requested period extends past the last settled UTC minute (five-minute publication delay), a retained-storage estimate is incomplete, a held custom image has no measured size yet, or recording gaps were detected. Totals include the available measurements. The optional suspend storage breakdown reports its own coverage with a null value.",
             "type": "boolean"
           },
           "start": {
@@ -4868,6 +5038,27 @@
         ],
         "type": "object"
       },
+      "Vm": {
+        "description": "The Sprite's virtual machine.",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "machine": {
+            "$ref": "#/components/schemas/VmMachine"
+          },
+          "started_at": {
+            "description": "When it started, in Unix milliseconds.",
+            "type": "integer"
+          },
+          "status": {
+            "description": "Its runtime status, such as `running`.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
       "VmEvent": {
         "description": "The Sprite booted from its files.",
         "properties": {
@@ -4894,7 +5085,7 @@
             "type": "string"
           },
           "vm": {
-            "$ref": "#/components/schemas/VmEventVm"
+            "$ref": "#/components/schemas/Vm"
           }
         },
         "required": [
@@ -4902,8 +5093,16 @@
         ],
         "type": "object"
       },
-      "VmEventVm": {
-        "properties": {},
+      "VmMachine": {
+        "description": "The machine's size.",
+        "properties": {
+          "mem_size_mib": {
+            "type": "integer"
+          },
+          "vcpu_count": {
+            "type": "integer"
+          }
+        },
         "required": [],
         "type": "object"
       }
@@ -4951,6 +5150,16 @@
             "schema": {
               "description": "End the feed sooner. At most 3600000.",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
             }
           }
         ],
@@ -5071,6 +5280,16 @@
             "schema": {
               "description": "Optional provider filter.",
               "example": "slack",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -5221,6 +5440,16 @@
               }
             },
             "style": "deepObject"
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5456,6 +5685,16 @@
               }
             },
             "style": "deepObject"
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5652,6 +5891,16 @@
             "schema": {
               "description": "Header name for `auth_method` `custom_header`.",
               "example": "X-Api-Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -5862,6 +6111,16 @@
               "example": "Acme production account",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -5982,6 +6241,16 @@
               "example": "openrouter",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -6099,6 +6368,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6185,6 +6464,16 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -6302,6 +6591,16 @@
               }
             },
             "style": "deepObject"
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -6437,6 +6736,16 @@
               }
             },
             "style": "deepObject"
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -6554,6 +6863,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -6669,6 +6988,16 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -6872,6 +7201,16 @@
               "description": "User to associate with the connector",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -7057,6 +7396,16 @@
               "description": "User to associate with the connector, when the provider does not name one",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -7165,7 +7514,18 @@
     "/v1/organization/settings": {
       "get": {
         "operationId": "get_organization_settings",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7227,7 +7587,18 @@
       "get": {
         "description": "With a Fly.io token (`Authorization: FlyV1 ...`), lists the organizations it can use Sprites in.",
         "operationId": "list_fly_organizations",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -7278,6 +7649,16 @@
             "name": "slug",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -7349,6 +7730,16 @@
             "name": "slug",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -7479,6 +7870,16 @@
               "description": "`next_page_token` from the previous page.",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7523,7 +7924,18 @@
       "post": {
         "description": "Applies across the organization. Uses label selectors.",
         "operationId": "create_service_grant",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -7610,6 +8022,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7686,6 +8108,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -7760,6 +8192,16 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -7846,6 +8288,16 @@
             "name": "id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -7964,6 +8416,16 @@
               "description": "The same as `max_results`",
               "type": "integer"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -8054,9 +8516,20 @@
         ]
       },
       "post": {
-        "description": "Returns once the Sprite is running, or created with `start: false`. Pulling a new image can take minutes. Commands run as the image's default user: `sprite` in the base image, root in most others.",
+        "description": "Returns once the Sprite is running, or created with `start: false`. Pulling a new image can take minutes. Commands run as the image's default user: `sprite` in the base image, root in most others.\n\nAn organization's plan sets how fast it can create Sprites and how many can run at once (by default 10 creates a minute and 10 running). Past either limit the create answers 429 with a `Retry-After` header: `rate_limited` for the create rate (`details.setting` is `sprite_creates_per_minute`, and `details.retry_ms` says when the window reopens), or `org_limit_exceeded` for running Sprites (`details.setting` is `max_active_sprites`). A Sprites 1 create answers `sprite_creation_rate_limited` or `concurrent_sprite_limit_exceeded` instead.\n\nA name already in use answers 409 with `code` `already_exists`; a name whose Sprite is still being deleted answers 409 `name_being_deleted` with `retryable` true.",
         "operationId": "create_sprite",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -8207,7 +8680,7 @@
     },
     "/v1/sprites/{name}": {
       "delete": {
-        "description": "Destroys the Sprite and its filesystem. Answers 204, or an NDJSON stream with `stream=true` or `Accept: application/x-ndjson`.",
+        "description": "Destroys the Sprite and its filesystem.",
         "operationId": "delete_sprite",
         "parameters": [
           {
@@ -8219,37 +8692,17 @@
             }
           },
           {
-            "description": "Answer with an NDJSON stream.",
-            "in": "query",
-            "name": "stream",
-            "required": false,
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
             "schema": {
-              "description": "Answer with an NDJSON stream.",
-              "type": "boolean"
+              "default": "2026-12-01",
+              "type": "string"
             }
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/x-ndjson": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/SpriteStatusEvent"
-                    },
-                    {
-                      "$ref": "#/components/schemas/SpriteDeletedEvent"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorEvent"
-                    }
-                  ]
-                }
-              }
-            },
-            "description": "OK"
-          },
           "204": {
             "description": "No Content"
           },
@@ -8272,9 +8725,16 @@
           },
           "403": {
             "content": {
-              "application/x-ndjson": {
+              "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorEvent"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               }
             },
@@ -8296,6 +8756,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Any other status"
           }
         },
         "security": [
@@ -8309,6 +8779,7 @@
         ]
       },
       "get": {
+        "description": "A Sprite the token cannot see answers 404 with `code` `not_found`.",
         "operationId": "get_sprite",
         "parameters": [
           {
@@ -8316,6 +8787,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -8413,7 +8894,7 @@
         ]
       },
       "put": {
-        "description": "`labels` and `url_settings` answer with the Sprite as JSON, and so does `spend_limit` sent alone. `config`, `services`, `access_policy`, and `external_group_id` answer with an NDJSON stream ending in the `sprite` event. URL settings errors: `public_service_not_http` (400) for a TCP service, `service_not_found` (404), and `invalid_url_settings` (400).",
+        "description": "Answers with the updated Sprite. URL settings errors: `public_service_not_http` (400) for a TCP service, `service_not_found` (404), and `invalid_url_settings` (400).",
         "operationId": "update_sprite",
         "parameters": [
           {
@@ -8421,6 +8902,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -8442,18 +8933,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/SpriteResponse"
                 }
-              },
-              "application/x-ndjson": {
-                "schema": {
-                  "oneOf": [
-                    {
-                      "$ref": "#/components/schemas/SpriteEvent"
-                    },
-                    {
-                      "$ref": "#/components/schemas/ErrorEvent"
-                    }
-                  ]
-                }
               }
             },
             "description": "OK"
@@ -8463,6 +8942,9 @@
               "application/json": {
                 "schema": {
                   "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
                     {
                       "$ref": "#/components/schemas/MessageError"
                     },
@@ -8502,17 +8984,19 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               },
               "application/problem+json": {
                 "schema": {
                   "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/x-ndjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEvent"
                 }
               }
             },
@@ -8522,7 +9006,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               }
             },
@@ -8532,7 +9023,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               }
             },
@@ -8542,7 +9040,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               }
             },
@@ -8552,7 +9057,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MessageError"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Error"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MessageError"
+                    }
+                  ]
                 }
               }
             },
@@ -8590,6 +9102,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -8744,6 +9266,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -8886,6 +9418,16 @@
             "name": "automation_name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -9037,6 +9579,16 @@
             "name": "automation_name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -9200,6 +9752,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -9361,6 +9923,16 @@
             "name": "automation_name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -9535,6 +10107,16 @@
               "description": "End the feed sooner. At most 3600000.",
               "type": "integer"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9668,6 +10250,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -9848,6 +10440,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -9942,6 +10544,16 @@
             "name": "checkpoint_id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -10070,6 +10682,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10164,6 +10786,16 @@
             "name": "checkpoint_id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -10350,6 +10982,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -10428,7 +11070,7 @@
     },
     "/v1/sprites/{name}/exec": {
       "get": {
-        "description": "Without a WebSocket upgrade, lists the open sessions, including commands still running from `POST /exec`. Each holds one of the Sprite's concurrent exec slots, and `POST /exec/{session_id}/kill` signals any of them.\n\nWith an upgrade, opens a session. The first message is text: `{\"type\":\"session_info\",\"session_id\":\"...\",\"tty\":true}`. With `tty=true`, send and receive raw terminal bytes as binary messages, send `{\"type\":\"resize\",\"rows\":R,\"cols\":C}` as text, and the session ends with `{\"type\":\"exit\",\"exit_code\":N}`. Without a TTY, every binary message starts with a stream byte: 0 stdin and 4 end of stdin (you send), 1 stdout and 2 stderr (you receive), then 3 followed by one byte of exit status. A session keeps running when its socket closes; reconnect with `id`.",
+        "description": "Lists the open sessions, including commands still running from `POST /exec`. Each holds one of the Sprite's concurrent exec slots, and `POST /exec/{session_id}/kill` signals any of them.",
         "operationId": "list_exec_sessions",
         "parameters": [
           {
@@ -10440,83 +11082,13 @@
             }
           },
           {
-            "description": "One argument of the command; repeat for each.",
-            "in": "query",
-            "name": "cmd",
-            "required": false,
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
             "schema": {
-              "description": "One argument of the command; repeat for each.",
+              "default": "2026-12-01",
               "type": "string"
-            }
-          },
-          {
-            "description": "Allocate a terminal.",
-            "in": "query",
-            "name": "tty",
-            "required": false,
-            "schema": {
-              "description": "Allocate a terminal.",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "`KEY=VALUE`; repeat for each.",
-            "in": "query",
-            "name": "env",
-            "required": false,
-            "schema": {
-              "description": "`KEY=VALUE`; repeat for each.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Working directory.",
-            "in": "query",
-            "name": "dir",
-            "required": false,
-            "schema": {
-              "description": "Working directory.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Run as this user.",
-            "in": "query",
-            "name": "user",
-            "required": false,
-            "schema": {
-              "description": "Run as this user.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Reattach to this session instead.",
-            "in": "query",
-            "name": "id",
-            "required": false,
-            "schema": {
-              "description": "Reattach to this session instead.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Terminal rows.",
-            "in": "query",
-            "name": "rows",
-            "required": false,
-            "schema": {
-              "description": "Terminal rows.",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Terminal columns.",
-            "in": "query",
-            "name": "cols",
-            "required": false,
-            "schema": {
-              "description": "Terminal columns.",
-              "type": "integer"
             }
           }
         ],
@@ -10588,13 +11160,13 @@
             "bearerAuth": []
           }
         ],
-        "summary": "List exec sessions, or open one",
+        "summary": "List exec sessions",
         "tags": [
           "Exec"
         ]
       },
       "post": {
-        "description": "With a JSON body, streams `exec_status`, `stdout` and `stderr` events, then a final `exec` event with `exit_status`. Output should be text; write binary output to a file and read it with `base64`. Exec starts a stopped Sprite.\n\nSprites 1.0 clients can instead pass `cmd` (repeated once per argument) in the query, or send `Content-Type: application/octet-stream` with `stdin=true` and stdin as the body (at most 10 MiB). Those get a binary stream: each chunk starts with a byte naming its stream, 1 stdout, 2 stderr, or 3 exit followed by one byte of exit status. Those frames carry no length, so they only split correctly while each HTTP chunk arrives whole. With `frames=length`, every frame instead has a 4-byte big-endian length after the stream byte, and the response carries `Sprites-Exec-Frames: length`.",
+        "description": "Streams `exec_status`, `stdout` and `stderr` events, then a final `exec` event with `exit_status`. Output is sent as text: each sequence of bytes that isn't valid UTF-8 is replaced with U+FFFD and the event is marked `lossy`. For the exact bytes, set `output_encoding` to `base64`: `data`, `stdout` and `stderr` are then base64 and each event says `\"encoding\": \"base64\"`. Decode each event's `data` on its own. Exec starts a stopped Sprite.\n\nThe JSON body takes `argv` (up to 128 arguments) or `command` (one string run as `/bin/sh -lc COMMAND`), and optionally `dir`, `env` (`{\"KEY\": \"value\"}`, up to 64), `user`, `timeout_ms`, `max_output_bytes`, `output_encoding` and `stream` (`false` leaves out the `stdout` and `stderr` events).\n\nA command is killed after 30 seconds unless `timeout_ms` sets a longer limit, up to 600000 (10 minutes); a larger value is refused with `timeout_ms_too_large`. A killed command's stream ends with an `exec_timeout` error.",
         "operationId": "exec_command",
         "parameters": [
           {
@@ -10606,101 +11178,21 @@
             }
           },
           {
-            "description": "Binary-stream form: one argument; repeat for each.",
-            "in": "query",
-            "name": "cmd",
-            "required": false,
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
             "schema": {
-              "description": "Binary-stream form: one argument; repeat for each.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Binary-stream form: read stdin from the body.",
-            "in": "query",
-            "name": "stdin",
-            "required": false,
-            "schema": {
-              "description": "Binary-stream form: read stdin from the body.",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "Kill the command after this long. Default 30000.",
-            "in": "query",
-            "name": "timeout_ms",
-            "required": false,
-            "schema": {
-              "description": "Kill the command after this long. Default 30000.",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Keep at most this much output.",
-            "in": "query",
-            "name": "max_output_bytes",
-            "required": false,
-            "schema": {
-              "description": "Keep at most this much output.",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "Allocate a terminal.",
-            "in": "query",
-            "name": "tty",
-            "required": false,
-            "schema": {
-              "description": "Allocate a terminal.",
-              "type": "boolean"
-            }
-          },
-          {
-            "description": "`KEY=VALUE`; repeat for each.",
-            "in": "query",
-            "name": "env",
-            "required": false,
-            "schema": {
-              "description": "`KEY=VALUE`; repeat for each.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Working directory.",
-            "in": "query",
-            "name": "dir",
-            "required": false,
-            "schema": {
-              "description": "Working directory.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Run as this user.",
-            "in": "query",
-            "name": "user",
-            "required": false,
-            "schema": {
-              "description": "Run as this user.",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Binary-stream form: `length` adds a 4-byte big-endian length after each frame's stream byte. Provider-backed Sprites only; legacy Sprites answer 400 `framed_exec_unsupported`.",
-            "in": "query",
-            "name": "frames",
-            "required": false,
-            "schema": {
-              "description": "Binary-stream form: `length` adds a 4-byte big-endian length after each frame's stream byte. Provider-backed Sprites only; legacy Sprites answer 400 `framed_exec_unsupported`.",
+              "default": "2026-12-01",
               "type": "string"
             }
           }
         ],
         "requestBody": {
           "content": {
-            "application/octet-stream": {
+            "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ExecStdin"
+                "$ref": "#/components/schemas/ExecRequest"
               }
             }
           },
@@ -10709,11 +11201,6 @@
         "responses": {
           "200": {
             "content": {
-              "application/octet-stream": {
-                "schema": {
-                  "$ref": "#/components/schemas/ExecOutput"
-                }
-              },
               "application/x-ndjson": {
                 "schema": {
                   "oneOf": [
@@ -10850,6 +11337,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -10969,6 +11466,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -11200,6 +11707,16 @@
               "description": "Create missing directories. Default true.",
               "type": "boolean"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -11355,6 +11872,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11438,6 +11965,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -11524,6 +12061,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -11677,6 +12224,16 @@
               "description": "Only this service.",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11739,6 +12296,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -11884,6 +12451,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -11968,6 +12545,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -12145,6 +12732,16 @@
               "description": "Default now.",
               "type": "integer"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12264,6 +12861,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -12460,6 +13067,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12547,6 +13164,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12630,6 +13257,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -12790,6 +13427,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12894,6 +13541,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -12986,6 +13643,16 @@
             "name": "service_name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -13165,6 +13832,16 @@
               "description": "End a follow. Default 60000, at most 3600000.",
               "type": "integer"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13235,6 +13912,16 @@
             "name": "service_name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -13316,6 +14003,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13395,6 +14092,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13464,6 +14171,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -13556,6 +14273,16 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -13638,6 +14365,16 @@
             "name": "name",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -13735,6 +14472,16 @@
               "description": "`next_page_token` from the previous page.",
               "type": "string"
             }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -13780,7 +14527,18 @@
     "/v1/ssh-keys/revoke": {
       "post": {
         "operationId": "revoke_ssh_key",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -13852,7 +14610,18 @@
       "get": {
         "description": "Lists the organization's root tokens.",
         "operationId": "list_tokens",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -13912,7 +14681,18 @@
       "post": {
         "description": "With `ttl`, mints a child of the presenting token, for example one per agent: `{\"ttl\":3600,\"sprites\":{\"agent-7\":[\"read\",\"exec\",\"fs\"]}}`. The child keeps every restriction of its parent; a request for more than the parent allows is refused with 400. A child cannot mint its own children unless `mint_ttl` allows it, and a parent's `mint_ttl` bounds `ttl`; a token eight levels below its root cannot mint. Without `ttl`, creates a new root token restricted only by its `policy`, `privileges` and `sprite`, which `DELETE /v1/tokens/{token_id}` revokes; this needs `org_admin` and a token with no `mint_ttl` or `max_sprites` limit. An opaque token issued before the organization moved to macaroons creates roots only: a request for a child from one is refused with 400. The token is shown once.",
         "operationId": "create_token",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14007,7 +14787,18 @@
       "post": {
         "description": "Narrows the presenting token as its holder could offline, for a client without a macaroon library: `{\"ttl\":3600,\"privileges\":[]}` returns a read-only copy that lives an hour. Takes the fields of `POST /v1/tokens`, with `ttl` optional. Nothing is stored: the copy dies with the token it narrows and cannot be revoked by itself. Asking for more than the token allows is refused with 400.",
         "operationId": "attenuate_token",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14085,7 +14876,18 @@
       "post": {
         "description": "Revokes one minted token, every copy narrowed from it, and every token minted from it below (a child is made from its parent and carries its `ChildId`), without touching its parent or siblings. Needs `org_admin`, which an unrestricted opaque token also has.",
         "operationId": "revoke_child_token",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -14173,7 +14975,18 @@
       "get": {
         "description": "Shows the presenting token's restrictions, as its holder could read them offline, without changing anything. A macaroon lists its caveats in order, with action masks as action names, and `max_child_ttl`, the longest `ttl` it may give a child through `POST /v1/tokens`: 0 when it cannot mint one (a `mint_ttl` of 0, a `max_sprites` limit, eight levels of children, or an SSH key binding). An opaque token shows its `policy` and `privileges`; it mints no children.",
         "operationId": "get_token_self",
-        "parameters": [],
+        "parameters": [
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -14224,6 +15037,16 @@
             "name": "token_id",
             "required": true,
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -14343,6 +15166,16 @@
             "schema": {
               "description": "Set to sprite for a per-sprite breakdown. Defaults to organization totals.",
               "example": "sprite",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -14481,6 +15314,16 @@
             "schema": {
               "description": "End time in ISO8601 format. Defaults to now.",
               "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }
@@ -14640,6 +15483,16 @@
             "schema": {
               "description": "Bucket duration, such as 1h, or auto. Minimum 1s. Omit for a single total.",
               "example": "1h",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The API version.",
+            "in": "header",
+            "name": "Sprites-Api-Version",
+            "required": true,
+            "schema": {
+              "default": "2026-12-01",
               "type": "string"
             }
           }

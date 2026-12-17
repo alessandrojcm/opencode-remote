@@ -39,12 +39,14 @@ both: the production layer through the offline API in `test/fake-sprites-api.ts`
 ## Generated API client
 
 `@remote-opencode/sprites-api` (`sprites-api/`) holds the vendored spec
-`openapi/sprites-beta-<version>.json`, the spec patches (`scripts/patches.ts`) and the
+`openapi/sprites-<version>.json`, the spec patches (`scripts/patches.ts`) and the
 Effect generation script (`scripts/generate.ts`), which runs `@effect/openapi-generator`
 (pinned to the repo's Effect, checked by `check:versions`) in its `httpclient` format:
 Effect Schema types and an Effect `HttpClient` client. `src/api-version.ts` pins the
-version in one place: the spec file, its download URL and the `Sprites-Api-Beta`
-header `Sprites` sends (a Sprites 2 org doesn't require it; it pins the API).
+version in one place: the spec file, its download URL and the `Sprites-Api-Version`
+header `Sprites` sends on every request, as the Sprites 2 docs require. The spec declares
+that header as a required parameter of each operation; a patch removes it so the
+generated calls don't repeat it.
 
 - **Generated, never committed.** `src/generated/` is gitignored. The package's
   `build` and `typecheck` scripts generate it first, and `pnpm run verify` builds

@@ -13,7 +13,7 @@ it("runs the emitted Sprites client bundle in workerd", async () => {
 
   try {
     const code = await buildSpritesFixture(directory);
-    const calls: { url: string; token: string | null; beta: string | null }[] = [];
+    const calls: { url: string; token: string | null; version: string | null }[] = [];
 
     expect(code).not.toContain("require(");
     runtime = new Miniflare(
@@ -26,7 +26,7 @@ it("runs the emitted Sprites client bundle in workerd", async () => {
           calls.push({
             url: request.url,
             token: request.headers.get("Authorization"),
-            beta: request.headers.get("Sprites-Api-Beta"),
+            version: request.headers.get("Sprites-Api-Version"),
           });
 
           return MiniflareResponse.json(
@@ -41,7 +41,7 @@ it("runs the emitted Sprites client bundle in workerd", async () => {
       {
         url: "https://api.sprites.dev/v1/sprites/sbx-bundle",
         token: "Bearer bundle-fixture",
-        beta: SPRITES_API_VERSION,
+        version: SPRITES_API_VERSION,
       },
     ]);
     expect(response.status, await response.clone().text()).toBe(200);
