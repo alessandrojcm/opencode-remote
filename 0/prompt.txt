@@ -1,0 +1,65 @@
+can you connect to the brain and pull the last session
+
+---
+
+Yeah, I think that session lost the plot because the agent got entangled on trying to unblock itself rather than addressing the problem at hand. So we had agreed that we measure how long it takes to spin up a sprite so. Let's do that from here with whatever fucking script the order agent created. And then we'll go from there.
+
+---
+
+use dhc-dashboard, and ok for 2
+
+---
+
+can we try again and see without the rebuild?
+
+---
+
+try again
+
+---
+
+status.fly.io reports no outages so this is not a sprites problem
+
+---
+
+> This breaks Project creation in production
+
+are you sure? check it against the sprites api
+
+---
+
+docs dont say anything about a sprite having to be awake https://docs.fly.io/flyctl/cmd/fly_sprites_fork
+
+---
+
+yep so lets make sure we get the forking fixed
+
+---
+
+okay push, open a pr, watch for entire findings
+
+---
+
+okay you can merge with the cli and then continue the test
+
+---
+
+okay then just approve the trail with entire cli and then merge...
+
+---
+
+sorry carry on
+
+---
+
+> Listing a suspended Sprite's checkpoints returning 500 still looks like a Sprites bug
+
+but why do we need to list the checkpoitns
+
+---
+
+Okay, yeah, that, that's fine, then just clean up the less the leftovers. Let's stop using the beta header. Let's use Stripe API version. And we use the last API version and something else that we need to do. You said that stripe forking is slow because when we push a new FS agents or FS whatever version we need to rebuild the sprite. I think rebuilding the sprite template should happen every time an FS version is published just so we keep it warm so that should be not warm. But we should keep it ready to go for forking. So that should probably happen as part of CI. Does that make sense?
+
+---
+
+yep
