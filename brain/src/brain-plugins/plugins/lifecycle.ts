@@ -52,6 +52,11 @@ export default Plugin.define<Scope.Scope | BrainHost>({
             Effect.map((status) => ({ project: status })),
             Effect.catch((error) => Effect.succeed({ error: error.reason })),
           ),
+        prepareTemplate: () =>
+          lifecycle.prepareTemplate.pipe(
+            Effect.map((prepared) => ({ ok: true as const, ...prepared })),
+            Effect.catch(failure),
+          ),
         cancel: ({ project }) =>
           lifecycle.cancel(project).pipe(
             Effect.as({ ok: true }),

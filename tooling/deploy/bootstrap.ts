@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { brainDirectory } from "@remote-opencode/contracts";
 import { Schema } from "effect";
 
 // effect-boundary: operator and Alchemy-action Node provisioning code, outside the product runtime.
@@ -506,4 +507,77 @@ throw new Error('Brain readiness timed out');
 `)}`,
     ].join("\n"),
   );
+}
+
+/** What `brain.lifecycle.prepareTemplate` answers. */
+const PreparedTemplate = Schema.fromJsonString(
+  Schema.Union([
+    Schema.Struct({ ok: Schema.Literal(true), checkpoint: Schema.String, built: Schema.Boolean }),
+    Schema.Struct({ ok: Schema.Literal(false), error: Schema.String }),
+  ]),
+);
+
+export type TemplatePreparation =
+  | { readonly outcome: "ready"; readonly checkpoint: string; readonly built: boolean }
+  | { readonly outcome: "failed"; readonly reason: string };
+
+/**
+ * Asks the released Brain to build the Sandbox template's checkpoint unless it exists
+ * (`brain.lifecycle.prepareTemplate`), so the Brain computes it with its own setup and fs agent
+ * pin. Its Brain plugins activate after the API answers, so `rpc.unavailable` is retried.
+ */
+export function prepareTemplate(command: Command, selected: Settings): TemplatePreparation {
+  const output = remote(
+    command,
+    selected,
+    [
+      "set -euo pipefail",
+      `export PATH="${home}/.local/bin:/.sprite/bin:$PATH"`,
+      `node --input-type=module -e ${quote(`
+import { readFileSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
+const password = readFileSync('${passwordFile}', 'utf8').trim();
+const headers = {
+  Authorization: 'Basic ' + Buffer.from('opencode:' + password).toString('base64'),
+  'content-type': 'application/json',
+  'x-opencode-directory': '${brainDirectory}',
+};
+for (let attempt = 0; attempt < 60; attempt++) {
+  const response = await fetch('http://127.0.0.1:4096/api/rpc/brain.lifecycle/prepareTemplate', {
+    method: 'POST', headers, body: JSON.stringify({ input: {} }),
+  });
+  const text = await response.text();
+  if (response.ok) { console.log('prepared ' + JSON.stringify(JSON.parse(text).output)); process.exit(0); }
+  if (!text.includes('rpc.unavailable')) throw new Error('prepareTemplate answered HTTP ' + response.status);
+  await setTimeout(1000);
+}
+throw new Error('brain.lifecycle did not become available');
+`)}`,
+    ].join("\n"),
+  );
+
+  const reported = output
+    .split("\n")
+    .findLast((line) => line.startsWith("prepared "))
+    ?.slice("prepared ".length);
+
+  if (reported === undefined) throw new Error("The Brain did not report the template");
+
+  const prepared = Schema.decodeUnknownSync(PreparedTemplate)(reported);
+
+  return prepared.ok
+    ? { outcome: "ready", checkpoint: prepared.checkpoint, built: prepared.built }
+    : { outcome: "failed", reason: prepared.error };
+}
+
+/** The deploy's preparation: it reports a failure instead of throwing, so it can't fail a release. */
+export function tryPrepareTemplate(command: Command, selected: Settings): TemplatePreparation {
+  try {
+    return prepareTemplate(command, selected);
+  } catch (error) {
+    return {
+      outcome: "failed",
+      reason: error instanceof Error ? error.message : "template preparation failed",
+    };
+  }
 }

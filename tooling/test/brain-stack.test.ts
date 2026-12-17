@@ -16,18 +16,24 @@ import {
   BRAIN,
   BrainDeployError,
   releaseBrain,
+  SandboxTemplate,
+  sandboxTemplateProviderWith,
   Sprite,
   SpriteProvider,
   SpriteToken,
   SpriteTokenProvider,
+  templateDue,
   tokenDue,
   TOKEN_RENEW_DAYS,
   type AgentsConfigAttributes,
   type AgentsConfigProps,
   type ReleaseSteps,
+  type SandboxTemplateAttributes,
+  type SandboxTemplateProps,
   type SpriteProps,
   type SpriteTokenProps,
 } from "../../infra/brain.ts";
+import type { TemplatePreparation } from "../deploy/bootstrap.ts";
 import { AdminError, type Inspect, type TokenStatus } from "../sprites-tokens.ts";
 
 /** The in-memory organisation, with the private URL the platform gives every Sprite. */
@@ -493,6 +499,76 @@ describe("AgentsConfig", () => {
     expect(result.first).toEqual(failed);
     expect(result.plan).toEqual({ action: "update" });
     expect(result.second).toEqual({ outcome: "synced", revision: "c".repeat(40) });
+    expect(result.settled).toBeUndefined();
+  });
+});
+
+describe("SandboxTemplate", () => {
+  const props: SandboxTemplateProps = { generation: "brain-1", release: "a".repeat(64) };
+  const ready: SandboxTemplateAttributes = { outcome: "ready", checkpoint: "ro-1" };
+  const failed: SandboxTemplateAttributes = { outcome: "failed", checkpoint: null };
+
+  test("prepares again for a new release or Brain, or after a failed attempt", () => {
+    expect(templateDue(props, props, ready)).toBe(false);
+    expect(templateDue(props, props, failed)).toBe(true);
+    expect(templateDue(props, props, undefined)).toBe(true);
+    expect(templateDue(props, { ...props, release: "b".repeat(64) }, ready)).toBe(true);
+    expect(templateDue(props, { ...props, generation: "brain-2" }, ready)).toBe(true);
+  });
+
+  test("a failed preparation is a warning, recorded as failed so the next deploy retries it", async () => {
+    let attempts = 0;
+
+    // The first attempt fails, the next one builds the checkpoint.
+    const prepare = Effect.sync((): TemplatePreparation => {
+      attempts++;
+
+      return attempts === 1
+        ? { outcome: "failed", reason: "brain.lifecycle did not become available" }
+        : { outcome: "ready", checkpoint: "ro-1", built: true };
+    });
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const provider: ProviderService<SandboxTemplate> = yield* SandboxTemplate.Provider.pipe(
+          Effect.provide(sandboxTemplateProviderWith(Effect.succeed(prepare))),
+        );
+
+        const first = yield* provider.reconcile({
+          ...lifecycle,
+          news: props,
+          olds: undefined,
+          output: undefined,
+        });
+
+        const plan = yield* provider.diff!({
+          ...lifecycle,
+          olds: props,
+          news: props,
+          output: first,
+        });
+
+        const second = yield* provider.reconcile({
+          ...lifecycle,
+          news: props,
+          olds: props,
+          output: first,
+        });
+
+        const settled = yield* provider.diff!({
+          ...lifecycle,
+          olds: props,
+          news: props,
+          output: second,
+        });
+
+        return { first, plan, second, settled };
+      }),
+    );
+
+    expect(result.first).toEqual(failed);
+    expect(result.plan).toEqual({ action: "update" });
+    expect(result.second).toEqual(ready);
     expect(result.settled).toBeUndefined();
   });
 });

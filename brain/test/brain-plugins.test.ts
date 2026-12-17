@@ -95,6 +95,7 @@ const host = Layer.effect(
         cancel: () => Effect.die("unused"),
         fnoxStatus: () => Effect.die("unused"),
         awaitBuild: () => Effect.void,
+        prepareTemplate: Effect.die("unused"),
       },
     });
   }),

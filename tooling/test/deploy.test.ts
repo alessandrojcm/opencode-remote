@@ -22,6 +22,7 @@ import {
   hostVersions,
   launcherScript,
   passwordFile,
+  prepareTemplate,
   quote,
   releasesDirectory,
   remote,
@@ -32,6 +33,7 @@ import {
   settings,
   setupBrainHost,
   stageRuntime,
+  tryPrepareTemplate,
   verify,
   writeSecretFile,
   type Command,
@@ -348,6 +350,49 @@ test("verification checks the authenticated API on loopback, reading the passwor
   expect(line).toContain("http://127.0.0.1:4096/api/info");
   expect(line).toContain(passwordFile);
   expect(line).toContain("Authorization");
+});
+
+test("template preparation asks the Brain's lifecycle RPC and reports failures instead of throwing", () => {
+  let line = "";
+
+  const answering =
+    (output: string | Error): Command =>
+    (_program, args) => {
+      line = args.at(-1) ?? "";
+
+      if (output instanceof Error) throw output;
+
+      return output;
+    };
+
+  expect(
+    prepareTemplate(
+      answering('waiting\nprepared {"ok":true,"checkpoint":"ro-1","built":true}\n'),
+      selected,
+    ),
+  ).toEqual({ outcome: "ready", checkpoint: "ro-1", built: true });
+  expect(line).toContain("http://127.0.0.1:4096/api/rpc/brain.lifecycle/prepareTemplate");
+  expect(line).toContain("x-opencode-directory");
+  expect(line).toContain("/srv/brain");
+  expect(line).toContain(passwordFile);
+  expect(line).toContain("rpc.unavailable");
+
+  expect(
+    tryPrepareTemplate(
+      answering(
+        'prepared {"ok":false,"error":"The Sandbox template could not be started","issues":[]}',
+      ),
+      selected,
+    ),
+  ).toEqual({ outcome: "failed", reason: "The Sandbox template could not be started" });
+  expect(tryPrepareTemplate(answering("no report"), selected)).toEqual({
+    outcome: "failed",
+    reason: "The Brain did not report the template",
+  });
+  expect(tryPrepareTemplate(answering(new Error("sprite failed (exit 1)")), selected)).toEqual({
+    outcome: "failed",
+    reason: "sprite failed (exit 1)",
+  });
 });
 
 test("shell quoting preserves hostile punctuation as data", () => {

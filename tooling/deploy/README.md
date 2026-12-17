@@ -95,6 +95,14 @@ Each part reruns only when its inputs change:
 | Host setup (`setup-host.sh`, password, token) | a host script, a pinned version, the password or the Brain token changes  |
 | agents-config sync                            | its default branch moves, its head can't be read, or the last sync failed |
 | Runtime release                               | the emitted runtime's digest or the relay token changes                   |
+| Sandbox template checkpoint                   | a release or the Brain changes, or the last preparation failed            |
+
+After the release, the deploy asks the Brain to prepare the Sandbox template
+(`brain.lifecycle.prepareTemplate`): the Brain builds the checkpoint its forks name unless it
+exists, so the first Project after an fs agent or template change forks at once instead of
+waiting for the build (about 40 s). The template then sleeps; forks need only its checkpoint.
+A failed preparation is a warning: the first Project creation still builds the checkpoint
+itself, and the next deploy retries.
 
 A replaced token is revoked once nothing uses it. The monthly run keeps both tokens inside their
 renewal window even without pushes.

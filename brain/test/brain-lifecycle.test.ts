@@ -148,6 +148,14 @@ describe("brain.lifecycle through the emitted Brain", () => {
     });
   });
 
+  test("prepares the Sandbox template on request", async () => {
+    const response = await call("prepareTemplate");
+
+    expect(response.status, response.text).toBe(200);
+    // The local provisioner has no template: nothing to build.
+    expect(response.body).toEqual({ output: { ok: true, checkpoint: "local", built: false } });
+  });
+
   test("creates a Project whose routed Working copy is on its new Sandbox", async () => {
     const response = await call("create", {
       repository: "https://github.com/o/app",
