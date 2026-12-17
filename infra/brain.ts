@@ -53,7 +53,7 @@ import {
 } from "../tooling/sprites-tokens.ts";
 
 /** The Sprites organisation the deployment lives in. */
-export const ORGANIZATION = "alessandro-cuppari-sprites-2";
+export const ORGANIZATION = "personal";
 
 /** The Brain Sprite. Project Sandboxes are the Brain's own (`sbx-` names), not this stack's. */
 export const BRAIN = "brain-main";

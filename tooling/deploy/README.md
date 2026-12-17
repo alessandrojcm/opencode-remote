@@ -3,7 +3,7 @@
 The production deployment is one Alchemy stack, [`alchemy.run.ts`](../../alchemy.run.ts)
 ([ticket 73](../../.scratch/remote-opencode/issues/73-alchemy-owned-deployment.md)). It owns:
 
-- the Brain Sprite `brain-main` in the Sprites 2 org `alessandro-cuppari-sprites-2`, labelled and
+- the Brain Sprite `brain-main` in the Fly org `personal` (Sprites 2 on), labelled and
   created from the pinned [base image](../../images/base/README.md);
 - the org `sshd` grant, the Brain's label and the Sandbox template `sbx-template`;
 - the Brain's `sbx-` child token and the relay's proxy-only token;
@@ -140,7 +140,7 @@ mise exec -- fnox --no-daemon exec -- node tooling/deploy.ts rollback    # swap 
 node tooling/deploy.ts digest                                            # local build's digest
 ```
 
-Connect with `fly sprites console -o alessandro-cuppari-sprites-2 -s brain-main`, then run
+Connect with `fly sprites console -o personal -s brain-main`, then run
 `opencode-tui [<Project directory>]`. There is no operator SSH. Pair the OpenCode app by opening `https://opencode.alessandrojcm.dev`
 on a tailnet device ([relay pairing](../../relay/README.md#pairing)), or with `mise exec -- fnox
 --no-daemon exec -- pnpm run pair`.
