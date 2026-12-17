@@ -273,7 +273,7 @@ export class SpritesRootToken extends Context.Service<
   Redacted.Redacted<string>
 >()("@remote-opencode/infra/SpritesRootToken") {}
 
-/** The `sprite` CLI with the root token, for the host actions. */
+/** `fly sprites` with the root token, for the host actions. */
 const spriteCli =
   (token: Redacted.Redacted<string>): Command =>
   (program, args, input) =>
@@ -363,7 +363,7 @@ export const AgentsConfig = Resource<AgentsConfig>("RemoteOpenCode.AgentsConfig"
 
 export type AgentsSyncRunner = (repository: string) => Effect.Effect<AgentsSync>;
 
-/** The sync over the `sprite` CLI with the root token. */
+/** The sync over `fly sprites` with the root token. */
 const syncOverSprite = Effect.gen(function* () {
   const command = spriteCli(yield* SpritesRootToken);
 
@@ -418,12 +418,12 @@ export const agentsConfigProviderWith = <R>(runner: Effect.Effect<AgentsSyncRunn
     }),
   );
 
-/** The sync over the `sprite` CLI with the root token. */
+/** The sync over `fly sprites` with the root token. */
 export const AgentsConfigProvider = () => agentsConfigProviderWith(syncOverSprite);
 
 // ── The release ────────────────────────────────────────────────────────────
 
-/** The host steps of a release; the Action builds them over the `sprite` CLI, tests in memory. */
+/** The host steps of a release; the Action builds them over `fly sprites`, tests in memory. */
 export interface ReleaseSteps {
   /** The active release's digest, or undefined before the first activation. */
   readonly active: Effect.Effect<string | undefined, BrainDeployError>;
@@ -610,7 +610,7 @@ export const sandboxTemplateProviderWith = <R>(
     }),
   );
 
-/** The preparation over the `sprite` CLI with the root token. */
+/** The preparation over `fly sprites` with the root token. */
 const prepareOverSprite = Effect.gen(function* () {
   const command = spriteCli(yield* SpritesRootToken);
 

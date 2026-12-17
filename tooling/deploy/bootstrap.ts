@@ -17,7 +17,9 @@ import { Schema } from "effect";
 // effect-boundary: operator and Alchemy-action Node provisioning code, outside the product runtime.
 
 /**
- * Brain host operations over the `sprite` CLI, which reads `SPRITE_TOKEN` (the root token). The
+ * Brain host operations over `fly sprites` (flyctl 0.5.34 or later; the `sprite` CLI cannot reach a
+ * Sprites 2 organization). It reads `SPRITE_TOKEN` (the root token), which decides the
+ * organization, so `-o` matters only for a Fly login. The
  * Alchemy stack (`infra/brain.ts`) owns the Brain Sprite, its tokens and password, and calls these
  * as Actions; `tooling/deploy.ts` exposes the read-only and recovery ones to an operator.
  */
@@ -177,13 +179,15 @@ export function stageRuntime(root: string, target: string): string {
 export function remote(command: Command, selected: Settings, line: string, input?: string) {
   const args = ["exec", "-o", selected.organization, "-s", selected.brain, "--no-port-forward"];
 
-  if (input === undefined) args.push("--no-stdin");
+  args.push(input === undefined ? "--no-stdin" : "--stdin");
 
-  return command("sprite", [...args, "--", "bash", "-c", line], input);
+  return command("fly", ["sprites", ...args, "--", "bash", "-c", line], input);
 }
 
+/** Copies a local file to the Brain; `fly sprites file push` accepts up to 16 MiB. */
 function push(command: Command, selected: Settings, source: string, destination: string) {
-  command("sprite", [
+  command("fly", [
+    "sprites",
     "file",
     "push",
     "-o",
@@ -293,7 +297,7 @@ export function setupBrainHost(
   installLauncher(command, selected);
 }
 
-/** The Brain's `opencode-tui` launcher (run it from `sprite console`; there is no operator SSH). */
+/** The Brain's `opencode-tui` launcher (run it from `fly sprites console`; there is no operator SSH). */
 function installLauncher(command: Command, selected: Settings) {
   const temp = mkdtempSync(path.join(os.tmpdir(), "deploy-launcher-"));
 

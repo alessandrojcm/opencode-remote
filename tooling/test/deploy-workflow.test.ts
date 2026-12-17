@@ -122,11 +122,17 @@ describe("Deploy workflow", () => {
     expect(steps.at(-1)).toBe(deploy);
   });
 
-  test("the Sprites CLI is pinned by version and checksum", () => {
-    const install = steps.find((step) => step.env?.SPRITE_CLI_SHA256);
+  test("installs mise's pinned flyctl, new enough for `fly sprites`, and no `sprite` CLI", () => {
+    const setup = steps.find((step) => step.uses === "jdx/mise-action@v3");
+    const pin = /^flyctl = "(\d+)\.(\d+)\.(\d+)"$/m.exec(readFileSync("mise.toml", "utf8"));
 
-    expect(install?.env?.SPRITE_CLI_SHA256).toMatch(/^[a-f0-9]{64}$/);
-    expect(install?.run).toContain("sha256sum -c -");
-    expect(steps.indexOf(install!)).toBeLessThan(index("alchemy deploy"));
+    expect(setup?.with?.install_args?.split(/\s+/)).toContain("flyctl");
+    expect(pin).not.toBeNull();
+    // The `sprite` CLI cannot reach a Sprites 2 organization; `fly sprites` needs 0.5.34.
+    expect(pin!.slice(1).map(Number)).toSatisfy(
+      ([major, minor, patch]: number[]) =>
+        major! > 0 || minor! > 5 || (minor === 5 && patch! >= 34),
+    );
+    expect(JSON.stringify(steps)).not.toContain("SPRITE_CLI");
   });
 });

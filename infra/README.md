@@ -234,7 +234,7 @@ Sandbox; existing Sandboxes keep their image. An old template keeps working: `te
 installs whatever its image lacks. To move it (no Project is affected, but no Sandbox can be
 created while it is missing):
 
-1. `sprite destroy -o <org> sbx-template` (root token). This deletes its checkpoints too.
+1. `fly sprites destroy -o <org> sbx-template` (root token in `SPRITE_TOKEN`). This deletes its checkpoints too.
 2. `sprites-tokens.ts setup`: it creates the template from the pin, with the Sandbox label.
 3. The next Project creation builds and checkpoints the template (about 10 s on the image).
 

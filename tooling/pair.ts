@@ -29,12 +29,12 @@ async function main() {
 
   if (!token) throw new Error("The Sprites root token is empty; run through `fnox exec`.");
 
-  // The `sprite` CLI reads SPRITE_TOKEN.
+  // `fly sprites` reads SPRITE_TOKEN.
   const command = (program: string, args: readonly string[], input?: string) =>
     run(program, args, input, { SPRITE_TOKEN: token });
 
   const origin = /https:\/\/[^\s"'<>]+\.sprites\.app/.exec(
-    command("sprite", ["info", "-o", selected.organization, "-s", selected.brain]),
+    command("fly", ["sprites", "info", "-o", selected.organization, "-s", selected.brain]),
   )?.[0];
 
   if (!origin) throw new Error(`Could not read the URL of ${selected.brain}.`);

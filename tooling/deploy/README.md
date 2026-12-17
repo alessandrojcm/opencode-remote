@@ -16,7 +16,8 @@ The production deployment is one Alchemy stack, [`alchemy.run.ts`](../../alchemy
 The stack creates no Sandbox: Project Sandboxes are the Brain's own, created from the template.
 Alchemy state replaces any ownership marker or local state file. The code lives in
 [`infra/brain.ts`](../../infra/brain.ts) (resources and actions) and this directory (the host
-operations and scripts the actions run over the `sprite` CLI).
+operations and scripts the actions run over `fly sprites`, flyctl 0.5.34 or later; the `sprite`
+CLI cannot reach a Sprites 2 organization).
 
 ## Deploying
 
@@ -107,7 +108,7 @@ itself, and the next deploy retries.
 A replaced token is revoked once nothing uses it. The monthly run keeps both tokens inside their
 renewal window even without pushes.
 
-**Recreating the Brain.** Delete `brain-main` (`sprite destroy`) and rerun the Deploy workflow. The
+**Recreating the Brain.** Delete `brain-main` (`fly sprites destroy`) and rerun the Deploy workflow. The
 stack creates a fresh Brain, mints new tokens and redeploys the Worker with its new URL. The Brain
 starts empty: Sessions, Projects and provider logins are not carried over (provider auth can be
 moved by hand, see below). A same-named Sprite the stack did not create is refused rather than
@@ -139,9 +140,8 @@ mise exec -- fnox --no-daemon exec -- node tooling/deploy.ts rollback    # swap 
 node tooling/deploy.ts digest                                            # local build's digest
 ```
 
-Connect with `sprite console -o alessandro-cuppari-sprites-2 -s brain-main`, then run
-`opencode-tui [<Project directory>]`. There is no operator SSH: `sprite proxy` fails on Sprites 2
-(`websocket: bad handshake`). Pair the OpenCode app by opening `https://opencode.alessandrojcm.dev`
+Connect with `fly sprites console -o alessandro-cuppari-sprites-2 -s brain-main`, then run
+`opencode-tui [<Project directory>]`. There is no operator SSH. Pair the OpenCode app by opening `https://opencode.alessandrojcm.dev`
 on a tailnet device ([relay pairing](../../relay/README.md#pairing)), or with `mise exec -- fnox
 --no-daemon exec -- pnpm run pair`.
 
@@ -207,7 +207,7 @@ automatic synchronization.
 
 ## Recovery
 
-If the application is broken, use `sprite console`/`sprite exec` rather than its API. Inspect
+If the application is broken, use `fly sprites console`/`fly sprites exec` rather than its API. Inspect
 `sprite-env services get http` and `/.sprite/logs/services/http.log`; the same command can restart
 the Service after a correction. Releases are under `~/remote-opencode-releases/`; the active link
 is `~/remote-opencode-runtime`, and the release it replaced is `~/remote-opencode-runtime.previous`.
