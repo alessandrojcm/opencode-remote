@@ -1,0 +1,56 @@
+{
+  "cli_version": "0.13.1",
+  "checkpoint_id": "01MA1ZKB2N3Y3PP75Y74PWCMYB",
+  "session_id": "ses_d8993e3ddffe11ee5nmiK8lKM4",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-17T12:28:28.495665Z",
+  "branch": "pair-redirect",
+  "checkpoints_count": 16,
+  "save_step_count": 11,
+  "files_touched": [
+    ".github/workflows/deploy-token.yml",
+    "infra/README.md",
+    "infra/deploy-token.run.ts",
+    "infra/pair-redirect.ts",
+    "infra/relay-origin.ts",
+    "infra/stack.ts",
+    "package.json",
+    "pnpm-lock.yaml",
+    "relay/README.md",
+    "relay/src/relay-policy.ts",
+    "relay/src/server.ts",
+    "relay/src/types.ts",
+    "relay/test/relay-policy.test.ts",
+    "relay/test/server.test.ts",
+    "tooling/deploy/README.md",
+    "tooling/test/infra.test.ts"
+  ],
+  "agent": "OpenCode",
+  "model": "opus",
+  "turn_id": "ea5e1d5638c6",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 260,
+    "cache_creation_tokens": 434907,
+    "cache_read_tokens": 15683000,
+    "output_tokens": 45512,
+    "api_call_count": 115
+  },
+  "redaction": {
+    "replacements": 42,
+    "layers": {
+      "betterleaks": 22,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 18,
+      "credentialed_uri": 2,
+      "entropy": 2,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  },
+  "session_metrics": {
+    "turn_count": 16
+  }
+}

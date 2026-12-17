@@ -1,0 +1,62 @@
+Okay how do I connect to that server via the mobile app
+
+---
+
+That's a terrible ux can we not make  Can we not bring back the URL that we had at the beginning  Which is opengold.alasandra yet jcm.dev  That will redirect to the fly machine  Assuming I'm on the tail scale  And network you'll just direct me to a pair link generator on the Fly so I can just  Go on my browser  To the URL  And be printed for a two pair does that make sense
+
+---
+
+The user quoted the following from earlier in the conversation:
+> HTML
+
+The user made the following comment regarding this quote: Can we make it a redirect, I want to type the url on my browser and the app opens
+
+---
+
+Yep, it's android
+
+---
+
+Can you do those last bits with the CF cli
+
+---
+
+sure
+
+---
+
+> To apply it, this run needs a credential that's allowed to create API tokens:
+
+I dont understand, why cant we do this with ci
+
+---
+
+okay so let's replay: what do i have to run ONCE here and then have ci just run it automatically after?
+
+---
+
+sorry can you explain it to me like i am dumb, why cant alchemy own this? we just want to add a DNS zone?
+
+---
+
+okay then why dont i just modify the key
+
+---
+
+do you idiot, modiy the key's policies so it edits workers
+
+---
+
+NO, I UPDATE THEY KEY IN CLOUDFLARE
+
+---
+
+okay the key no has permissions to edit workers
+
+---
+
+yep
+
+---
+
+check the etnire gate
