@@ -1,0 +1,47 @@
+{
+  "cli_version": "0.13.1",
+  "checkpoint_id": "01MA1ZKADQB4A2R20G6RK7ABS9",
+  "strategy": "manual-commit",
+  "branch": "main",
+  "checkpoints_count": 3,
+  "files_touched": [
+    "infra/README.md",
+    "infra/pair-redirect.ts",
+    "relay/README.md",
+    "relay/src/relay-policy.ts",
+    "relay/src/server.ts",
+    "relay/src/types.ts",
+    "relay/test/relay-policy.test.ts",
+    "relay/test/server.test.ts"
+  ],
+  "sessions": [
+    {
+      "metadata": "/0/metadata.json",
+      "transcript": "/0/full.jsonl",
+      "compact_transcript": "/0/transcript.jsonl",
+      "content_hash": "/0/content_hash.txt",
+      "prompt": "/0/prompt.txt"
+    }
+  ],
+  "token_usage": {
+    "input_tokens": 224,
+    "cache_creation_tokens": 183204,
+    "cache_read_tokens": 13544548,
+    "output_tokens": 37640,
+    "api_call_count": 110
+  },
+  "redaction": {
+    "replacements": 88,
+    "layers": {
+      "betterleaks": 86,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 2,
+      "credentialed_uri": 0,
+      "entropy": 0,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 0
+    }
+  }
+}

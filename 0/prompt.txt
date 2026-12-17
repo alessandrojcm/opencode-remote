@@ -1,0 +1,9 @@
+can we make the pairing deeplink work on the desktop app as well
+
+---
+
+okay lets get that deployed
+
+---
+
+i get 'could not connect to server'
