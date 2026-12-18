@@ -505,7 +505,25 @@ test("the Brain loads the synced personal config and plugins, without browse", a
     );
     expect((await list("mcp")).map((server) => server.name)).not.toContain("browse");
 
-    const plugins = await list("plugin");
+    // Plugins activate separately from the agents: wait until every expected one is active.
+    const settled = (listed: typeof Listing.Type.data) => {
+      const active = (plugin: (typeof listed)[number]) => plugin.state?.status === "active";
+
+      return (
+        ["git-guardian", "session-retro"].every((id) =>
+          listed.some((plugin) => plugin.id === id && active(plugin)),
+        ) &&
+        listed.filter((plugin) => plugin.id?.startsWith("brain.") && active(plugin)).length >= 4
+      );
+    };
+
+    let plugins = await list("plugin");
+
+    for (let attempt = 0; attempt < 40 && !settled(plugins); attempt++) {
+      await new Promise((r) => setTimeout(r, 500));
+      plugins = await list("plugin");
+    }
+
     expect(
       plugins
         .filter((plugin) => plugin.source?.type === "local")
