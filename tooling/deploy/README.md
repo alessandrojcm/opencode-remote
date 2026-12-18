@@ -3,7 +3,7 @@
 The production deployment is one Alchemy stack, [`alchemy.run.ts`](../../alchemy.run.ts)
 ([ticket 73](../../.scratch/remote-opencode/issues/73-alchemy-owned-deployment.md)). It owns:
 
-- the Brain Sprite `brain-main` in the Fly org `personal` (Sprites 2 on), labelled and
+- the Brain Sprite `brain-main` in the personal Fly org, slug `alessandro-cuppari` (shown as `personal`; Sprites 2 on), labelled and
   created from the pinned [base image](../../images/base/README.md);
 - the org `sshd` grant, the Brain's label and the Sandbox template `sbx-template`;
 - the Brain's `sbx-` child token and the relay's proxy-only token;
@@ -140,7 +140,7 @@ mise exec -- fnox --no-daemon exec -- node tooling/deploy.ts rollback    # swap 
 node tooling/deploy.ts digest                                            # local build's digest
 ```
 
-Connect with `fly sprites console -o personal -s brain-main`, then run
+Connect with `fly sprites console -o alessandro-cuppari -s brain-main`, then run
 `opencode-tui [<Project directory>]`. There is no operator SSH. Pair the OpenCode app by opening `https://opencode.alessandrojcm.dev`
 on a tailnet device ([relay pairing](../../relay/README.md#pairing)), or with `mise exec -- fnox
 --no-daemon exec -- pnpm run pair`.
@@ -209,7 +209,10 @@ automatic synchronization.
 
 If the application is broken, use `fly sprites console`/`fly sprites exec` rather than its API. Inspect
 `sprite-env services get http` and `/.sprite/logs/services/http.log`; the same command can restart
-the Service after a correction. Releases are under `~/remote-opencode-releases/`; the active link
+the Service after a correction. Inside an exec session, `sprite-env services stop|start` is
+deferred (`"deferred": true`) until the session ends, so stop in one exec and change files in the
+next, after checking that `brain/dist/index.mjs` no longer runs. The Service runs `brain-service`
+(`start-brain.sh` execs it), so `pgrep -f start-brain.sh` finds nothing either way. Releases are under `~/remote-opencode-releases/`; the active link
 is `~/remote-opencode-runtime`, and the release it replaced is `~/remote-opencode-runtime.previous`.
 `node tooling/deploy.ts rollback` switches to it and restarts the Brain; otherwise repoint the link
 only to a known-good retained release and restart `http`, after checking database compatibility.
