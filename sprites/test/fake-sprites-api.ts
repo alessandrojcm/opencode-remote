@@ -309,7 +309,14 @@ export function fakeSpritesApi(seed: Iterable<SpriteInfo> = []) {
             endpoint: definition.endpoint,
             exposure: definition.endpoint?.protocol === "tcp" ? "internal" : "authenticated",
             internal_url: `${definition.endpoint?.protocol}://${service}--${info.name}--default.sprite.internal:${definition.endpoint?.port}`,
-            runtime: { running: definition.process !== null, status: "running" },
+            // The live API answers `circuit_open: null` until restarts trip it (2026-12-18).
+            runtime: {
+              running: definition.process !== null,
+              status: "running",
+              circuit_open: null,
+              last_exit_status: null,
+              last_stop_reason: null,
+            },
           },
         });
       }
