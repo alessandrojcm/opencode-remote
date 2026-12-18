@@ -18,7 +18,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const action = process.argv[2];
 const selected = settings({ organization: ORGANIZATION, brain: BRAIN });
 
-/** The `sprite` CLI with the root token (fnox `SPRITES2_TOKEN` or CI's `SPRITES2_ROOT_TOKEN`). */
+/** `fly sprites` with the root token (fnox `SPRITES2_TOKEN` or CI's `SPRITES2_ROOT_TOKEN`). */
 function spriteCommand(): Command {
   const token = rootToken(process.env);
 

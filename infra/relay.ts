@@ -6,7 +6,7 @@ import type * as Redacted from "effect/Redacted";
 import { RELAY_HOSTNAME } from "./relay-origin.ts";
 
 /** The Fly organization the Brain's Sprites belong to; the relay Machine runs beside them. */
-export const RELAY_ORGANIZATION = "alessandro-cuppari-sprites-2";
+export const RELAY_ORGANIZATION = "personal";
 
 /** Nearest Fly region to the User (London). */
 export const RELAY_REGION = "lhr";

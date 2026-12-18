@@ -240,7 +240,7 @@ test("host setup installs the toolchains and launcher and writes both secrets th
     brainToken: "private-token",
   });
 
-  expect(calls.every((call) => call.program === "sprite")).toBe(true);
+  expect(calls.every((call) => call.program === "fly")).toBe(true);
   expect(calls.every((call) => call.args.includes(selected.brain))).toBe(true);
   const argv = JSON.stringify(calls.map((call) => call.args));
   expect(argv).not.toContain("private-password");
@@ -284,7 +284,7 @@ test("runtime deploy uploads only the release and the entrypoint, never credenti
   expect(deployRuntime(command, selected, runtimeFixture())).toMatch(/^[a-f0-9]{64}$/);
   expect(
     calls
-      .filter((call) => call.program === "sprite")
+      .filter((call) => call.program === "fly")
       .every((call) => call.args.includes(selected.brain)),
   ).toBe(true);
   expect(calls.every((call) => call.input === undefined)).toBe(true);
@@ -735,14 +735,19 @@ test("activation removes Config recovery's old ~/remote-opencode link, never a r
 test("remote runs one bash command on the Brain, with stdin closed unless input is given", () => {
   const calls: Array<readonly string[]> = [];
 
-  const command: Command = (_program, args) => {
+  const command: Command = (program, args) => {
+    expect(program).toBe("fly");
     calls.push(args);
 
     return "";
   };
 
   remote(command, selected, "true");
+  remote(command, selected, "cat", "input");
+  expect(calls[1]).toContain("--stdin");
+  expect(calls[1]).not.toContain("--no-stdin");
   expect(calls[0]).toEqual([
+    "sprites",
     "exec",
     "-o",
     selected.organization,
