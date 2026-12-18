@@ -189,6 +189,26 @@ const partialLabels = Effect.fn("patches.partialLabels")(function* (spec: Schema
   } satisfies SpecPatch;
 });
 
+const NULLABLE_CIRCUIT = "nullable-service-circuit-open";
+
+/**
+ * `ServiceStatusRuntime.circuit_open` is declared `boolean`, but the API answers `null` until
+ * restarts trip the circuit (verified live on 2026-12-18), so every `get_service` failed to
+ * decode and the Brain could not register a Sandbox's sshd.
+ */
+const nullableCircuit = Effect.fn("patches.nullableCircuit")(function* (spec: Schema.Json) {
+  const path = "/components/schemas/ServiceStatusRuntime/properties/circuit_open";
+  const property = yield* objectAt(NULLABLE_CIRCUIT, spec, path);
+
+  if (property["type"] !== "boolean")
+    return yield* new SpecDrift({ patch: NULLABLE_CIRCUIT, detail: "the type changed" });
+
+  return {
+    source: NULLABLE_CIRCUIT,
+    patch: [{ op: "replace", path: `${path}/type`, value: ["boolean", "null"] }],
+  } satisfies SpecPatch;
+});
+
 const Paths = Schema.Struct({
   paths: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Json)),
 });
@@ -330,6 +350,7 @@ const versionHeader = (spec: Schema.Json): SpecPatch => ({
 const PATCHES: readonly ((spec: Schema.Json) => Effect.Effect<SpecPatch, SpecDrift>)[] = [
   clusterGrants,
   partialLabels,
+  nullableCircuit,
   (spec) => Effect.succeed(getBodies(spec)),
   (spec) => Effect.succeed(ndjsonResponses(spec)),
   (spec) => Effect.succeed(defaultResponses(spec)),
