@@ -155,6 +155,16 @@ deployed. Its custom domain needs **Workers Routes: Edit** on the zone in `CLOUD
 ([deploy token](../tooling/deploy/README.md#deploying)). The hostname had no DNS record and the
 zone no redirect rules on 2026-12-14.
 
+On 2026-12-17 and 18 (ticket 76) the deployment moved from the Sprites 2 beta org
+`alessandro-cuppari-sprites-2` to the personal Fly org, with Sprites 2 turned on. Its slug is
+`alessandro-cuppari`, although Fly also shows it as `personal`; the stack declares the slug, since
+declaring `personal` made Alchemy replace the relay App on every deploy. CI created `brain-main`
+(`https://brain-main-xmsi.sprites.app`) and the relay. The relay's tailnet node is `opencode` again.
+`BrainPassword` was kept, so the password is unchanged. On the User's decision, the Brain was then
+reset to no Projects and no Sessions with its logins re-imported; the restored copies are in
+`~/move-restored-20261218132442` on the Brain. The beta org and its stopped Brain remain until
+the User deletes the org.
+
 ## Provisioning inputs
 
 Copy [`infra/.env.example`](.env.example) to the ignored root `.env` and fill

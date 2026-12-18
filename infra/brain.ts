@@ -52,8 +52,12 @@ import {
   type Settings as TokenSettings,
 } from "../tooling/sprites-tokens.ts";
 
-/** The Sprites organisation the deployment lives in. */
-export const ORGANIZATION = "personal";
+/**
+ * The Fly organization the deployment lives in: the personal org. Fly shows it as `personal`, but
+ * its apps report the slug `alessandro-cuppari`, which Alchemy compares against; `personal` there
+ * makes every deploy replace the relay App.
+ */
+export const ORGANIZATION = "alessandro-cuppari";
 
 /** The Brain Sprite. Project Sandboxes are the Brain's own (`sbx-` names), not this stack's. */
 export const BRAIN = "brain-main";

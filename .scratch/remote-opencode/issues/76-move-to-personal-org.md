@@ -105,3 +105,22 @@ dashboard, which destroys its Sprites, checkpoints and tokens.
 - Step 6 plan (local, with the last relay image): 10 creates in `personal`, `PairRedirect` and
   `BrainPassword` noop.
 - Still to do after the merge's deploy: steps 7 to 10.
+
+## Progress (2026-12-18)
+
+- #63's CI deploy created `brain-main` (`https://brain-main-xmsi.sprites.app`) and the relay in the
+  personal org; the relay rejoined the tailnet as `opencode`.
+- Step 7: the DBs, `~/.claude` and the three logins were restored; `blueprints/base.kdl`, Brain-owned
+  and not synced, was copied too. Project creation then failed at `transport`: the released API
+  answers `circuit_open: null`, which the generated client rejected. #64 patches the spec.
+- The restored sessions pointed at the old Sandbox's folders, so the User chose a clean Brain: the
+  DBs and Project records were moved to `~/move-restored-20261218132442`, the logins re-imported, and
+  the failed fork `sbx-opencode-remote-f884f2` destroyed. Projects are created afresh from the app.
+- #64's deploy failed on the relay: the org's apps report the slug `alessandro-cuppari`, not the
+  `personal` alias the stack declared, so Alchemy planned a delete-first replacement of the App,
+  which the attached volume refused, leaving the record `replacing`. The stack now declares
+  `alessandro-cuppari`; the record was deleted and a local `alchemy deploy --adopt` took the App
+  back (Machine updated in place, same node); a plan afterwards showed no changes.
+- `sprite-env services stop` inside an exec is deferred until the exec ends (deploy README).
+- Left: step 8 (clients), and step 10, deleting `alessandro-cuppari-sprites-2` (the User), after which
+  keychain `fnox/SPRITES2_TOKEN_BETA_ORG` can go.

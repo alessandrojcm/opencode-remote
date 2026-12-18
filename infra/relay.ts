@@ -5,8 +5,12 @@ import * as Effect from "effect/Effect";
 import type * as Redacted from "effect/Redacted";
 import { RELAY_HOSTNAME } from "./relay-origin.ts";
 
-/** The Fly organization the Brain's Sprites belong to; the relay Machine runs beside them. */
-export const RELAY_ORGANIZATION = "personal";
+/**
+ * The Fly organization the Brain's Sprites belong to; the relay Machine runs beside them. It is the
+ * slug its apps report (`alessandro-cuppari`), not the `personal` alias: Alchemy replaces the App
+ * whenever the declared slug differs from the reported one.
+ */
+export const RELAY_ORGANIZATION = "alessandro-cuppari";
 
 /** Nearest Fly region to the User (London). */
 export const RELAY_REGION = "lhr";
