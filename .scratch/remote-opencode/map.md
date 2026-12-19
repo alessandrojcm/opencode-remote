@@ -109,6 +109,12 @@ That is **shape B**. **Shape A**, the proof of concept, is the Brain and one San
   - Rework is tickets 62–67.
 - [Sprites 2 holds on the keep-awake lease](issues/62-sprites-2-holds-on-keep-awake-lease.md) — resolved 2026-12-08: `SpriteHolds.layerKeepAwake` merges `TaskHolds` into the one lease (selected with `BRAIN_SPRITE_HOLDS=keep-awake`; `tasks` stays the default until 67). The Brain keeps the default 30 s idle timeout plus holds. Live: held awake about 145 s past idle, asleep 30 s after the last release.
 - [Move the dogfood to Sprites 2](issues/67-dogfood-on-sprites-2.md) — resolved 2026-12-10: `brain-dogfood`/`sbx-dogfood` run in `alessandro-cuppari-sprites-2` behind the relay's proxy-only token; the phone runs turns, and the Sprites 1 pair is destroyed. The Sprites 1 code paths (`sprite-proxy`, Tasks API holds, the shared token) are removed.
+- [Project creation from the app's picker](issues/57-brain-operations-as-agent-tools.md#project-creation-grilled-2026-12-15-on-the-brain-resumed-2026-12-18) — grilled 2026-12-15 and 2026-12-18/19:
+  - **Picker:** the stock apps' "Open project" picker (web, desktop and mobile) lists the User's public GitHub repositories under `/projects/<owner>/<repo>`. The Brain serves those folders, and opening one creates the Project.
+  - **Wait:** opening waits up to 45 s for the route, which moves to right after checkout.
+  - **Setup:** setup is a best-effort `mise trust`/`mise install` that may fail. The agent does the rest, and nothing reports the outcome.
+  - **No creation tools:** the agent gets no tools for creating Projects.
+  - **Tickets:** [77](issues/77-github-repositories-through-sprites-2-connector.md), [78](issues/78-route-after-checkout.md) and [79](issues/79-project-picker-creates-projects.md). Private repositories and any push from a Sandbox wait on Git access for Sandboxes ([80](issues/80-sandbox-git-access.md)), because the Connector gateway still refuses Git on Sprites 2.
 
 ## Not yet specified
 
