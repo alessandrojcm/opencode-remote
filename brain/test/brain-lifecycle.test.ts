@@ -179,7 +179,7 @@ describe("brain.lifecycle through the emitted Brain", () => {
 
     expect(done).toMatchObject({
       directory,
-      operation: { state: "succeeded", stage: "route" },
+      operation: { state: "succeeded", stage: "setup" },
       sandbox: { available: true },
       warnings: [],
       outOfDate: false,
