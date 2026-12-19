@@ -113,7 +113,7 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
 | `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when configured.         |
 | `BRAIN_SANDBOX_LABEL`                    | The label `connect` requires (the org grant's target); default `remote-opencode-sandbox`.                        |
 | `BRAIN_SANDBOX_TEMPLATE`                 | The labelled template Sprite Sandboxes are forked from; default `sbx-template`.                                  |
-| `BRAIN_GITHUB_GATEWAY`                   | The Brain's GitHub Connector `gateway_base_url`, for the repository picker; unset means no picker.               |
+| `BRAIN_GITHUB_GATEWAY`                   | A GitHub Connector `gateway_base_url` for the picker; unset discovers it on a Sprite, else no picker.            |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).

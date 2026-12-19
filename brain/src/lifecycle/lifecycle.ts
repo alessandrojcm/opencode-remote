@@ -89,6 +89,7 @@ export interface FnoxStatus {
 
 export interface ProjectLifecycleInterface {
   readonly blueprints: Effect.Effect<readonly BlueprintSummary[], LifecycleError>;
+  /** The repositories a Project can be created from: public, and not a Config repo. */
   readonly repositories: Effect.Effect<readonly GitHubRepository[], LifecycleError>;
   /**
    * Validates before any Sprite exists, records the Project with one captured definition/setup
@@ -660,7 +661,19 @@ export class ProjectLifecycle extends Context.Service<
               return summary;
             });
           }),
-          repositories: github.list.pipe(Effect.mapError((error) => refused(error.reason))),
+          // Sandboxes cannot clone private repositories yet, and Config repos never get one.
+          repositories: Effect.all([github.list, configRepoOrigins]).pipe(
+            Effect.map(([repositories, origins]) =>
+              repositories.filter(
+                (repository) =>
+                  !repository.private &&
+                  !origins.some(
+                    (origin) => origin !== undefined && sameRepository(origin, repository.url),
+                  ),
+              ),
+            ),
+            Effect.mapError((error) => refused(error.reason)),
+          ),
           create: Effect.fn("ProjectLifecycle.create")(function* (input: CreateProject) {
             const repository = githubRepository(input.repository);
 

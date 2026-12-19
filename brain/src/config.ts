@@ -105,7 +105,11 @@ export interface LifecycleConfig {
    * labelled template Sprite every Sandbox is forked from. The Brain checkpoints its contents.
    */
   readonly sandboxTemplate: string;
-  /** `BRAIN_GITHUB_GATEWAY`: the Brain's GitHub Connector `gateway_base_url`, for the picker. */
+  /**
+   * `BRAIN_GITHUB_GATEWAY`: a GitHub Connector `gateway_base_url` (`https://` or
+   * `http://sprite.internal/`), for the picker. Unset on a Sprite (`spriteApi` present) means the
+   * Brain discovers its Connector from the Sprite runtime's gateway list.
+   */
   readonly githubGateway: Option.Option<string>;
 }
 
@@ -239,7 +243,10 @@ export const brainConfig: Effect.Effect<
         Config.withDefault(SandboxNetwork.template),
       ),
       githubGateway: yield* Config.option(
-        Config.schema(Schema.String.check(Schema.isPattern(/^https:\/\//)), "BRAIN_GITHUB_GATEWAY"),
+        Config.schema(
+          Schema.String.check(Schema.isPattern(/^(?:https:\/\/|http:\/\/sprite\.internal\/)/)),
+          "BRAIN_GITHUB_GATEWAY",
+        ),
       ),
     },
   };

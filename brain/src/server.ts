@@ -402,7 +402,9 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
           ? GitHubRepositories.layer(config.lifecycle.githubGateway.value).pipe(
               Layer.provide(FetchHttpClient.layer),
             )
-          : GitHubRepositories.layerUnavailable,
+          : Option.isSome(config.spriteApi)
+            ? GitHubRepositories.layerDiscovered().pipe(Layer.provide(FetchHttpClient.layer))
+            : GitHubRepositories.layerUnavailable,
         Layer.succeed(ConfigRepos, configRepos),
       ).pipe(
         Layer.provide(

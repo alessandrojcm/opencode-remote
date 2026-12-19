@@ -1,5 +1,5 @@
 import { NodeHttpServer } from "@effect/platform-node";
-import { ConfigProvider, Effect, FileSystem, Layer, Redacted } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Option, Redacted } from "effect";
 import { HttpClient, HttpClientRequest, HttpServer, HttpServerResponse } from "effect/http";
 import { describe, expect, test } from "vite-plus/test";
 import brainPackage from "../package.json" with { type: "json" };
@@ -152,6 +152,18 @@ describe("brainConfig", () => {
     });
 
     expect(tarball.fsAgent).toEqual({ spec: "/tmp/fs-agent.tgz", version });
+  });
+
+  test.each([
+    ["https://api.sprites.dev/v1/gateway/github/c", true],
+    ["http://sprite.internal/v1/gateway/github/c", true],
+    ["http://example.com/v1/gateway/github/c", false],
+  ])("BRAIN_GITHUB_GATEWAY %s accepted: %s", async (gateway, accepted) => {
+    const env = { BRAIN_PASSWORD: "secret", BRAIN_GITHUB_GATEWAY: gateway };
+
+    if (accepted)
+      expect((await readConfig(env)).lifecycle.githubGateway).toEqual(Option.some(gateway));
+    else await expect(readConfig(env)).rejects.toThrow();
   });
 
   test("fails with a tagged error without a password", async () => {
