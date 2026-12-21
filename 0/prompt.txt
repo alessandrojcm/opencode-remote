@@ -1,0 +1,115 @@
+okay so sprites v2 just became GA, https://docs.fly.io/sprites/sprites-2/move-from-sprites-1 so we'd just need to change alchemys fly.io org name to use them?
+
+---
+
+Okay, but I don't want to have two orgs because that has other billing implications. I want to have it all in my personal org so I don't get billed differently.
+
+---
+
+The user quoted the following from earlier in the conversation:
+> Brain state
+
+The user made the following comment regarding this quote: Can't we copy over manually?
+The user quoted the following from earlier in the conversation:
+> Order
+
+The user made the following comment regarding this quote: Sure
+
+---
+
+done, you can do 3
+
+---
+
+you can do all of that
+
+---
+
+yeah just push and open a pr so CI does it
+
+---
+
+that is merged
+
+---
+
+okay merge it
+
+---
+
+Okay can you merge that? Looks like ci failed
+
+---
+
+Hmmm connecting through the app doesn't work it says folders are gone? I think it'd be better to delete the workspaces so we start with a brain with no projects
+
+---
+
+Pull
+
+---
+
+Yep just keep it moving
+
+---
+
+okay pull
+
+---
+
+So we were working in project creation when we got sidetracked. What was the progress on that?
+
+---
+
+but does it work like we said? do you Remember what the requirements were, just look up the previous sessions to rescue the requirements.
+
+---
+
+1
+
+---
+
+> Q4 - Should opening wait for the repo to be ready, and should Blueprint and setup scripts run in the background afterwards?
+
+we will make template rebuild on new packages so the 49s should not happen usually
+
+> Q6 - Which repos should the picker list: everything you own or collaborate on, including org repos, with no allowlist?
+
+everything my GH account has access to
+
+> Q7 - Does the OpenCode mobile app you use have a folder picker for opening projects?
+
+yup
+
+agreed w/ the rest
+
+---
+
+> Q2 - How should you find out about setup that runs after opening: a push notification when it fails, plus a read-only status tool for the agent?
+
+iirc opencode can receive notifications from external scripts so we could use that
+
+agreed
+
+---
+
+q1 i dont like that what else can we do
+q2 so far yes
+q3 yep
+
+---
+
+okay
+
+---
+
+For Q1 keep in mind that not all repos will be using MISs. My idea is that all of them will do but not all of them will be using MISs. So mise install may fail, which is something that we need to account for. And there is no, there shouldn't be anything specific, the agent will realize if there is something left to install and they'll run it. We just clone the repo, try to run the miss commands, whether they fail or not, that's fine, and then that's it, and the engine will figure out the rest of the setup if it's necessary.
+agreed w/ q1
+
+---
+
+no that is not necessary
+
+---
+
+yeah thats fine

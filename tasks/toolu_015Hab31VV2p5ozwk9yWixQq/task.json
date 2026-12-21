@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_015Hab31VV2p5ozwk9yWixQq",
+  "agent_id": "ses_d768a0901ffea9LWwdQR2cge2o",
+  "subagent_type": "indexer",
+  "task_description": "OpenCode project picker facts",
+  "token_usage": {
+    "input_tokens": 50,
+    "cache_creation_tokens": 87799,
+    "cache_read_tokens": 1560421,
+    "output_tokens": 8974,
+    "api_call_count": 25
+  },
+  "started_at": "2026-12-18T14:02:19.26Z",
+  "completed_at": "2026-12-18T14:03:58.626814Z"
+}

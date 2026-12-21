@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01CdkY3x5xFbeHPHrgRD23XD",
+  "agent_id": "ses_d7663ede9ffeHMaWXMqwRfqLU2",
+  "subagent_type": "build",
+  "task_description": "OpenCode 2.5.0 push and automations",
+  "token_usage": {
+    "input_tokens": 46,
+    "cache_creation_tokens": 72606,
+    "cache_read_tokens": 1338214,
+    "output_tokens": 7531,
+    "api_call_count": 23
+  },
+  "started_at": "2026-12-18T14:43:56.565Z",
+  "completed_at": "2026-12-18T14:45:33.184613Z"
+}

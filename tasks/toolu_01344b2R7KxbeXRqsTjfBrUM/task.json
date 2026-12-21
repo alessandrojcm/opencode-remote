@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01344b2R7KxbeXRqsTjfBrUM",
+  "agent_id": "ses_d70f9eb35ffeEIhMt3PKOetOQS",
+  "subagent_type": "build",
+  "task_description": "Ticket 78 route after checkout",
+  "token_usage": {
+    "input_tokens": 166,
+    "cache_creation_tokens": 149874,
+    "cache_read_tokens": 11108163,
+    "output_tokens": 32579,
+    "api_call_count": 83
+  },
+  "started_at": "2026-12-19T15:57:50.144Z",
+  "completed_at": "2026-12-19T16:11:43.566849Z"
+}

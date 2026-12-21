@@ -1,0 +1,48 @@
+{
+  "cli_version": "0.13.1",
+  "checkpoint_id": "01MADEM16C6W8MNX07W3X3TK8N",
+  "session_id": "ses_d84815a9affe4LHiE0FN2PaILw",
+  "strategy": "manual-commit",
+  "created_at": "2026-12-21T23:22:40.814717Z",
+  "branch": "project-creation-tickets",
+  "checkpoints_count": 34,
+  "save_step_count": 11,
+  "files_touched": [
+    ".scratch/remote-opencode/issues/57-brain-operations-as-agent-tools.md"
+  ],
+  "agent": "OpenCode",
+  "model": "opus",
+  "turn_id": "bb8d797c4806",
+  "compact_transcript_start": 0,
+  "token_usage": {
+    "input_tokens": 842,
+    "cache_creation_tokens": 1588150,
+    "cache_read_tokens": 72205956,
+    "output_tokens": 166401,
+    "api_call_count": 390,
+    "subagent_tokens": {
+      "input_tokens": 502,
+      "cache_creation_tokens": 579423,
+      "cache_read_tokens": 24418761,
+      "output_tokens": 107869,
+      "api_call_count": 250
+    }
+  },
+  "redaction": {
+    "replacements": 66,
+    "layers": {
+      "betterleaks": 10,
+      "connection_string": 0,
+      "credential_key": 0,
+      "credential_value": 28,
+      "credentialed_uri": 0,
+      "entropy": 28,
+      "key_context": 0,
+      "provider_token": 0,
+      "shell_stdin": 4
+    }
+  },
+  "session_metrics": {
+    "turn_count": 34
+  }
+}

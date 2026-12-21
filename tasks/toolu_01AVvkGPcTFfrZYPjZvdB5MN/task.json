@@ -1,0 +1,15 @@
+{
+  "tool_use_id": "toolu_01AVvkGPcTFfrZYPjZvdB5MN",
+  "agent_id": "ses_d7666d2bbffeHPstlNEPB2VUXD",
+  "subagent_type": "indexer",
+  "task_description": "Session-based setup notification facts",
+  "token_usage": {
+    "input_tokens": 26,
+    "cache_creation_tokens": 23770,
+    "cache_read_tokens": 904458,
+    "output_tokens": 4575,
+    "api_call_count": 12
+  },
+  "started_at": "2026-12-18T14:41:50.846Z",
+  "completed_at": "2026-12-18T14:42:37.321493Z"
+}
