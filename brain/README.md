@@ -236,12 +236,18 @@ never interrupts one.
   the routes file's before the seams start, and a build left `running` becomes `interrupted`.
   Nothing is replayed automatically.
 - **Create** validates everything before any Sprite exists, saves the record, then builds in the
-  background under a `lifecycle` hold: `sandbox` → `transport` → `base` → `blueprint` → `checkout` →
-  `setup` → `route`. Blueprint and Project script exits are warnings, with output discarded.
-  Sprite, ssh, base-setup, clone and route failures are fatal and recorded at their stage. A Sprite is
-  recorded as `requested` before its create call, so an unanswered create stays accounted for.
-  Nothing is deleted automatically. `cancel` interrupts a build the same way. Repositories that are
-  attached Config repos are refused.
+  background under a `lifecycle` hold: `sandbox` → `transport` → `base` → `checkout` → `route` →
+  `blueprint` → `setup`. The Sandbox is available from `route`, so a Session can start while the
+  scripts run; the hold and the operation (`running`) last until they finish. `awaitRoute(project,
+  timeout)` answers `routed` as soon as the Sandbox is available, `building` at the limit, or fails
+  with the create's error; any number of callers can wait on one create. Blueprint and Project
+  script exits are warnings, with output discarded. Sprite, ssh, base-setup, clone and route failures
+  are fatal and recorded at their stage. A Sprite is recorded as `requested` before its create call,
+  so an unanswered create stays accounted for. Nothing is deleted automatically. `cancel` interrupts
+  a build the same way; after the route it stops the scripts and the Project stays routed.
+  Repositories that are attached Config repos are refused. `DEFAULT_PROJECT_SETUP` (Blueprint
+  `base`, `mise trust --yes` then `mise install`, either allowed to fail) is the setup for a Project
+  created without one of its own.
 - **Provisioning** (`provisioner.ts`, `SandboxProvisioner`): `layer` makes a private Sprite per
   Sandbox, then uses Sprites exec once (`infraSetup`) to install anything missing
   of sshd/rsync/git/curl/gnupg, authorize the Brain's own key and write the sshd config. The sshd

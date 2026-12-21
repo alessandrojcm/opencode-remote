@@ -21,6 +21,7 @@ import { SandboxBaseSetup } from "../src/lifecycle/base-setup.ts";
 import { Blueprints } from "../src/lifecycle/blueprints.ts";
 import { GitHubRepositories } from "../src/lifecycle/github.ts";
 import {
+  DEFAULT_PROJECT_SETUP,
   ProjectLifecycle,
   githubRepository,
   projectRoutes,
@@ -29,6 +30,8 @@ import {
 import { ProjectRecord, ProjectStore, ProjectStoreError } from "../src/lifecycle/project-store.ts";
 import { ProvisionError, SandboxProvisioner } from "../src/lifecycle/provisioner.ts";
 import { ProjectRouteStore, SandboxRouter } from "../src/routing/router.ts";
+import type { BrainSpawner } from "../src/routing/spawner.ts";
+import { type BrainProcess, SandboxTransports, shq } from "../src/routing/transport.ts";
 import { LocalBackend, LocalTransports } from "./files.ts";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "lifecycle-")));
@@ -147,6 +150,29 @@ interface Seams {
   readonly scriptTimeout?: Duration.Input;
   readonly store?: Layer.Layer<ProjectStore>;
   readonly github?: Layer.Layer<GitHubRepositories>;
+  readonly transports?: Layer.Layer<SandboxTransports | BrainSpawner | BrainProcess>;
+}
+
+/** `LocalTransports` with `directory` first on every line's PATH, ahead of the tool directories. */
+function pathFirst(
+  directory: string,
+): Layer.Layer<SandboxTransports | BrainSpawner | BrainProcess> {
+  return Layer.effect(
+    SandboxTransports,
+    Effect.gen(function* () {
+      const transports = yield* SandboxTransports;
+
+      return SandboxTransports.of((sandbox) => {
+        const transport = transports(sandbox);
+
+        return {
+          ...transport,
+          run: (line, options) =>
+            transport.run(`export PATH=${shq(directory)}:"$PATH"; ${line}`, options),
+        };
+      });
+    }),
+  ).pipe(Layer.provideMerge(LocalTransports));
 }
 
 const tasks = Layer.fresh(SpriteHolds.layerMemory);
@@ -182,7 +208,7 @@ function layer(at: World, seams: Seams = {}) {
         ),
       ),
     ),
-    Layer.provideMerge(LocalTransports),
+    Layer.provideMerge(seams.transports ?? LocalTransports),
   );
 }
 
@@ -242,13 +268,13 @@ describe("ProjectLifecycle repositories", () => {
 });
 
 describe("ProjectLifecycle create", () => {
-  test("builds an available, routed Sandbox: base setup, Blueprint, checkout, Project setup", async () => {
+  test("builds an available, routed Sandbox: base setup, checkout, route, Blueprint, Project setup", async () => {
     const at = world();
     const applied = await Effect.runPromise(Ref.make<readonly string[]>([]));
 
     at.blueprint(
       "node",
-      `printf '%s' "$BP_NODE_VERSION:$BP_MODE" > ${at.marker("install")}\ntest ! -e ${at.projects}/o/app`,
+      `printf '%s' "$BP_NODE_VERSION:$BP_MODE" > ${at.marker("install")}\ntest -e ${at.projects}/o/app/README.md`,
       'input "NODE_VERSION" default="26"\n  input "MODE" required=#true',
     );
 
@@ -276,14 +302,14 @@ describe("ProjectLifecycle create", () => {
     const { status } = result;
     const directory = path.join(at.projects, "o", "app");
 
-    expect(status.operation).toMatchObject({ kind: "create", state: "succeeded", stage: "route" });
+    expect(status.operation).toMatchObject({ kind: "create", state: "succeeded", stage: "setup" });
     expect(status.sandbox).toMatchObject({ generation: 1, available: true });
     expect(status.sandbox?.name).toMatch(/^sbx-app-[a-f0-9]{6}$/);
     expect(result.routed).toBe(status.sandbox?.name);
     expect(await Effect.runPromise(Ref.get(applied))).toEqual([status.sandbox?.name]);
     expect(status.directory).toBe(directory);
     expect(readFileSync(path.join(directory, "README.md"), "utf8")).toBe("app");
-    // The Blueprint ran before checkout, with public inputs only as BP_* variables.
+    // The Blueprint ran after checkout, with public inputs only as BP_* variables.
     expect(readFileSync(at.marker("install"), "utf8")).toBe("26:web");
     expect(readFileSync(at.marker("setup"), "utf8")).toBe(`${directory}\nweb`);
     expect(status.scripts.install).toMatchObject({
@@ -303,6 +329,122 @@ describe("ProjectLifecycle create", () => {
     ]);
     // The lifecycle hold lasts exactly as long as the build.
     expect(result.holds).toEqual([]);
+  });
+
+  test("routes the Project before its scripts run, and holds it until they finish", async () => {
+    const at = world();
+    const directory = path.join(at.projects, "o", "slow");
+
+    at.blueprint(
+      "node",
+      `touch ${at.marker("installing")}\nwhile [ ! -e ${at.marker("release")} ]; do sleep 0.05; done`,
+    );
+
+    const result = await run(
+      at,
+      Effect.gen(function* () {
+        const lifecycle = yield* ProjectLifecycle;
+        const router = yield* SandboxRouter;
+        const holds = yield* TaskHolds;
+
+        const { project } = yield* create({
+          repository: "https://github.com/o/slow",
+          script: `touch ${at.marker("setup")}`,
+        });
+
+        // Two callers wait on the one create; neither waits for the blocked Blueprint.
+        const waits = yield* Effect.all(
+          [
+            lifecycle.awaitRoute(project, "30 seconds"),
+            lifecycle.awaitRoute(project, "30 seconds"),
+          ],
+          { concurrency: 2 },
+        );
+
+        yield* Effect.sleep("50 millis").pipe(
+          Effect.repeat({ until: () => existsSync(at.marker("installing")) }),
+        );
+
+        const during = {
+          status: yield* lifecycle.status(project),
+          routed: yield* router.sandboxFor(directory),
+          holds: yield* holds.holds,
+          setupStarted: existsSync(at.marker("setup")),
+        };
+
+        writeFileSync(at.marker("release"), "");
+        yield* lifecycle.awaitBuild(project);
+
+        return {
+          waits,
+          during,
+          after: yield* lifecycle.status(project),
+          holdsAfter: yield* holds.holds,
+          again: yield* lifecycle.awaitRoute(project, "1 second"),
+        };
+      }),
+    );
+
+    expect(result.waits).toEqual(["routed", "routed"]);
+    expect(result.during.status.sandbox?.available).toBe(true);
+    expect(result.during.routed).toBe(result.during.status.sandbox?.name);
+    expect(result.during.status.operation).toMatchObject({ state: "running", stage: "blueprint" });
+    expect(result.during.status.scripts).toEqual({ install: null, setup: null });
+    expect(result.during.setupStarted).toBe(false);
+    // The build's hold covers the scripts that run after the route.
+    expect(result.during.holds).toHaveLength(1);
+    expect(result.after.operation).toMatchObject({ state: "succeeded", stage: "setup" });
+    expect(result.after.scripts.setup).toMatchObject({ outcome: "succeeded" });
+    expect(existsSync(at.marker("setup"))).toBe(true);
+    expect(result.holdsAfter).toEqual([]);
+    expect(result.again).toBe("routed");
+  });
+
+  test("the default setup tries mise and accepts its failure: routed, available, no warning", async () => {
+    const at = world();
+    const bin = path.join(at.directory, "bin");
+
+    at.blueprint("base", "true");
+    mkdirSync(bin);
+    writeFileSync(
+      path.join(bin, "mise"),
+      `#!/bin/sh\necho "$*" >> ${at.marker("mise")}\nexit 1\n`,
+      { mode: 0o755 },
+    );
+
+    const result = await run(
+      at,
+      Effect.gen(function* () {
+        const lifecycle = yield* ProjectLifecycle;
+
+        const { project } = yield* lifecycle.create({
+          repository: "https://github.com/o/app",
+          ...DEFAULT_PROJECT_SETUP,
+        });
+
+        const routed = yield* lifecycle.awaitRoute(project, "30 seconds");
+
+        yield* lifecycle.awaitBuild(project);
+
+        const router = yield* SandboxRouter;
+
+        return {
+          routed,
+          status: yield* lifecycle.status(project),
+          sandbox: yield* router.sandboxFor(path.join(at.projects, "o", "app")),
+        };
+      }),
+      { transports: pathFirst(bin) },
+    );
+
+    expect(result.routed).toBe("routed");
+    expect(result.status.desired).toMatchObject({ blueprint: "base", inputs: {} });
+    expect(readFileSync(at.marker("mise"), "utf8")).toBe("trust --yes\ninstall\n");
+    expect(result.status.operation).toMatchObject({ state: "succeeded", stage: "setup" });
+    expect(result.status.sandbox?.available).toBe(true);
+    expect(result.sandbox).toBe(result.status.sandbox?.name);
+    expect(result.status.scripts.setup).toMatchObject({ outcome: "succeeded" });
+    expect(result.status.warnings).toEqual([]);
   });
 
   test("records the Project durably with its captured setup", async () => {
@@ -443,12 +585,19 @@ describe("ProjectLifecycle setup warnings", () => {
 
     at.blueprint("node", "true");
 
-    const status = await run(
+    const { status, routed } = await run(
       at,
-      built({ repository: "https://github.com/o/fails", script: "exit 2" }),
+      Effect.gen(function* () {
+        const status = yield* built({ repository: "https://github.com/o/fails", script: "exit 2" });
+        const router = yield* SandboxRouter;
+
+        return { status, routed: yield* router.sandboxFor(status.directory) };
+      }),
     );
 
+    expect(status.operation).toMatchObject({ state: "succeeded", stage: "setup" });
     expect(status.sandbox?.available).toBe(true);
+    expect(routed).toBe(status.sandbox?.name);
     expect(status.scripts.setup).toMatchObject({ outcome: "failed", exitCode: 2 });
     expect(status.scripts.setup?.successful).toBeUndefined();
     expect(status.warnings).toEqual([
@@ -547,6 +696,76 @@ describe("ProjectLifecycle fatal stages", () => {
   });
 });
 
+describe("ProjectLifecycle awaitRoute", () => {
+  test("fails with the create's error when the create ends without a route", async () => {
+    const at = world();
+
+    at.blueprint("node", "true");
+
+    const error = await run(
+      at,
+      Effect.gen(function* () {
+        const lifecycle = yield* ProjectLifecycle;
+        const { project } = yield* create({ repository: "https://github.com/o/missing" });
+
+        return yield* lifecycle.awaitRoute(project, "30 seconds").pipe(Effect.flip);
+      }),
+    );
+
+    expect(error.reason).toMatch(
+      /^Failed during checkout: The repository could not be cloned \(exit 128\)/,
+    );
+  });
+
+  test("answers building at its limit, then the cancellation once the create is cancelled", async () => {
+    const at = world();
+
+    at.blueprint("node", "true");
+
+    const stuck = Layer.succeed(
+      SandboxProvisioner,
+      SandboxProvisioner.of({
+        create: () => Effect.never,
+        connect: () => Effect.void,
+        prepareTemplate: Effect.die("unused"),
+      }),
+    );
+
+    const result = await run(
+      at,
+      Effect.gen(function* () {
+        const lifecycle = yield* ProjectLifecycle;
+        const { project } = yield* create({ repository: "https://github.com/o/app" });
+        const limit = yield* lifecycle.awaitRoute(project, "200 millis");
+
+        yield* lifecycle.cancel(project);
+
+        return {
+          limit,
+          cancelled: yield* lifecycle.awaitRoute(project, "30 seconds").pipe(Effect.flip),
+        };
+      }),
+      { provisioner: stuck },
+    );
+
+    expect(result.limit).toBe("building");
+    expect(result.cancelled.reason).toBe("Cancelled during the sandbox stage");
+  });
+
+  test("refuses an unknown Project", async () => {
+    const at = world();
+
+    const error = await run(
+      at,
+      Effect.flatMap(ProjectLifecycle, (lifecycle) =>
+        lifecycle.awaitRoute("p-unknown", "1 second").pipe(Effect.flip),
+      ),
+    );
+
+    expect(error.reason).toBe("No Project p-unknown");
+  });
+});
+
 describe("ProjectLifecycle durability", () => {
   test("a failed record write stops the build before it creates an unrecorded Sprite", async () => {
     const at = world();
@@ -634,6 +853,8 @@ describe("ProjectLifecycle durability", () => {
       stage: "blueprint",
       error: "The Brain stopped during the blueprint stage; nothing was replayed",
     });
+    // Routed before its scripts: the restarted Brain loads the route and the Project stays usable.
+    expect(status.sandbox?.available).toBe(true);
     expect(status.resources).toHaveLength(1);
     expect(existsSync(at.marker("started"))).toBe(false);
   });
@@ -688,8 +909,14 @@ describe("ProjectLifecycle durability", () => {
         yield* lifecycle.cancel(project);
 
         const cancelledAgain = yield* lifecycle.cancel(project).pipe(Effect.flip);
+        const holds = yield* TaskHolds;
 
-        return { status: yield* lifecycle.status(project), again: cancelledAgain.reason };
+        return {
+          status: yield* lifecycle.status(project),
+          again: cancelledAgain.reason,
+          route: yield* lifecycle.awaitRoute(project, "1 second"),
+          holds: yield* holds.holds,
+        };
       }),
     );
 
@@ -698,6 +925,10 @@ describe("ProjectLifecycle durability", () => {
       stage: "blueprint",
       error: "Cancelled during the blueprint stage",
     });
+    // Cancelling the scripts after the route leaves the Project routed, without the build's hold.
+    expect(status.status.sandbox?.available).toBe(true);
+    expect(status.route).toBe("routed");
+    expect(status.holds).toEqual([]);
     expect(status.status.resources).toMatchObject([{ state: "created" }]);
     expect(status.again).toBe("No build is running for this Project");
   });

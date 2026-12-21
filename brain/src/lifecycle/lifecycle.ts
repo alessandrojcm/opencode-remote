@@ -18,7 +18,7 @@ import {
   Ref,
   Schema,
   Stream,
-  SynchronizedRef,
+  SubscriptionRef,
   type Types,
 } from "effect";
 import { parse as parseToml } from "smol-toml";
@@ -77,6 +77,21 @@ export interface CreateProject extends ProjectSetup {
   readonly secretsConnector?: boolean | undefined;
 }
 
+/** What `awaitRoute` saw: the Project is routed, or its create is still running. */
+export type RouteWait = "routed" | "building";
+
+/**
+ * The setup of a Project created without one (a picked repository): Blueprint `base` and a
+ * best-effort mise attempt. Not every repository uses mise, so either command may fail and the
+ * script still succeeds; nothing is repository-specific, and the agent installs anything else
+ * from a Session.
+ */
+export const DEFAULT_PROJECT_SETUP: ProjectSetup = {
+  blueprint: "base",
+  inputs: {},
+  script: "mise trust --yes || true\nmise install || true\n",
+};
+
 /** The fnox profile base setup leaves active: development, until a shell selects another. */
 export const DEFAULT_FNOX_PROFILE = "default";
 
@@ -112,8 +127,18 @@ export interface ProjectLifecycleInterface {
   readonly cancel: (project: string) => Effect.Effect<void, LifecycleError>;
   /** fnox declaration status of the Project's own `fnox.toml`: names, never values. */
   readonly fnoxStatus: (project: string) => Effect.Effect<FnoxStatus, LifecycleError>;
-  /** Waits until the Project's build (if any) has settled. */
+  /** Waits until the Project's build (if any) has settled, scripts included. */
   readonly awaitBuild: (project: string) => Effect.Effect<void>;
+  /**
+   * Waits at most `timeout` for the Project to be routed: `routed` as soon as its Sandbox is
+   * available (its scripts may still be running, or may have failed), `building` when its create
+   * is still running at the limit. Fails with the create's error when it ended without a route,
+   * and for an unknown Project. Any number of callers may wait on one create.
+   */
+  readonly awaitRoute: (
+    project: string,
+    timeout: Duration.Input,
+  ) => Effect.Effect<RouteWait, LifecycleError>;
   /** Builds the Sandbox template's current checkpoint unless it exists; the deploy calls it. */
   readonly prepareTemplate: Effect.Effect<PreparedTemplate, LifecycleError>;
 }
@@ -156,6 +181,22 @@ export function projectRoutes(records: readonly ProjectRecord[]): readonly Route
 
 const refused = (reason: string, issues: readonly BlueprintIssue[] = []) =>
   new LifecycleError({ reason, issues: [...issues] });
+
+/**
+ * Where a Project's create stands for `awaitRoute`: routed once its Sandbox is available, however
+ * its scripts end; building while its create runs; otherwise the create's error.
+ */
+function routeState(project: string, records: readonly ProjectRecord[]) {
+  const record = records.find((each) => each.id === project);
+
+  if (!record) return refused(`No Project ${project}`);
+
+  if (record.sandbox?.available) return "routed" satisfies RouteWait;
+
+  if (record.operation?.state === "running") return "building" satisfies RouteWait;
+
+  return refused(record.operation?.error ?? `Project ${project} has no routed Sandbox`);
+}
 
 const STAGE_REASONS: Partial<Record<LifecycleStage, string>> = {
   sandbox: "creating the Sandbox",
@@ -209,7 +250,7 @@ export class ProjectLifecycle extends Context.Service<
         if (recovered.some((record, index) => record !== loaded[index]))
           yield* store.save(recovered);
 
-        const state = yield* SynchronizedRef.make<readonly ProjectRecord[]>(recovered);
+        const state = yield* SubscriptionRef.make<readonly ProjectRecord[]>(recovered);
         const builds = yield* FiberMap.make<string, void>();
         const cancelling = yield* Ref.make<ReadonlySet<string>>(new Set());
 
@@ -221,7 +262,7 @@ export class ProjectLifecycle extends Context.Service<
 
         /** Applies `change` to one record once every record is saved; a failed write changes nothing. */
         const update = (id: string, change: (record: ProjectRecord) => ProjectRecord) =>
-          SynchronizedRef.updateEffect(state, (records) => {
+          SubscriptionRef.updateEffect(state, (records) => {
             const next = applied(records, id, change);
 
             return store.save(next).pipe(Effect.as(next));
@@ -237,14 +278,14 @@ export class ProjectLifecycle extends Context.Service<
             Effect.catchTag("ProjectStoreError", (error) =>
               Effect.logError("Project records could not be saved", { error: error.message }).pipe(
                 Effect.andThen(
-                  SynchronizedRef.update(state, (records) => applied(records, id, change)),
+                  SubscriptionRef.update(state, (records) => applied(records, id, change)),
                 ),
               ),
             ),
           );
 
         const find = (project: string) =>
-          SynchronizedRef.get(state).pipe(
+          SubscriptionRef.get(state).pipe(
             Effect.flatMap((records) => {
               const record = records.find((each) => each.id === project);
 
@@ -401,20 +442,6 @@ export class ProjectLifecycle extends Context.Service<
             .apply(sandbox)
             .pipe(Effect.mapError((error) => fail("base", error.reason)));
 
-          // Without Project Secrets and before checkout; a failure is a warning, not fatal.
-          yield* stage("blueprint");
-
-          const install = yield* runScript(
-            "blueprint",
-            sandbox,
-            '"$HOME"',
-            snapshot.install,
-            snapshot.inputs,
-            snapshot.blueprintVersion,
-          );
-
-          yield* update(id, (each) => ({ ...each, scripts: { ...each.scripts, install } }));
-
           yield* stage("checkout");
           const parent = path.posix.dirname(record.directory);
 
@@ -441,6 +468,31 @@ export class ProjectLifecycle extends Context.Service<
               `The repository could not be cloned (exit ${clone.value.code})${clone.value.detail ? `: ${clone.value.detail}` : ""}`,
             );
 
+          // From here the Project can be opened: Sessions may start while the scripts below run,
+          // still under this build's hold and cancellable (docs/blueprints.md §3).
+          yield* stage("route");
+          yield* router
+            .add({ prefix: record.directory, sandbox })
+            .pipe(Effect.mapError((error) => fail("route", error.reason)));
+          yield* update(id, (each) => ({
+            ...each,
+            sandbox: { name: sandbox, generation: 1, available: true },
+          }));
+
+          // Without Project Secrets, from the home directory; a failure is a warning, not fatal.
+          yield* stage("blueprint");
+
+          const install = yield* runScript(
+            "blueprint",
+            sandbox,
+            '"$HOME"',
+            snapshot.install,
+            snapshot.inputs,
+            snapshot.blueprintVersion,
+          );
+
+          yield* update(id, (each) => ({ ...each, scripts: { ...each.scripts, install } }));
+
           yield* stage("setup");
 
           const setup = yield* runScript(
@@ -452,18 +504,11 @@ export class ProjectLifecycle extends Context.Service<
             snapshot.setupVersion,
           );
 
-          yield* update(id, (each) => ({ ...each, scripts: { ...each.scripts, setup } }));
-
-          yield* stage("route");
-          yield* router
-            .add({ prefix: record.directory, sandbox })
-            .pipe(Effect.mapError((error) => fail("route", error.reason)));
-
           const finished = yield* Clock.currentTimeMillis;
 
           yield* update(id, (each) => ({
             ...each,
-            sandbox: { name: sandbox, generation: 1, available: true },
+            scripts: { ...each.scripts, setup },
             operation: each.operation
               ? { ...each.operation, state: "succeeded", finishedAt: finished }
               : null,
@@ -630,7 +675,7 @@ export class ProjectLifecycle extends Context.Service<
               Effect.mapError((error) => refused(error.reason)),
             );
 
-            const records = yield* SynchronizedRef.get(state);
+            const records = yield* SubscriptionRef.get(state);
 
             return entries.map((each: BlueprintEntry): BlueprintSummary => {
               const projects = records
@@ -750,7 +795,7 @@ export class ProjectLifecycle extends Context.Service<
             };
 
             // Admission is atomic and durable: no Sprite is made for a record that was not saved.
-            yield* SynchronizedRef.updateEffect(state, (records) => {
+            yield* SubscriptionRef.updateEffect(state, (records) => {
               if (records.some((each) => sameRepository(each.repository, repository.url)))
                 return Effect.fail(refused(`${repository.url} is already a Project`));
 
@@ -789,7 +834,7 @@ export class ProjectLifecycle extends Context.Service<
 
             return { revision, outOfDate: status.outOfDate };
           }),
-          projects: SynchronizedRef.get(state).pipe(
+          projects: SubscriptionRef.get(state).pipe(
             Effect.flatMap((records) => Effect.forEach(records, statusOf)),
           ),
           status: (project) => find(project).pipe(Effect.flatMap(statusOf)),
@@ -861,6 +906,28 @@ export class ProjectLifecycle extends Context.Service<
               ),
               Effect.asVoid,
             ),
+          awaitRoute: Effect.fn("ProjectLifecycle.awaitRoute")(function* (
+            project: string,
+            timeout: Duration.Input,
+          ) {
+            yield* find(project);
+
+            // The first record state that settles the wait; `changes` starts with the current one.
+            const settledState = yield* SubscriptionRef.changes(state).pipe(
+              Stream.map((records) => routeState(project, records)),
+              Stream.filter((each) => each !== "building"),
+              Stream.runHead,
+              Effect.timeoutOption(timeout),
+            );
+
+            const outcome = Option.flatten(settledState);
+
+            if (Option.isNone(outcome)) return "building" satisfies RouteWait;
+
+            if (outcome.value instanceof LifecycleError) return yield* outcome.value;
+
+            return outcome.value;
+          }),
           // Held like a build, so the Brain stays awake while the template is built.
           prepareTemplate: Effect.scoped(
             Effect.andThen(

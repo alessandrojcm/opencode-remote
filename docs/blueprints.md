@@ -133,18 +133,34 @@ guessing a version or destroying it.
    ([brain/README.md](../brain/README.md#projects-and-blueprint-builds)). The template
    holds product prerequisites only: Blueprints customise each Sandbox after the fork,
    never the template.
-2. **Blueprint installation:** run the captured install script with public inputs
-   and no Project Secrets; the repository has not been checked out yet.
-3. **Checkout/restore:** clone the repository, or restore all Working copies at
+2. **Checkout/restore:** clone the repository, or restore all Working copies at
    their original paths for Reset.
-4. **Project setup:** run the captured Project script from the main Working copy.
+3. **Route:** route the Working copies' paths to the Sandbox. From here the
+   Project is available: a Session may start while the scripts below still run.
+4. **Blueprint installation:** run the captured install script from the home
+   directory with public inputs and no Project Secrets. The repository is already
+   checked out.
+5. **Project setup:** run the captured Project script from the main Working copy.
    It can use Project-configured fnox explicitly if a noninteractive command
    needs Secrets.
+
+The scripts run in the background after the route, under the build's hold and
+still cancellable (ticket 78):
+OpenCode's clients give up on a request after 60 s, and a client opening a new
+Project waits for the route, not for the scripts. A Session that starts early may
+see tools the scripts have not installed yet. Cancelling or interrupting the
+scripts leaves the Project routed and available.
+
+A Project created without a setup of its own (a repository picked in the client)
+gets Blueprint `base` and a best-effort mise attempt (`mise trust --yes`, then
+`mise install`). Either command may fail, since not every repository uses mise;
+the script still succeeds and nothing reports the outcome. The agent installs
+anything else from a Session.
 
 Separate **Sandbox availability** from **setup success**. A Blueprint or Project
 script's nonzero exit or runtime failure becomes a visible setup warning; it does
 not prevent a reachable Sandbox with its Working copies from accepting a Session.
-Continue checkout after an installation-script failure and allow the agent to
+Run Project setup after an installation-script failure and allow the agent to
 inspect and repair the available Sandbox. An unsuccessful fnox lookup must not
 disable Secret-free repair commands. Explicit strict fnox invocations can fail the
 particular command, while leaving the Sandbox available.

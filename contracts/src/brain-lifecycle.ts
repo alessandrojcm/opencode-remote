@@ -39,16 +39,19 @@ export const BlueprintSummary = Schema.Struct({
 
 export type BlueprintSummary = typeof BlueprintSummary.Type;
 
-/** Build stages in order (docs/blueprints.md §3). */
+/**
+ * Build stages in order (docs/blueprints.md §3). The Project is routed, and can be opened, from
+ * `route` on; `blueprint` and `setup` run after it.
+ */
 export const LifecycleStage = Schema.Literals([
   "admission",
   "sandbox",
   "transport",
   "base",
-  "blueprint",
   "checkout",
-  "setup",
   "route",
+  "blueprint",
+  "setup",
 ]);
 
 export type LifecycleStage = typeof LifecycleStage.Type;
@@ -169,7 +172,10 @@ export const BrainLifecycleRpc = Rpc.define({
         error: Schema.optional(Schema.String),
       }),
     },
-    /** Validates, then starts the build in the background; poll `status`. */
+    /**
+     * Validates, then starts the build in the background; poll `status`. The Sandbox is
+     * available once routed, while the Blueprint and setup scripts may still be running.
+     */
     create: {
       input: Schema.Struct({
         /** Credential-free `https://github.com/<owner>/<repo>`. */

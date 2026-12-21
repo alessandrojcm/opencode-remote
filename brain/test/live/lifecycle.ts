@@ -161,6 +161,9 @@ const onSandbox = (sandbox: string, line: string) =>
 interface Forked {
   readonly sandbox: string;
   readonly createToReadyMs: number;
+  /** Create until `awaitRoute` answered: when the Project could be opened. */
+  readonly createToRouteMs: number;
+  readonly routeWait: string;
   readonly state: string | undefined;
   readonly labels: readonly string[];
   readonly pinnedKey: string;
@@ -186,7 +189,7 @@ beforeAll(async () => {
   install #"""
     mkdir -p "$HOME/.local/state/live37"
     printf '%s' "$BP_GREETING" > "$HOME/.local/state/live37/installed"
-    test ! -e /projects/octocat/Hello-World
+    ls -d /projects/octocat/*/.git >/dev/null
     """#
 }
 `,
@@ -211,6 +214,9 @@ beforeAll(async () => {
         secretsConnector: secrets !== undefined,
       });
 
+      const firstRoute = yield* projects.awaitRoute(project, "20 minutes");
+      const firstRouteMs = Date.now() - started;
+
       yield* projects.awaitBuild(project);
 
       const status = yield* projects.status(project);
@@ -226,12 +232,19 @@ beforeAll(async () => {
         script: "test -f index.html",
       });
 
+      const secondRoute = yield* projects.awaitRoute(second.project, "20 minutes");
+      const secondRouteMs = Date.now() - secondStarted;
+
       yield* projects.awaitBuild(second.project);
 
       const secondMs = Date.now() - secondStarted;
       const secondStatus = yield* projects.status(second.project);
 
-      const measured = (each: typeof status, ms: number) =>
+      const measured = (
+        each: typeof status,
+        ms: number,
+        route: { readonly wait: string; readonly ms: number },
+      ) =>
         Effect.gen(function* () {
           const name = each.sandbox?.name ?? "";
 
@@ -247,6 +260,8 @@ beforeAll(async () => {
           return {
             sandbox: name,
             createToReadyMs: ms,
+            createToRouteMs: route.ms,
+            routeWait: route.wait,
             state: each.operation?.state,
             labels: info.labels,
             pinnedKey:
@@ -257,17 +272,23 @@ beforeAll(async () => {
           } satisfies Forked;
         });
 
-      forked = [yield* measured(status, firstMs), yield* measured(secondStatus, secondMs)];
+      forked = [
+        yield* measured(status, firstMs, { wait: firstRoute, ms: firstRouteMs }),
+        yield* measured(secondStatus, secondMs, { wait: secondRoute, ms: secondRouteMs }),
+      ];
 
       // Never a key: the evidence names Sprites, times and whether keys differ.
       console.log(
         `T66_EVIDENCE=${JSON.stringify({
-          projects: forked.map(({ sandbox: name, createToReadyMs, state, labels }) => ({
-            sandbox: name,
-            createToReadyMs,
-            state,
-            labels,
-          })),
+          projects: forked.map(
+            ({ sandbox: name, createToReadyMs, createToRouteMs, state, labels }) => ({
+              sandbox: name,
+              createToRouteMs,
+              createToReadyMs,
+              state,
+              labels,
+            }),
+          ),
           hostKeysDistinct: new Set(forked.map((each) => each.pinnedKey)).size === forked.length,
           pinsMatchSandboxes: forked.every((each) => each.pinnedKey === each.reportedKey),
           secondWarnings: secondStatus.warnings,
@@ -362,7 +383,7 @@ describe("Project lifecycle on a real Sprite", () => {
 
     expect(status.operation, JSON.stringify(status)).toMatchObject({
       state: "succeeded",
-      stage: "route",
+      stage: "setup",
     });
     expect(status.sandbox).toMatchObject({ available: true, generation: 1 });
     expect(status.sandbox?.name.startsWith(PREFIX)).toBe(true);
@@ -374,7 +395,7 @@ describe("Project lifecycle on a real Sprite", () => {
     ]);
   });
 
-  test("the Blueprint ran before checkout and both scripts saw their public inputs", () => {
+  test("the Blueprint ran after checkout and both scripts saw their public inputs", () => {
     expect(result.checks.scripts).toMatchObject({ code: 0, stdout: "hello\nhello" });
     expect(result.checks.checkout).toMatchObject({ code: 0, stdout: "true" });
   });
@@ -402,8 +423,9 @@ describe("Project lifecycle on a real Sprite", () => {
 });
 
 describe("Sandboxes forked from the template", () => {
-  test("both Projects forked the labelled template and became available", () => {
+  test("both Projects forked the labelled template, were routed and became available", () => {
     expect(forked.map((each) => each.state)).toEqual(["succeeded", "succeeded"]);
+    expect(forked.map((each) => each.routeWait)).toEqual(["routed", "routed"]);
 
     for (const each of forked) expect(each.labels).toContain(sandboxLabel);
   });
