@@ -537,11 +537,13 @@ Each seam has one contract suite run against every Layer: `transport.test.ts`
 `mirror.test.ts` (`layer`/`layerNoop`), `plugins.test.ts` (`PluginGuard.layer`/`layerTest`),
 `routing.test.ts` (`SandboxRouter` over both `ProjectRouteStore` Layers) and
 `sandbox-files.test.ts`. Tests provide Layers; they do not call constructors.
-`brain-host.test.ts` boots the emitted Brain with a fake Sprite runtime socket serving the
+`brain-host-*.test.ts` (shared setup in `brain-host-fixture.ts`; one Brain per file, so they run in
+parallel) boot the emitted Brain with a fake Sprite runtime socket serving the
 keep-awake lease (`fake-keep-awake-socket.ts`)
 and a fake OpenAI-compatible model (`fake-model.ts`, so real turns and `shell` tool calls run
-offline): control RPC before any Project, the guard under global `-*` and Project `-brain.*`,
-reload failures, a mid-turn `brain.task` reload and a SIGKILL mid-command with the sweep. The
+offline): control RPC before any Project, the guard under global `-*` and Project `-brain.*`
+(`guard`), reload failures and a mid-turn `brain.task` reload (`reload`), turn holds
+(`turn-holds`) and a SIGKILL mid-command with the sweep (`crash`). The
 Service wrapper's leftover kills need procfs, so `service-wrapper.test.ts` runs them on Linux only
 (they skip on macOS, so a Mac run does not prove them). Because the real wrapper kills every
 tagged run, run those tests on a disposable host only, never beside a live Brain: before each

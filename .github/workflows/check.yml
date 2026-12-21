@@ -1,18 +1,21 @@
 name: Verify product scaffold
+# `pnpm run verify`, split across parallel jobs: `static` runs everything but the tests, `test`
+# runs the tests in shards, and `verify` (the required check on main) passes only when all did.
+# Pull requests get one run from `pull_request`; main is not re-verified on push: branch protection
+# requires this check on a branch that is up to date with main, so the merged tree is the one
+# verified here, and the Deploy workflow verifies itself anything that did not come through a pull
+# request. Other branches and release PRs (opened with GITHUB_TOKEN) use dispatch.
 on:
-  # Pull requests get one run from `pull_request`; pushes run only on main (other branches: dispatch).
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # A newer push to a pull request supersedes its running check; main keeps every run.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A newer push to a pull request supersedes its running check.
+  cancel-in-progress: true
 jobs:
-  verify:
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -22,13 +25,36 @@ jobs:
         with:
           version: 2026.10.13
           install_args: node pnpm ast-grep fnox
-      - run: fnox --version
-      - id: pnpm-store
-        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-store-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run verify
+      - run: pnpm run check:versions
+      - run: pnpm run build
+      - run: pnpm run typecheck
+      - run: pnpm run check
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v3
+        with:
+          version: 2026.10.13 # as static
+          install_args: node pnpm ast-grep fnox
+      - run: pnpm install --frozen-lockfile
+      # Tests read emitted packages (brain/dist, fs-agent/dist).
+      - run: pnpm run build
+      - run: pnpm exec vp test run --shard=${{ matrix.shard }}/3
+  verify:
+    needs: [static, test]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part of verify passed
+        env:
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "static: $STATIC, test: $TEST"
+          [ "$STATIC" = success ] && [ "$TEST" = success ]
