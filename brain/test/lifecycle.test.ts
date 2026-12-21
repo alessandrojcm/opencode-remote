@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { type Duration, Effect, Layer, Ref, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../src/config-repos/config-repos.ts";
 import { SpriteHolds } from "../src/holds/sprite-holds.ts";
@@ -145,6 +146,7 @@ interface Seams {
   readonly baseSetup?: Layer.Layer<SandboxBaseSetup>;
   readonly scriptTimeout?: Duration.Input;
   readonly store?: Layer.Layer<ProjectStore>;
+  readonly github?: Layer.Layer<GitHubRepositories>;
 }
 
 const tasks = Layer.fresh(SpriteHolds.layerMemory);
@@ -172,7 +174,7 @@ function layer(at: World, seams: Seams = {}) {
         seams.baseSetup ?? SandboxBaseSetup.layerTest(),
         router,
         TaskHolds.layer().pipe(Layer.provideMerge(tasks)),
-        GitHubRepositories.layerTest([]),
+        seams.github ?? GitHubRepositories.layerTest([]),
         LocalBackend,
         ConfigRepos.layerTest(configPaths).pipe(
           Layer.provide(ConfigRepoLock.layer),
@@ -207,6 +209,37 @@ const built = (input: Partial<CreateProject> & { readonly repository: string }) 
 
 const refusal = (input: Partial<CreateProject> & { readonly repository: string }) =>
   create(input).pipe(Effect.flip);
+
+describe("ProjectLifecycle repositories", () => {
+  test("lists only public repositories that are not Config repos, through the gateway", async () => {
+    const repos = [
+      { full_name: "o/app", private: false, default_branch: "main" },
+      { full_name: "o/secret", private: true, default_branch: "main" },
+      // The skills Config repo's origin is `https://github.com/o/skills.git`.
+      { full_name: "O/Skills", private: false, default_branch: "main" },
+      { full_name: "other/lib", private: false, default_branch: "trunk" },
+    ];
+
+    const fetch: typeof globalThis.fetch = async () =>
+      new Response(JSON.stringify(repos), { headers: { "content-type": "application/json" } });
+
+    const github = GitHubRepositories.layer("http://sprite.internal/v1/gateway/github/c").pipe(
+      Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch)),
+    );
+
+    const listed = await run(
+      world(),
+      Effect.flatMap(ProjectLifecycle, (lifecycle) => lifecycle.repositories),
+      { github },
+    );
+
+    expect(listed.map((each) => each.url)).toEqual([
+      "https://github.com/o/app",
+      "https://github.com/other/lib",
+    ]);
+  });
+});
 
 describe("ProjectLifecycle create", () => {
   test("builds an available, routed Sandbox: base setup, Blueprint, checkout, Project setup", async () => {

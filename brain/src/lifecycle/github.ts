@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 /** A repository the User can create a Project from. */
@@ -20,7 +20,10 @@ export class GitHubError extends Schema.TaggedError<GitHubError>()("GitHubError"
 }
 
 export interface GitHubRepositoriesInterface {
-  /** The User's repositories, most recently updated first (one page of 100). */
+  /**
+   * Every repository the User's account can reach (owned, collaborator, organization member),
+   * most recently updated first. Cached briefly; a failed refresh serves the last good list.
+   */
   readonly list: Effect.Effect<readonly GitHubRepository[], GitHubError>;
 }
 
@@ -35,50 +38,199 @@ const UserRepos = Schema.Array(
   }),
 );
 
+/** The Sprite runtime's Connector list: `GET /v1/gateway/list?provider=github`, the fields used. */
+const GatewayList = Schema.Struct({
+  connections: Schema.Array(
+    Schema.Struct({
+      provider: Schema.String,
+      gateway_base_url: Schema.String,
+    }),
+  ),
+});
+
+/** Where a Sprite finds the Connectors its access policies admit. */
+export const SPRITE_GATEWAY_LIST = "http://sprite.internal/v1/gateway/list";
+
+const PER_PAGE = 100;
+
+/** How long a fetched list is served before the next call refreshes it. */
+const DEFAULT_TTL = Duration.seconds(60);
+
+const unavailable = new GitHubError({
+  reason: "GitHub repositories are unavailable; check the Brain's GitHub Connector",
+});
+
+/**
+ * The page number of a GitHub `Link` header's `rel="next"`, or undefined on the last page.
+ * Only the number is used: the gateway passes GitHub's own `api.github.com` URLs through.
+ */
+export function nextPage(link: string | undefined): number | undefined {
+  const next = link
+    ?.split(",")
+    .find((part) => /;\s*rel="?next"?/.test(part))
+    ?.match(/<([^>]+)>/)?.[1];
+
+  if (next === undefined) return undefined;
+
+  const page = Number(URL.parse(next)?.searchParams.get("page"));
+
+  return Number.isSafeInteger(page) && page > 0 ? page : undefined;
+}
+
+export interface GitHubRepositoriesOptions {
+  /** How long a fetched list is served before refreshing; 60 s by default. */
+  readonly ttl?: Duration.Input;
+}
+
+/**
+ * The list through the Connector gateway that `gateway` resolves, cached for `ttl`. The gateway
+ * is resolved on the first refresh and kept once it succeeds, so a failed discovery is retried.
+ */
+const make = Effect.fn("GitHubRepositories.make")(function* (
+  gateway: Effect.Effect<string, GitHubError, HttpClient.HttpClient>,
+  options: GitHubRepositoriesOptions,
+) {
+  const client = yield* HttpClient.HttpClient;
+  const ttl = Duration.toMillis(options.ttl ?? DEFAULT_TTL);
+  const resolved = yield* Ref.make<Option.Option<string>>(Option.none());
+
+  const last = yield* Ref.make<
+    Option.Option<{ readonly at: number; readonly repositories: readonly GitHubRepository[] }>
+  >(Option.none());
+
+  // One refresh at a time: concurrent callers wait for it and then read the cache.
+  const refreshing = yield* Semaphore.make(1);
+
+  const base = Effect.gen(function* () {
+    const known = yield* Ref.get(resolved);
+
+    if (Option.isSome(known)) return known.value;
+
+    const url = (yield* gateway.pipe(Effect.provideService(HttpClient.HttpClient, client))).replace(
+      /\/+$/,
+      "",
+    );
+
+    yield* Ref.set(resolved, Option.some(url));
+
+    return url;
+  });
+
+  const page = (url: string, number: number) =>
+    HttpClientRequest.get(`${url}/user/repos`).pipe(
+      HttpClientRequest.setUrlParams({
+        affiliation: "owner,collaborator,organization_member",
+        sort: "updated",
+        per_page: String(PER_PAGE),
+        page: String(number),
+      }),
+      HttpClientRequest.acceptJson,
+      HttpClientRequest.setHeader("x-github-api-version", "2022-11-28"),
+      client.execute,
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.flatMap((response) =>
+        HttpClientResponse.schemaBodyJson(UserRepos)(response).pipe(
+          Effect.map((repos) => ({ repos, next: nextPage(response.headers["link"]) })),
+        ),
+      ),
+      Effect.timeout("30 seconds"),
+      Effect.mapError(() => unavailable),
+    );
+
+  const fetchAll = Effect.gen(function* () {
+    const url = yield* base;
+    const repositories: GitHubRepository[] = [];
+    let number: number | undefined = 1;
+
+    while (number !== undefined) {
+      const current: number = number;
+      const { repos, next } = yield* page(url, current);
+
+      for (const repo of repos)
+        repositories.push({
+          fullName: repo.full_name,
+          url: `https://github.com/${repo.full_name}`,
+          private: repo.private,
+          defaultBranch: repo.default_branch,
+        });
+
+      // A next page that does not advance would loop forever.
+      number = next !== undefined && next > current ? next : undefined;
+    }
+
+    return repositories;
+  });
+
+  const list = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(last);
+
+    if (Option.isSome(cached) && now - cached.value.at < ttl) return cached.value.repositories;
+
+    return yield* fetchAll.pipe(
+      Effect.tap((repositories) => Ref.set(last, Option.some({ at: now, repositories }))),
+      Effect.catch((error) =>
+        Option.isSome(cached)
+          ? Effect.logWarning("GitHub repository refresh failed; serving the last good list", {
+              reason: error.reason,
+            }).pipe(Effect.as(cached.value.repositories))
+          : Effect.fail(error),
+      ),
+    );
+  });
+
+  return GitHubRepositories.of({ list: refreshing.withPermit(list) });
+});
+
+/** The first GitHub Connector this Sprite may use, from the runtime's gateway list. */
+const discovered = Effect.gen(function* () {
+  const client = yield* HttpClient.HttpClient;
+
+  const list = yield* HttpClientRequest.get(SPRITE_GATEWAY_LIST).pipe(
+    HttpClientRequest.setUrlParams({ provider: "github" }),
+    HttpClientRequest.acceptJson,
+    client.execute,
+    Effect.flatMap(HttpClientResponse.filterStatusOk),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(GatewayList)),
+    Effect.timeout("30 seconds"),
+    Effect.mapError(
+      () =>
+        new GitHubError({
+          reason: "The Sprites gateway list is unavailable; cannot find a GitHub Connector",
+        }),
+    ),
+  );
+
+  const connection = list.connections.find((each) => each.provider === "github");
+
+  if (connection === undefined)
+    return yield* new GitHubError({
+      reason: "No GitHub Connector admits this Brain; grant it access in the Sprites dashboard",
+    });
+
+  return connection.gateway_base_url;
+});
+
 /** The repository picker's source. */
 export class GitHubRepositories extends Context.Service<
   GitHubRepositories,
   GitHubRepositoriesInterface
 >()("@remote-opencode/GitHubRepositories") {
   /**
-   * Through the Brain's Sprites GitHub Connector: `gateway` is its `gateway_base_url`
-   * (`https://api.sprites.dev/v1/gateway/github/<connection>`). The request carries no
+   * Through a Sprites GitHub Connector: `gateway` is its `gateway_base_url`
+   * (`http://sprite.internal/v1/gateway/github/<connection>`). The request carries no
    * Authorization header; the gateway attaches the Connector's credential, which never
    * reaches the Brain.
    */
-  static readonly layer = (gateway: string) =>
-    Layer.effect(
-      GitHubRepositories,
-      Effect.gen(function* () {
-        const client = yield* HttpClient.HttpClient;
+  static readonly layer = (gateway: string, options: GitHubRepositoriesOptions = {}) =>
+    Layer.effect(GitHubRepositories, make(Effect.succeed(gateway), options));
 
-        return GitHubRepositories.of({
-          list: HttpClientRequest.get(`${gateway.replace(/\/+$/, "")}/user/repos`).pipe(
-            HttpClientRequest.setUrlParams({ per_page: "100", sort: "updated" }),
-            HttpClientRequest.acceptJson,
-            HttpClientRequest.setHeader("x-github-api-version", "2022-11-28"),
-            client.execute,
-            Effect.flatMap(HttpClientResponse.filterStatusOk),
-            Effect.flatMap(HttpClientResponse.schemaBodyJson(UserRepos)),
-            Effect.timeout("30 seconds"),
-            Effect.map((repos) =>
-              repos.map((repo) => ({
-                fullName: repo.full_name,
-                url: `https://github.com/${repo.full_name}`,
-                private: repo.private,
-                defaultBranch: repo.default_branch,
-              })),
-            ),
-            Effect.mapError(
-              () =>
-                new GitHubError({
-                  reason: "GitHub repositories are unavailable; check the Brain's GitHub Connector",
-                }),
-            ),
-          ),
-        });
-      }),
-    );
+  /**
+   * As `layer`, with the gateway discovered from the Sprite runtime's Connector list
+   * (`SPRITE_GATEWAY_LIST`): the first GitHub connection whose access policy admits this Sprite.
+   */
+  static readonly layerDiscovered = (options: GitHubRepositoriesOptions = {}) =>
+    Layer.effect(GitHubRepositories, make(discovered, options));
 
   /** A fixed list, for tests. */
   static readonly layerTest = (repositories: readonly GitHubRepository[]) =>
