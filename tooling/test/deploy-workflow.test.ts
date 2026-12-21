@@ -19,35 +19,33 @@ describe("Deploy workflow", () => {
   const index = (run: string) => steps.findIndex((step) => step.run?.includes(run));
   const deploy = steps[index("alchemy deploy")];
 
-  test("runs after main's verification, monthly or on dispatch, never for pull requests", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual([
-      "schedule",
-      "workflow_dispatch",
-      "workflow_run",
-    ]);
-    expect(workflow.on.workflow_run).toEqual({
-      workflows: ["Verify product scaffold"],
-      types: ["completed"],
-      branches: ["main"],
-    });
-    expect(parse(readFileSync(".github/workflows/check.yml", "utf8")).name).toBe(
-      "Verify product scaffold",
-    );
-
-    const gate: string = workflow.jobs.gate.if;
-
-    for (const condition of [
-      "github.ref == 'refs/heads/main'",
-      "github.event_name == 'schedule'",
-      "github.event.workflow_run.conclusion == 'success'",
-      "github.event.workflow_run.event == 'push'",
-      "github.event.workflow_run.head_branch == 'main'",
-      "github.event.workflow_run.head_repository.full_name == github.repository",
-    ])
-      expect(gate).toContain(condition);
+  test("runs on pushes to main, monthly or on dispatch, never for pull requests", () => {
+    expect(Object.keys(workflow.on).sort()).toEqual(["push", "schedule", "workflow_dispatch"]);
+    expect(workflow.on.push).toEqual({ branches: ["main"] });
     expect(workflow.jobs.deploy.if).toContain("github.ref == 'refs/heads/main'");
-    expect(JSON.stringify(workflow)).not.toContain("pull_request");
+    expect(Object.keys(workflow.jobs)).toEqual(["deploy"]);
+    expect(JSON.stringify(workflow)).not.toContain("pull_request:");
     expect(workflow.permissions).toEqual({ contents: "read" });
+  });
+
+  test("a commit no pull request verified runs the full verify before deploying", () => {
+    const gate = steps[0];
+    const build = steps[index("pnpm run build")];
+    const verify = steps[index("pnpm run verify")];
+
+    expect(gate?.id).toBe("gate");
+    expect(gate?.run).toContain("/commits/$SHA/pulls");
+    expect(gate?.run).toContain(".merge_commit_sha == ");
+    expect(build?.if).toBe("steps.gate.outputs.verified == 'true'");
+    expect(verify?.if).toContain("steps.gate.outputs.verified != 'true'");
+    expect(index("pnpm run verify")).toBeLessThan(index("alchemy deploy"));
+
+    const check = parse(readFileSync(".github/workflows/check.yml", "utf8"));
+
+    // The required check: it passes only when every part of verify did.
+    expect(check.jobs.verify.needs).toEqual(["static", "test"]);
+    expect(check.jobs.verify.if).toBe("always()");
+    expect(Object.keys(check.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
   });
 
   test("the monthly run renews Sprites tokens before their renewal window closes", () => {
@@ -57,29 +55,20 @@ describe("Deploy workflow", () => {
     expect(existsSync(".github/workflows/sprites-token-rotation.yml")).toBe(false);
   });
 
-  test("both jobs enter sprites-admin, and the deploy skips until it is configured", () => {
-    expect(workflow.jobs.gate.environment).toBe("sprites-admin");
+  test("the deploy job enters sprites-admin", () => {
     expect(workflow.jobs.deploy.environment).toBe("sprites-admin");
-
-    const configured = JSON.stringify(workflow.jobs.gate.steps);
-
-    for (const input of [
-      "secrets.SPRITES2_ROOT_TOKEN != ''",
-      "secrets.CLOUDFLARE_API_TOKEN != ''",
-      "vars.CLOUDFLARE_ACCOUNT_ID != ''",
-      "secrets.FLY_API_TOKEN != ''",
-      "secrets.TAILSCALE_OAUTH_CLIENT_SECRET != ''",
-    ])
-      expect(configured).toContain(input);
-    expect(workflow.jobs.deploy.if).toContain("needs.gate.outputs.configured == 'true'");
   });
 
   test("deploys serialize without cancelling, at exactly the verified commit", () => {
     expect(workflow.concurrency).toEqual({ group: "deploy", "cancel-in-progress": false });
-    expect(JSON.stringify(workflow.jobs.gate)).toContain("github.event.workflow_run.head_sha");
+    expect(steps[0]?.run).toContain('[ "$head" != "$SHA" ]');
+    expect(steps[0]?.env?.SHA).toBe("${{ github.sha }}");
     expect(steps.find((step) => step.uses === "actions/checkout@v6")?.with?.ref).toBe(
-      "${{ needs.gate.outputs.sha }}",
+      "${{ steps.gate.outputs.sha }}",
     );
+
+    // Every step after the gate is skipped when the commit is no longer main's head.
+    for (const step of steps.slice(1)) expect(step.if).toMatch(/steps\.gate\.outputs\./);
   });
 
   test("only the deploy step sees a secret, and it applies the production stack unattended", () => {
@@ -100,14 +89,19 @@ describe("Deploy workflow", () => {
     expect(Object.keys(deploy?.env ?? {}).filter((name) => name.startsWith("ACCESS_"))).toEqual([]);
   });
 
-  test("the relay image is built from the build's output, pushed, and deployed by digest", () => {
+  test("the relay image is named by its inputs, reused when pushed, and deployed by digest", () => {
     const push = steps.findIndex((step) => step.uses === "docker/build-push-action@v6");
+    const name = steps[index("imagetools inspect")];
 
+    expect(name?.run).toContain("relay/Dockerfile relay/start.sh relay/dist/main.mjs");
     expect(steps[push]?.with?.context).toBe("relay");
     expect(steps[push]?.with?.push).toBe(true);
-    expect(index("pnpm run build")).toBeLessThan(push);
+    expect(steps[push]?.if).toContain("steps.relay-image.outputs.digest == ''");
+    expect(index("pnpm run build")).toBeLessThan(index("imagetools inspect"));
     expect(push).toBeLessThan(index("alchemy deploy"));
-    expect(deploy?.env?.RELAY_IMAGE).toContain("@${{ steps.relay-build.outputs.digest }}");
+    expect(deploy?.env?.RELAY_IMAGE).toContain(
+      "@${{ steps.relay-image.outputs.digest || steps.relay-build.outputs.digest }}",
+    );
     expect(deploy?.run).toMatch(/@sha256:\[a-f0-9\]\{64\}\$/);
     expect(workflow.jobs.deploy.permissions).toEqual({ contents: "read", packages: "write" });
   });
@@ -116,7 +110,7 @@ describe("Deploy workflow", () => {
     const gate = steps[index("fs-agent:check-published")];
 
     expect(gate?.env?.FS_AGENT_PUBLISH_WAIT_MINUTES).toMatch(/^\d+$/);
-    expect(gate?.if).toBeUndefined();
+    expect(gate?.if).toBe("steps.gate.outputs.sha != ''");
     expect(index("pnpm run build")).toBeLessThan(index("fs-agent:check-published"));
     expect(index("fs-agent:check-published")).toBeLessThan(index("alchemy deploy"));
     expect(steps.at(-1)).toBe(deploy);

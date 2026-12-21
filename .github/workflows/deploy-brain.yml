@@ -1,14 +1,15 @@
-# Deploys the whole production stack (alchemy.run.ts, ticket 73) after every verified push to main:
-# the Brain Sprite, its Sprites tokens and password, host setup, the agents-config sync, the Brain
-# runtime, and the relay Machine on Fly (its image is built and pushed here first). The monthly run renews Sprites tokens before they
-# expire. Every plan is applied unattended. Secrets live only in the `sprites-admin` environment
-# (deployment branches: main) and reach only the deploy step; this workflow never runs on
-# `pull_request`, and a `workflow_run` from a pull request's check is skipped.
+# Deploys the whole production stack (alchemy.run.ts, ticket 73) on every push to main: the Brain
+# Sprite, its Sprites tokens and password, host setup, the agents-config sync, the Brain runtime,
+# and the relay Machine on Fly. The monthly run renews Sprites tokens before they expire. Every
+# plan is applied unattended. Secrets live only in the `sprites-admin` environment (deployment
+# branches: main) and reach only the deploy step; this workflow never runs for pull requests.
+#
+# One job, so a deploy waits for a single runner. A commit merged from a pull request was verified
+# there (branch protection requires the `verify` check on an up-to-date branch), so it is only
+# built; any other commit (a direct push) runs the full `pnpm run verify` first.
 name: Deploy
 on:
-  workflow_run:
-    workflows: [Verify product scaffold]
-    types: [completed]
+  push:
     branches: [main]
   schedule:
     - cron: "17 4 1 * *"
@@ -20,40 +21,8 @@ concurrency:
   group: deploy
   cancel-in-progress: false
 jobs:
-  # Environment variables and secrets are not visible to a job-level `if`, so a job inside the
-  # environment reports whether the deploy is configured, and which commit to deploy.
-  gate:
-    if: >-
-      github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'schedule' ||
-      (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository))
-    runs-on: ubuntu-latest
-    environment: sprites-admin
-    outputs:
-      configured: ${{ steps.configured.outputs.configured }}
-      sha: ${{ steps.sha.outputs.sha }}
-    steps:
-      - id: configured
-        run: echo "configured=${{ secrets.SPRITES2_ROOT_TOKEN != '' && secrets.CLOUDFLARE_API_TOKEN != '' && vars.CLOUDFLARE_ACCOUNT_ID != '' && secrets.FLY_API_TOKEN != '' && secrets.TAILSCALE_OAUTH_CLIENT_SECRET != '' }}" >> "$GITHUB_OUTPUT"
-      # Deploy exactly the commit the check verified, and only while it is still main's head: an
-      # older commit whose check finished late must not replace a newer release.
-      - id: sha
-        env:
-          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          if [ "$head" = "$SHA" ]; then
-            echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::$SHA is no longer main's head ($head); its deploy is skipped"
-          fi
   deploy:
-    needs: gate
-    if: github.ref == 'refs/heads/main' && needs.gate.outputs.configured == 'true' && needs.gate.outputs.sha != ''
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: sprites-admin
     timeout-minutes: 60
@@ -63,34 +32,71 @@ jobs:
       # anonymously (Packages -> remote-opencode-relay -> Change visibility, once).
       packages: write
     steps:
-      - uses: actions/checkout@v6
+      # Deploy exactly this commit, and only while it is still main's head: an older run that
+      # waited behind another deploy must not replace a newer release.
+      - id: gate
+        name: Check the commit is main's head and whether a pull request verified it
+        env:
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "::notice::$SHA is no longer main's head ($head); its deploy is skipped"
+            exit 0
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null)] | length")
+          if [ "$merged" -gt 0 ]; then verified=true; else verified=false; fi
+          echo "verified=$verified" >> "$GITHUB_OUTPUT"
+          echo "::notice::deploying $SHA (verified by its pull request: $verified)"
+      - if: steps.gate.outputs.sha != ''
+        uses: actions/checkout@v6
         with:
-          ref: ${{ needs.gate.outputs.sha }}
+          ref: ${{ steps.gate.outputs.sha }}
           persist-credentials: false
-      - uses: jdx/mise-action@v3
+      - if: steps.gate.outputs.sha != ''
+        uses: jdx/mise-action@v3
         with:
           version: 2026.10.13 # as check.yml
-          # flyctl (mise.toml's pin) runs `fly sprites` for the Brain's host actions.
-          install_args: node pnpm flyctl
-      - run: pnpm install --frozen-lockfile
-      # check.yml already ran the full verify on this exact commit; the deploy needs the build.
-      - run: pnpm run build
+          # flyctl (mise.toml's pin) runs `fly sprites` for the Brain's host actions; ast-grep and
+          # fnox are verify's.
+          install_args: node pnpm flyctl ast-grep fnox
+      - if: steps.gate.outputs.sha != ''
+        run: pnpm install --frozen-lockfile
+      # The pull request's check already ran the full verify on this tree; the deploy needs the build.
+      - if: steps.gate.outputs.verified == 'true'
+        run: pnpm run build
+      - if: steps.gate.outputs.sha != '' && steps.gate.outputs.verified != 'true'
+        run: pnpm run verify
+      # The relay image is named by its inputs (relay/dist/main.mjs from the build above, the
+      # Dockerfile and start.sh), so an unchanged relay reuses the pushed image and its Machine is
+      # left alone.
       - id: relay-image
-        name: Name the relay image
-        env:
-          SHA: ${{ needs.gate.outputs.sha }}
+        if: steps.gate.outputs.sha != ''
+        name: Find or name the relay image
         run: |
           owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
-          echo "repository=ghcr.io/$owner/remote-opencode-relay" >> "$GITHUB_OUTPUT"
-          echo "tag=sha-${SHA::12}" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+          repository="ghcr.io/$owner/remote-opencode-relay"
+          tag="src-$(cat relay/Dockerfile relay/start.sh relay/dist/main.mjs | sha256sum | cut -c1-16)"
+          echo "repository=$repository" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if digest=$(docker buildx imagetools inspect "$repository:$tag" --format '{{.Manifest.Digest}}' 2>/dev/null) \
+            && [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "digest=$digest" >> "$GITHUB_OUTPUT"
+            echo "::notice::reusing $repository:$tag"
+          fi
+      - if: steps.gate.outputs.sha != '' && steps.relay-image.outputs.digest == ''
+        uses: docker/setup-buildx-action@v3
+      - if: steps.gate.outputs.sha != '' && steps.relay-image.outputs.digest == ''
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # relay/dist/main.mjs comes from the build above; the image only copies it.
       - id: relay-build
+        if: steps.gate.outputs.sha != '' && steps.relay-image.outputs.digest == ''
         name: Build and push the relay image
         uses: docker/build-push-action@v6
         with:
@@ -100,18 +106,20 @@ jobs:
           tags: ${{ steps.relay-image.outputs.repository }}:${{ steps.relay-image.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ needs.gate.outputs.sha }}
+            org.opencontainers.image.revision=${{ steps.gate.outputs.sha }}
           provenance: false
-      # The gate is never skipped. A merge that bumps the fs agent pin is published by
-      # fs-agent-release.yml alongside this run, so wait (bounded) for that publication; different
-      # published bytes or a registry error still fail at once.
+      # A merge that bumps the fs agent pin is published by fs-agent-release.yml alongside this
+      # run, so wait (bounded) for that publication; different published bytes or a registry error
+      # still fail at once. It is never skipped for a commit being deployed.
       - name: Require the fs agent pin to be published
+        if: steps.gate.outputs.sha != ''
         env:
           FS_AGENT_PUBLISH_WAIT_MINUTES: "30"
         run: pnpm run fs-agent:check-published
       # The only step that sees a secret. A Brain release that fails its checks is rolled back by
       # the release action itself, and the run fails.
       - name: Deploy the stack
+        if: steps.gate.outputs.sha != ''
         env:
           SPRITES2_ROOT_TOKEN: ${{ secrets.SPRITES2_ROOT_TOKEN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -119,7 +127,7 @@ jobs:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           TAILSCALE_OAUTH_CLIENT_SECRET: ${{ secrets.TAILSCALE_OAUTH_CLIENT_SECRET }}
           TAILNET_OWNER: ${{ secrets.TAILNET_OWNER }}
-          RELAY_IMAGE: ${{ steps.relay-image.outputs.repository }}:${{ steps.relay-image.outputs.tag }}@${{ steps.relay-build.outputs.digest }}
+          RELAY_IMAGE: ${{ steps.relay-image.outputs.repository }}:${{ steps.relay-image.outputs.tag }}@${{ steps.relay-image.outputs.digest || steps.relay-build.outputs.digest }}
         run: |
           [[ "$RELAY_IMAGE" =~ @sha256:[a-f0-9]{64}$ ]] || { echo "no relay image digest" >&2; exit 1; }
           pnpm exec alchemy deploy --stage production --yes --no-input

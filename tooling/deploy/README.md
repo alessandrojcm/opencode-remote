@@ -21,17 +21,22 @@ CLI cannot reach a Sprites 2 organization).
 
 ## Deploying
 
-CI deploys on every verified push to `main`, on the first of each month and on
-`workflow_dispatch` (`.github/workflows/deploy-brain.yml`, the **Deploy** workflow). It applies every
-plan unattended, Worker changes included. The run:
+CI deploys on every push to `main`, on the first of each month and on `workflow_dispatch`
+(`.github/workflows/deploy-brain.yml`, the **Deploy** workflow), in one job. It applies every plan
+unattended, Worker changes included. `main` is not re-verified after a merge: branch protection
+requires the pull request's `verify` check (`check.yml`) on a branch that is up to date with
+`main`, so the merged tree is the verified one. The run:
 
-1. Builds the checked-out commit (only while it is still `main`'s head), then builds the relay
-   image from `relay/` and pushes it to GHCR as `remote-opencode-relay:sha-<commit>`. The Fly
-   Machine pulls it anonymously, so the package must be public (Packages →
-   `remote-opencode-relay` → Change visibility, once after the first push).
-2. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
+1. Skips unless the commit is still `main`'s head. A commit merged from a pull request is only
+   built; any other commit (a direct push) runs the full `pnpm run verify`.
+2. Names the relay image by its inputs (`relay/dist/main.mjs`, the Dockerfile and `start.sh`) as
+   `remote-opencode-relay:src-<hash>`. It reuses that image when GHCR already has it, so an
+   unchanged relay leaves the Machine alone; otherwise it builds and pushes it. The Fly Machine
+   pulls it anonymously, so the package must be public (Packages → `remote-opencode-relay` →
+   Change visibility, once after the first push).
+3. Runs the `fs-agent:check-published` gate with `FS_AGENT_PUBLISH_WAIT_MINUTES=30`, so a merge
    that bumps the pin waits for `fs-agent-release.yml` to publish it.
-3. Runs `alchemy deploy --stage production --yes`, the only step that sees a secret.
+4. Runs `alchemy deploy --stage production --yes`, the only step that sees a secret.
 
 The `sprites-admin` environment (deployment branch `main`) holds:
 

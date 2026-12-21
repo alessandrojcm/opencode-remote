@@ -3,7 +3,9 @@ import { expect, test } from "vite-plus/test";
 import { parse } from "yaml";
 
 test.each([
-  ["check.yml", "verify"],
+  ["check.yml", "static"],
+  ["check.yml", "test"],
+  ["deploy-brain.yml", "deploy"],
   ["fs-agent-release.yml", "version"],
   ["fs-agent-release.yml", "verify"],
 ])("%s %s installs the tools required by product verification", (file, job) => {
