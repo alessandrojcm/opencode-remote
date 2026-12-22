@@ -16,9 +16,13 @@ compatibility, not whether a fix is installed.
    release PR. `release:version` generates the changelog, re-pins the private Brain
    to `workspace:<exact-version>`, refreshes the lockfile and runs product verification.
    This does **not** choose a release policy for the Brain itself.
-3. Merge the reviewed release PR. A separate job builds, typechecks and tests
-   before granting OIDC permissions to the publish job. Only that job has
-   `id-token: write`; the version job has GitHub write permissions but no npm identity.
+3. Merge the reviewed release PR once its `verify` check passes. On the merge, a
+   separate `build` job builds the fs agent for the publish job, which alone gets OIDC
+   permissions. It does not re-verify a commit merged from a pull request whose head
+   has a successful `verify` check run (branch protection requires one on an
+   up-to-date branch). Any other commit on `main` (a direct push, a bypassed or
+   failed check) runs the full `pnpm run verify` first. Only the publish job
+   has `id-token: write`; the version job has GitHub write permissions but no npm identity.
 4. The publish job runs the independent `RemoteOpenCodeFsAgent` Alchemy stack.
    Its Action publishes the packed tarball with npm and confirms registry integrity.
    Identical existing versions are a no-op; different bytes at the same version
@@ -39,17 +43,23 @@ deploy a release candidate: Sandboxes install the pinned version from the regist
 (`SandboxFsAgent`, see the [Brain README](../brain/README.md#fs-agent-install-and-launch)), so a
 Brain that pins an unpublished version cannot start its file backend.
 
-The release-PR job uses `GITHUB_TOKEN`, which does not trigger other workflows.
-The version script therefore verifies the resulting tree before creating/updating
-the PR. `check.yml` also supports manual dispatch; a GitHub App token for automatic
-PR-triggered checks is not provisioned here. Enable **Actions → General → Allow
-GitHub Actions to create and approve pull requests** before using the version job.
+The release-PR job uses `GITHUB_TOKEN`, whose events do not trigger other workflows,
+so the release PR gets no `pull_request` check. The version script verifies the
+resulting tree before creating/updating the PR, and the job then dispatches
+`check.yml` on the PR's branch (`workflow_dispatch` is exempt from that rule, and the
+job holds `actions: write` for it), so the required `verify` check reports on the
+PR's head without manual action. If that check is missing or stale, dispatch it by
+hand: `gh workflow run check.yml --ref changeset-release/main`. A GitHub App token
+is not provisioned here. Enable **Actions → General → Allow GitHub Actions to create
+and approve pull requests** before using the version job.
 
 ## One-time npm bootstrap (owner)
 
-This repository is private; do not make it public for provenance. npm supports
-OIDC publication from a private repository but does not generate provenance for
-it. No `NPM_TOKEN` or registry credential belongs on a Sandbox.
+This repository is public. npm generates a provenance attestation automatically
+when a public package is published through trusted publishing (OIDC) from a public
+repository, so CI publications carry provenance without a `--provenance` flag; the
+owner's interactive bootstrap publish does not. No `NPM_TOKEN` or registry
+credential belongs on a Sandbox.
 
 The package must exist before its trusted publisher can be configured. An initial
 interactive publish and npm trust configuration require the owner's npm account:
@@ -58,7 +68,7 @@ interactive publish and npm trust configuration require the owner's npm account:
 mise exec -- npm login
 mise exec -- pnpm run fs-agent:publish
 mise exec -- npm trust github @alessandrojcm/remote-opencode-fs-agent \
-  --repo alessandrojcm/opencode-durable-objects \
+  --repo alessandrojcm/opencode-remote \
   --file fs-agent-release.yml --allow-publish
 ```
 
@@ -106,7 +116,7 @@ local tests prove npm trust or a successful GitHub run.
 If the CLI browser approval repeatedly ends with `E404` at its completion URL,
 configure the publisher directly in npm's package settings instead of generating
 more approval links. Use GitHub owner `alessandrojcm`, repository
-`opencode-durable-objects`, workflow filename `fs-agent-release.yml`, no
+`opencode-remote`, workflow filename `fs-agent-release.yml`, no
 environment, and allow direct `npm publish`.
 
 An `ENEEDAUTH` from CI is not enough to identify a bad publisher configuration:

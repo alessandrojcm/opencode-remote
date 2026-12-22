@@ -28,7 +28,19 @@ export interface Settings {
   readonly brain: string;
 }
 
-export type Command = (program: string, args: readonly string[], input?: string) => string;
+/** Runs a program; `environment` adds to (never replaces) the inherited environment. */
+export type Command = (
+  program: string,
+  args: readonly string[],
+  input?: string,
+  environment?: Readonly<Record<string, string>>,
+) => string;
+
+/**
+ * Keeps macOS `tar` (bsdtar) from adding `._*` AppleDouble entries for extended attributes;
+ * GNU tar ignores it.
+ */
+export const archiveEnvironment = { COPYFILE_DISABLE: "1" } as const;
 
 export const home = "/home/sprite";
 
@@ -384,7 +396,7 @@ export function deployRuntime(command: Command, selected: Settings, root: string
     const runtime = path.join(temp, "runtime");
     const digest = stageRuntime(root, runtime);
     const archive = path.join(temp, "runtime.tar.gz");
-    command("tar", ["-czf", archive, "-C", runtime, "."]);
+    command("tar", ["-czf", archive, "-C", runtime, "."], undefined, archiveEnvironment);
     const archiveDigest = createHash("sha256").update(readFileSync(archive)).digest("hex");
     push(command, selected, archive, `${uploadDirectory}/runtime.tar.gz`);
     push(
