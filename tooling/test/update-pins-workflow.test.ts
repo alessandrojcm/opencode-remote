@@ -22,7 +22,11 @@ describe("Update pins workflow", () => {
     expect(workflow.on.workflow_dispatch.inputs.target.options).toEqual([...TARGETS]);
     expect(workflow.jobs.bump.if).toBe("github.ref == 'refs/heads/main'");
     expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(workflow.jobs.bump.permissions).toEqual({ contents: "write", actions: "write" });
+    expect(workflow.jobs.bump.permissions).toEqual({
+      contents: "write",
+      actions: "write",
+      statuses: "write",
+    });
   });
 
   test("main moves only after check.yml's verify passes on the bump's own commit", () => {
@@ -33,7 +37,10 @@ describe("Update pins workflow", () => {
     expect(index('HEAD:refs/heads/$branch"')).toBeLessThan(index("gh workflow run check.yml"));
     expect(verify?.run).toContain('select(.headSha == \\"$SHA\\")');
     expect(verify?.run).toContain('gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status');
-    expect(index("gh workflow run check.yml")).toBeLessThan(index("git push origin HEAD:main"));
+    expect(index("gh workflow run check.yml")).toBeLessThan(index("/statuses/$SHA"));
+    // A workflow_dispatch run's checks never satisfy required checks; the status does.
+    expect(steps[index("/statuses/$SHA")]?.run).toContain("-f state=success -f context=verify");
+    expect(index("/statuses/$SHA")).toBeLessThan(index("git push origin HEAD:main"));
     expect(index("git push origin HEAD:main")).toBeLessThan(
       index("gh workflow run deploy-brain.yml"),
     );
