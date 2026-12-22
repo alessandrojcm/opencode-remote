@@ -139,7 +139,7 @@ if [[ "$ROLE" == brain ]]; then
   # The npm package's postinstall copies the matching native binary into
   # place over its placeholder; allow exactly that install script rather
   # than relying on npm's install-script defaults.
-  claude_code_version="2.1.346"
+  claude_code_version="2.1.355"
   npm install --global --prefix "$local_dir" \
     --allow-scripts=@anthropic-ai/claude-code \
     "@anthropic-ai/claude-code@$claude_code_version"
