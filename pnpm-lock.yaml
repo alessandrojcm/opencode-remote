@@ -235,7 +235,7 @@ importers:
   brain:
     dependencies:
       '@alessandrojcm/remote-opencode-fs-agent':
-        specifier: workspace:0.3.1
+        specifier: workspace:0.3.2
         version: link:../fs-agent
       '@anthropic-ai/claude-agent-sdk':
         specifier: 0.3.301
