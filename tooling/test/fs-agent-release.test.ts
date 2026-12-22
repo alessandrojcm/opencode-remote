@@ -19,7 +19,6 @@ import { Effect, Layer } from "effect";
 import { scratchStack, toEffect } from "@alchemy.run/test/Core";
 import { InMemoryService, State } from "alchemy/State";
 import { expect, test } from "vite-plus/test";
-import { parse } from "yaml";
 import { PublishFsAgent } from "../../infra/fs-agent-release.run.ts";
 import {
   approvalLinkScanner,
@@ -699,83 +698,6 @@ test("Changesets bumps only the public package and the version step updates the 
   } finally {
     rmSync(root, { recursive: true });
   }
-});
-
-test("the release workflow separates verification and GitHub writes from npm OIDC", () => {
-  const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
-
-  expect(workflow.on.push.branches).toEqual(["main"]);
-  expect(workflow.permissions).toEqual({});
-  expect(workflow.jobs.build.permissions).toEqual({
-    contents: "read",
-    "pull-requests": "read",
-    checks: "read",
-  });
-  expect(workflow.jobs.version.permissions).toEqual({
-    contents: "write",
-    "pull-requests": "write",
-    actions: "write",
-  });
-  expect(workflow.jobs.publish.permissions).toEqual({ contents: "read", "id-token": "write" });
-  expect(workflow.jobs.publish.needs).toEqual(["select-mode", "build"]);
-  expect(workflow.jobs.publish.if).toBe("needs.select-mode.outputs.mode == 'publish'");
-  expect(workflow.jobs.build.if).toBe("needs.select-mode.outputs.mode != 'version'");
-  expect(workflow.jobs.publish.steps.at(-1).run).toBe("pnpm run fs-agent:check-published");
-  expect(JSON.stringify(workflow)).not.toContain("NPM_TOKEN");
-  // A release job named `verify` would satisfy the required check of the same name on main.
-  expect(Object.keys(workflow.jobs)).not.toContain("verify");
-});
-
-test("the release build fully verifies any commit its pull request did not", () => {
-  const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
-  const steps: Array<{ id?: string; if?: string; run?: string }> = workflow.jobs.build.steps;
-  const index = (run: string) => steps.findIndex((step) => step.run === run);
-  const pr = steps[index("node tooling/pr-verified.ts")];
-  const build = steps[index("pnpm --filter @alessandrojcm/remote-opencode-fs-agent build")];
-  const verify = steps[index("pnpm run verify")];
-
-  expect(pr?.id).toBe("pr");
-  expect(index("node tooling/pr-verified.ts")).toBeLessThan(index("pnpm run verify"));
-  expect(build?.if).toBe("steps.pr.outputs.verified == 'true'");
-  expect(verify?.if).toBe("steps.pr.outputs.verified != 'true'");
-  expect(index("pnpm run fs-agent:check-published")).toBeGreaterThan(index("pnpm run verify"));
-  expect(index("pnpm run fs-agent:check-published")).toBeGreaterThan(
-    index("pnpm --filter @alessandrojcm/remote-opencode-fs-agent build"),
-  );
-});
-
-test("the version job runs check.yml on the release PR it opened", () => {
-  const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
-
-  const steps: Array<{ id?: string; uses?: string; if?: string; run?: string }> =
-    workflow.jobs.version.steps;
-
-  const version = steps.findIndex((step) => step.uses === "changesets/action/version@v2");
-  const dispatch = steps.findIndex((step) => step.run?.includes("gh workflow run check.yml"));
-
-  expect(steps[version]?.id).toBe("changesets");
-  expect(dispatch).toBeGreaterThan(version);
-  expect(steps[dispatch]?.if).toBe("steps.changesets.outputs.pr-number != ''");
-  expect(steps[dispatch]?.run).toContain('--ref "$branch"');
-
-  const check = parse(readFileSync(".github/workflows/check.yml", "utf8"));
-
-  expect(Object.keys(check.on)).toContain("workflow_dispatch");
-});
-
-test("the release artifact carries the verified build as a mode-preserving tar", () => {
-  const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
-
-  const upload = workflow.jobs.build.steps.find(
-    (step: { uses?: string }) => step.uses === "actions/upload-artifact@v4",
-  );
-
-  const runs = (job: string) =>
-    workflow.jobs[job].steps.map((step: { run?: string }) => step.run ?? "").join("\n");
-
-  expect(upload.with.path).toBe("fs-agent-dist.tar");
-  expect(runs("build")).toContain("tar -cf fs-agent-dist.tar -C fs-agent dist");
-  expect(runs("publish")).toContain("tar -xf fs-agent-dist.tar -C fs-agent");
 });
 
 test("a CI deploy can wait a bounded time for a publication that has not appeared yet", () => {

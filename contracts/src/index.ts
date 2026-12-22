@@ -25,17 +25,6 @@ export {
   ScriptResult,
 } from "./brain-lifecycle.ts";
 
-export {
-  BrainPushRpc,
-  isPushEndpoint,
-  PushEndpoint,
-  PushKind,
-  PushPayload,
-  PushSessionID,
-  PushSubscription,
-  SignInId,
-} from "./brain-push.ts";
-
 /** Scaffold-only response, not a product RPC contract. */
 export const Health = Schema.Struct({
   service: Schema.Literals(["brain", "relay"]),

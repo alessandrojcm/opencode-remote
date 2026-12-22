@@ -6,7 +6,7 @@ import { Schema } from "effect";
  * `verify`. The Deploy and fs agent release workflows skip a full `pnpm run verify` only then;
  * a direct push, or a merge whose check was bypassed or failed, is verified again.
  *
- * Only check.yml reports a check run named `verify` (pinned in tooling/test/deploy-workflow.test.ts).
+ * Only check.yml reports a check run named `verify` (pinned in tooling/test/workflows.test.ts).
  */
 
 const Pulls = Schema.Array(

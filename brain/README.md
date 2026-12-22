@@ -419,7 +419,7 @@ Only registered IDs are added back, so optional backup coordination is required 
 `brain.reset-tool` is never guarded.
 
 **Holds.** `TaskHolds` (`src/holds/`) is the one place that holds the Brain awake. Each owner
-(`{kind, id}`: `turn`/Session ID, `lifecycle`, `oauth`, `push`, …) gets its own Sprite-side hold
+(`{kind, id}`: `turn`/Session ID, `lifecycle`, `oauth`, …) gets its own Sprite-side hold
 named `brain-<kind>-<id>` (`holdName`, plus a hash when the ID needs escaping), held until a
 deadline the owner renews (`acquire … { for }`), released by `release`, or dropped as abandoned
 once the deadline passes. A one-minute heartbeat refreshes each hold with a 5-minute expiry
@@ -441,16 +441,9 @@ plugin unload. Its RPC `brain.task/holds` (`BrainTaskRpc` in contracts) lists ev
 
 **Brain idle policy.** The Brain keeps the runtime's default `auto_idle` with its 30 s
 `idle_timeout_ms` and relies on holds. Open client connections to its URL already keep it awake,
-holds cover the work that outlives a request (turns, builds, logins, pushes), and a longer timeout
+holds cover the work that outlives a request (turns, builds, logins), and a longer timeout
 would only bill idle minutes. With `layerKeepAwake` the lease is the Sprite's only one, so nothing
 else on the Brain may write `/v1/self/keep-awake` (`sprite-env keep-awake`): last write wins.
-
-**Push delivery** is specified in [the push delivery contract](../docs/push-delivery.md).
-`src/push/protocol.ts` is its pure state machine (`step`, `restore`, `PushStore`), not yet wired to
-a plugin (ticket 45). A `brain.push` runtime feeds it events, RPC calls, ticks and send results
-with the time, and runs the returned commands in order: `persist` before anything else, and the
-`{ kind: "push", id: sessionID }` holds through `TaskHolds`. Change the protocol and
-`test/push-protocol.test.ts` together.
 
 **Tool updates.** `brain.updates` registers two User slash commands in every Location (no agent
 tools), each taking one exact version or npm dist-tag (`latest` when omitted):

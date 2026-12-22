@@ -21,3 +21,10 @@ Turn-completion and permission/question notifications on the phone come from the
 - [ ] A turn finishing with the app closed produces a visible notification on the phone; tapping it opens the Session.
 - [ ] A permission request does the same.
 - [ ] Product Web Push code and docs are gone; `pnpm run verify` is green.
+
+## Progress
+
+2026-12-22: the User asked for the unused Web Push code to go. `brain/src/push/protocol.ts`,
+`contracts/src/brain-push.ts`, `docs/push-delivery.md`, their tests and the AGENTS.md bullet were
+deleted; no runtime, VAPID or fnox configuration existed. The two phone-notification checks above are
+not recorded as run, so the ticket stays open for them.
