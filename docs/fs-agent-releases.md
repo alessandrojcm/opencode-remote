@@ -68,7 +68,7 @@ interactive publish and npm trust configuration require the owner's npm account:
 mise exec -- npm login
 mise exec -- pnpm run fs-agent:publish
 mise exec -- npm trust github @alessandrojcm/remote-opencode-fs-agent \
-  --repo alessandrojcm/opencode-durable-objects \
+  --repo alessandrojcm/opencode-remote \
   --file fs-agent-release.yml --allow-publish
 ```
 
@@ -116,7 +116,7 @@ local tests prove npm trust or a successful GitHub run.
 If the CLI browser approval repeatedly ends with `E404` at its completion URL,
 configure the publisher directly in npm's package settings instead of generating
 more approval links. Use GitHub owner `alessandrojcm`, repository
-`opencode-durable-objects`, workflow filename `fs-agent-release.yml`, no
+`opencode-remote`, workflow filename `fs-agent-release.yml`, no
 environment, and allow direct `npm publish`.
 
 An `ENEEDAUTH` from CI is not enough to identify a bad publisher configuration:
