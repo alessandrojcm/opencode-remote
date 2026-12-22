@@ -146,7 +146,8 @@ const bundle = () =>
       "worker",
       "tooling",
     ],
-    { cwd: repo, maxBuffer: 256 * 1024 * 1024 },
+    // COPYFILE_DISABLE: no macOS `._*` AppleDouble entries; GNU tar ignores it.
+    { cwd: repo, env: { ...process.env, COPYFILE_DISABLE: "1" }, maxBuffer: 256 * 1024 * 1024 },
   );
 
 const liveEnv = [`BRAIN_LIVE_SANDBOX=${sandbox}`, `BRAIN_LIVE_SSH_DIRECTORY=${remoteSsh}`].join(

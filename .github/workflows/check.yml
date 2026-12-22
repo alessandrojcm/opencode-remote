@@ -4,7 +4,8 @@ name: Verify product scaffold
 # Pull requests get one run from `pull_request`; main is not re-verified on push: branch protection
 # requires this check on a branch that is up to date with main, so the merged tree is the one
 # verified here, and the Deploy workflow verifies itself anything that did not come through a pull
-# request. Other branches and release PRs (opened with GITHUB_TOKEN) use dispatch.
+# request. Other branches use dispatch, as does the fs agent release PR: fs-agent-release.yml opens
+# it with GITHUB_TOKEN, which starts no `pull_request` run, and dispatches this workflow on it.
 on:
   pull_request:
   workflow_dispatch:

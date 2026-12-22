@@ -16,9 +16,12 @@ compatibility, not whether a fix is installed.
    release PR. `release:version` generates the changelog, re-pins the private Brain
    to `workspace:<exact-version>`, refreshes the lockfile and runs product verification.
    This does **not** choose a release policy for the Brain itself.
-3. Merge the reviewed release PR. A separate job builds, typechecks and tests
-   before granting OIDC permissions to the publish job. Only that job has
-   `id-token: write`; the version job has GitHub write permissions but no npm identity.
+3. Merge the reviewed release PR once its `verify` check passes. On the merge, a
+   separate `build` job builds the fs agent for the publish job, which alone gets OIDC
+   permissions. It does not re-verify a commit merged from a pull request: branch
+   protection already required `verify` on an up-to-date branch. Any other commit on
+   `main` (a direct push) runs the full `pnpm run verify` first. Only the publish job
+   has `id-token: write`; the version job has GitHub write permissions but no npm identity.
 4. The publish job runs the independent `RemoteOpenCodeFsAgent` Alchemy stack.
    Its Action publishes the packed tarball with npm and confirms registry integrity.
    Identical existing versions are a no-op; different bytes at the same version
@@ -39,11 +42,15 @@ deploy a release candidate: Sandboxes install the pinned version from the regist
 (`SandboxFsAgent`, see the [Brain README](../brain/README.md#fs-agent-install-and-launch)), so a
 Brain that pins an unpublished version cannot start its file backend.
 
-The release-PR job uses `GITHUB_TOKEN`, which does not trigger other workflows.
-The version script therefore verifies the resulting tree before creating/updating
-the PR. `check.yml` also supports manual dispatch; a GitHub App token for automatic
-PR-triggered checks is not provisioned here. Enable **Actions → General → Allow
-GitHub Actions to create and approve pull requests** before using the version job.
+The release-PR job uses `GITHUB_TOKEN`, whose events do not trigger other workflows,
+so the release PR gets no `pull_request` check. The version script verifies the
+resulting tree before creating/updating the PR, and the job then dispatches
+`check.yml` on the PR's branch (`workflow_dispatch` is exempt from that rule, and the
+job holds `actions: write` for it), so the required `verify` check reports on the
+PR's head without manual action. If that check is missing or stale, dispatch it by
+hand: `gh workflow run check.yml --ref changeset-release/main`. A GitHub App token
+is not provisioned here. Enable **Actions → General → Allow GitHub Actions to create
+and approve pull requests** before using the version job.
 
 ## One-time npm bootstrap (owner)
 

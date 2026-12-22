@@ -93,7 +93,8 @@ const bundle = () =>
       "worker",
       "tooling",
     ],
-    { cwd: repo, maxBuffer: 256 * 1024 * 1024 },
+    // COPYFILE_DISABLE: no macOS `._*` AppleDouble entries; GNU tar ignores it.
+    { cwd: repo, env: { ...process.env, COPYFILE_DISABLE: "1" }, maxBuffer: 256 * 1024 * 1024 },
   );
 
 const brainPath = 'export PATH="$HOME/.local/bin:$PATH"';
