@@ -183,7 +183,7 @@ const make = Effect.fn("GitHubRepositories.make")(function* (
 });
 
 /** The first GitHub Connector this Sprite may use, from the runtime's gateway list. */
-const discovered = Effect.gen(function* () {
+export const discoverGitHubGateway = Effect.gen(function* () {
   const client = yield* HttpClient.HttpClient;
 
   const list = yield* HttpClientRequest.get(SPRITE_GATEWAY_LIST).pipe(
@@ -230,7 +230,7 @@ export class GitHubRepositories extends Context.Service<
    * (`SPRITE_GATEWAY_LIST`): the first GitHub connection whose access policy admits this Sprite.
    */
   static readonly layerDiscovered = (options: GitHubRepositoriesOptions = {}) =>
-    Layer.effect(GitHubRepositories, make(discovered, options));
+    Layer.effect(GitHubRepositories, make(discoverGitHubGateway, options));
 
   /** A fixed list, for tests. */
   static readonly layerTest = (repositories: readonly GitHubRepository[]) =>

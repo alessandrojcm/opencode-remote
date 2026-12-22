@@ -1,0 +1,117 @@
+# Moves a pinned tool version on main, started by the Brain's /update-opencode and /update-claude
+# commands (brain.updates, through its GitHub Connector) or by hand. It bumps the pins
+# (tooling/bump-pins.ts) on an `update-pins/<target>-<version>` branch and dispatches check.yml
+# there, as fs-agent-release.yml does for its PR. Only when that run's required `verify` passes is
+# main fast-forwarded to the commit: branch protection admits it because the commit carries a
+# passing `verify` on a branch up to date with main. Any failure aborts with main untouched.
+#
+# A push made with GITHUB_TOKEN starts no other workflow, so an OpenCode bump dispatches the Deploy
+# workflow itself. A Claude Code bump does not deploy: /update-claude already installed that version
+# on the Brain, and the next deploy's host setup installs the same pin.
+name: Update pins
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to bump
+        type: choice
+        options: [opencode, claude-code]
+        required: true
+      version:
+        description: An exact version (X.Y.Z) or an npm dist-tag
+        type: string
+        default: latest
+        required: true
+permissions:
+  contents: read
+concurrency:
+  # Bumps serialize; each starts from main's head as it is when the run begins.
+  group: update-pins
+  cancel-in-progress: false
+jobs:
+  bump:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      # Dispatches and watches check.yml, then dispatches deploy-brain.yml.
+      actions: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - uses: jdx/mise-action@v3
+        with:
+          version: 2026.10.13 # as check.yml
+          install_args: node pnpm
+      - run: pnpm install --frozen-lockfile
+      - id: bump
+        name: Bump the pins
+        env:
+          TARGET: ${{ inputs.target }}
+          VERSION: ${{ inputs.version }}
+        run: node tooling/bump-pins.ts "$TARGET" "$VERSION" >> "$GITHUB_OUTPUT"
+      - id: diff
+        name: Check whether anything moved
+        env:
+          TARGET: ${{ inputs.target }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          if git diff --quiet; then
+            echo "::notice::$TARGET is already pinned at $VERSION"
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.diff.outputs.changed == 'true'
+        name: Update the lockfile
+        run: pnpm install --lockfile-only
+      - id: branch
+        if: steps.diff.outputs.changed == 'true'
+        name: Push the bump to its branch
+        env:
+          TARGET: ${{ inputs.target }}
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="update-pins/$TARGET-$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --all --message "chore: pin $TARGET $VERSION"
+          git push --force origin "HEAD:refs/heads/$branch"
+          echo "name=$branch" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # The full `pnpm run verify`, reported as the required `verify` check on the commit.
+      - if: steps.diff.outputs.changed == 'true'
+        name: Verify the bump with check.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.branch.outputs.name }}
+          SHA: ${{ steps.branch.outputs.sha }}
+        run: |
+          gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          run=""
+          for _ in $(seq 1 30); do
+            sleep 10
+            run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow check.yml --branch "$BRANCH" \
+              --event workflow_dispatch --json databaseId,headSha \
+              --jq "[.[] | select(.headSha == \"$SHA\")][0].databaseId // empty")
+            [ -n "$run" ] && break
+          done
+          [ -n "$run" ] || { echo "check.yml did not start on $BRANCH" >&2; exit 1; }
+          echo "::notice::verifying in run $run"
+          gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status
+      - if: steps.diff.outputs.changed == 'true'
+        name: Fast-forward main
+        run: git push origin HEAD:main
+      - if: steps.diff.outputs.changed == 'true' && inputs.target == 'opencode'
+        name: Deploy the bump
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy-brain.yml --ref main
+      # Also after a failure: check.yml's run keeps the evidence.
+      - if: always() && steps.branch.outputs.name != ''
+        name: Remove the bump branch
+        env:
+          BRANCH: ${{ steps.branch.outputs.name }}
+        run: git push origin --delete "$BRANCH"

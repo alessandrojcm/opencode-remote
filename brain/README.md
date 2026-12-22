@@ -114,6 +114,8 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
 | `BRAIN_SANDBOX_LABEL`                    | The label `connect` requires (the org grant's target); default `remote-opencode-sandbox`.                                                                                               |
 | `BRAIN_SANDBOX_TEMPLATE`                 | The labelled template Sprite Sandboxes are forked from; default `sbx-template`.                                                                                                         |
 | `BRAIN_GITHUB_GATEWAY`                   | A GitHub Connector `gateway_base_url` for the picker; unset discovers it on a Sprite, else no picker.                                                                                   |
+| `BRAIN_TOOL_PREFIX`                      | npm prefix `/update-claude` installs Claude Code into; default `$HOME/.local` (host setup's, first on the Service's PATH).                                                              |
+| `BRAIN_UPDATE_REPOSITORY`                | `owner/repo` whose `update-pins.yml` the update commands dispatch; default `alessandrojcm/opencode-remote`.                                                                             |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).
@@ -449,6 +451,30 @@ a plugin (ticket 45). A `brain.push` runtime feeds it events, RPC calls, ticks a
 with the time, and runs the returned commands in order: `persist` before anything else, and the
 `{ kind: "push", id: sessionID }` holds through `TaskHolds`. Change the protocol and
 `test/push-protocol.test.ts` together.
+
+**Tool updates.** `brain.updates` registers two User slash commands in every Location (no agent
+tools), each taking one exact version or npm dist-tag (`latest` when omitted):
+
+- `/update-claude` installs that Claude Code on the Brain at once through `ClaudeCode`
+  (`src/updates/claude-code.ts`: npm into `BRAIN_TOOL_PREFIX`, exactly as host setup does, then
+  `claude --version`; a failed check reinstalls the previous version). The Claude agent provider
+  spawns `claude` on the Brain only, so Sandboxes need nothing. It then asks the repository to pin
+  the installed version; if that request fails, the install stands but the next deploy's host
+  setup puts the pinned version back, and the command says so.
+- `/update-opencode` only asks the repository to bump OpenCode. The Brain cannot rebuild itself:
+  its seams are built against the pinned `@opencode/*` release.
+
+Both requests go through `PinRequests` (`src/updates/pin-requests.ts`), which dispatches
+`.github/workflows/update-pins.yml` on `main` of `BRAIN_UPDATE_REPOSITORY` through the GitHub
+Connector (the gateway attaches the credential, so dispatching needs the Connector's `repo` scope on
+that repository). The workflow (`tooling/bump-pins.ts`, then `check.yml`'s full verify on the
+bump's own branch) aborts on any failure and otherwise fast-forwards `main` to the verified commit
+([updating pinned tools](../tooling/deploy/README.md#updating-pinned-tools)); an OpenCode bump then dispatches the Deploy
+workflow, whose release restarts the Brain. Bumps also move the Claude Agent SDK to the peer the new
+`@opencode/core` pins, and refuse a release that pins another Effect, which needs the fs agent
+release flow first. The [OpenCode internals audit](#opencode-internals-audit) is not automated;
+verify is the only gate. Each command reports through a synthetic Session message, which wakes the
+Session's agent for one reply.
 
 **Crash cleanup.** Every Sandbox pid file is `<pid> <start time>` named `<bootId>-<uuid>`. Before
 anything can start a turn, the boot runs `sweepLine` on each configured Sandbox, killing the

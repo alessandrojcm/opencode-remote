@@ -534,8 +534,17 @@ test("the Brain loads the synced personal config and plugins, without browse", a
       ["session-retro", "active"],
     ]);
     expect(
-      plugins.filter((plugin) => plugin.id?.startsWith("brain.")).map((plugin) => plugin.state),
-    ).toEqual(Array(4).fill({ status: "active" }));
+      plugins
+        .filter((plugin) => plugin.id?.startsWith("brain."))
+        .map((plugin) => [plugin.id, plugin.state?.status])
+        .sort(([a = ""], [b = ""]) => a.localeCompare(b)),
+    ).toEqual([
+      ["brain.config", "active"],
+      ["brain.lifecycle", "active"],
+      ["brain.secrets", "active"],
+      ["brain.task", "active"],
+      ["brain.updates", "active"],
+    ]);
 
     // A turn shows what the model is offered: the personal plugin's direct tool is among them.
     const post = (resource: string, body: Schema.Json) =>
