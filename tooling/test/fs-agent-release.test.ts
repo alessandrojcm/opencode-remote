@@ -730,18 +730,14 @@ test("the release build fully verifies any commit its pull request did not", () 
   const workflow = parse(readFileSync(".github/workflows/fs-agent-release.yml", "utf8"));
   const steps: Array<{ id?: string; if?: string; run?: string }> = workflow.jobs.build.steps;
   const index = (run: string) => steps.findIndex((step) => step.run === run);
+  const pr = steps[index("node tooling/pr-verified.ts")];
   const build = steps[index("pnpm --filter @alessandrojcm/remote-opencode-fs-agent build")];
   const verify = steps[index("pnpm run verify")];
 
-  expect(steps[0]?.id).toBe("gate");
-  expect(steps[0]?.run).toContain("/commits/$SHA/pulls");
-  expect(steps[0]?.run).toContain(".merge_commit_sha == ");
-  // A merged pull request is not enough: its head must have passed check.yml's `verify`.
-  expect(steps[0]?.run).toContain("/commits/$pr_head/check-runs?check_name=verify");
-  expect(steps[0]?.run).toContain('.app.slug == "github-actions"');
-  expect(steps[0]?.run).toContain('.conclusion == "success"');
-  expect(build?.if).toBe("steps.gate.outputs.verified == 'true'");
-  expect(verify?.if).toBe("steps.gate.outputs.verified != 'true'");
+  expect(pr?.id).toBe("pr");
+  expect(index("node tooling/pr-verified.ts")).toBeLessThan(index("pnpm run verify"));
+  expect(build?.if).toBe("steps.pr.outputs.verified == 'true'");
+  expect(verify?.if).toBe("steps.pr.outputs.verified != 'true'");
   expect(index("pnpm run fs-agent:check-published")).toBeGreaterThan(index("pnpm run verify"));
   expect(index("pnpm run fs-agent:check-published")).toBeGreaterThan(
     index("pnpm --filter @alessandrojcm/remote-opencode-fs-agent build"),

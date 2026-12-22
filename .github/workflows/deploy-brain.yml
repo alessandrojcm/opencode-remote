@@ -31,14 +31,14 @@ jobs:
       # The relay image goes to GHCR. The package must be public: the Fly Machine pulls it
       # anonymously (Packages -> remote-opencode-relay -> Change visibility, once).
       packages: write
-      # The gate reads the merged pull request and its head's `verify` check run.
+      # tooling/pr-verified.ts reads the merged pull request and its head's `verify` check run.
       pull-requests: read
       checks: read
     steps:
       # Deploy exactly this commit, and only while it is still main's head: an older run that
       # waited behind another deploy must not replace a newer release.
       - id: gate
-        name: Check the commit is main's head and whether a pull request verified it
+        name: Check the commit is still main's head
         env:
           SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
@@ -49,17 +49,7 @@ jobs:
             exit 0
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          # Verified only when the merged pull request's head passed check.yml's `verify`.
-          pr_head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
-            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null) | .head.sha][0] // \"\"")
-          verified=false
-          if [ -n "$pr_head" ]; then
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head/check-runs?check_name=verify" \
-              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
-            if [ "$passed" -gt 0 ]; then verified=true; fi
-          fi
-          echo "verified=$verified" >> "$GITHUB_OUTPUT"
-          echo "::notice::deploying $SHA (verified by its pull request: $verified)"
+          echo "::notice::deploying $SHA"
       - if: steps.gate.outputs.sha != ''
         uses: actions/checkout@v6
         with:
@@ -74,10 +64,17 @@ jobs:
           install_args: node pnpm flyctl ast-grep fnox
       - if: steps.gate.outputs.sha != ''
         run: pnpm install --frozen-lockfile
+      - id: pr
+        name: Check whether this commit's pull request passed verify
+        if: steps.gate.outputs.sha != ''
+        env:
+          SHA: ${{ steps.gate.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tooling/pr-verified.ts
       # The pull request's check already ran the full verify on this tree; the deploy needs the build.
-      - if: steps.gate.outputs.verified == 'true'
+      - if: steps.gate.outputs.sha != '' && steps.pr.outputs.verified == 'true'
         run: pnpm run build
-      - if: steps.gate.outputs.sha != '' && steps.gate.outputs.verified != 'true'
+      - if: steps.gate.outputs.sha != '' && steps.pr.outputs.verified != 'true'
         run: pnpm run verify
       # The relay image is named by its inputs (relay/dist/main.mjs from the build above, the
       # Dockerfile and start.sh), so an unchanged relay reuses the pushed image and its Machine is

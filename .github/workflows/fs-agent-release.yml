@@ -74,27 +74,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # The gate reads the merged pull request and its head's `verify` check run.
+      # tooling/pr-verified.ts reads the merged pull request and its head's `verify` check run.
       pull-requests: read
       checks: read
     steps:
-      - id: gate
-        name: Check whether a pull request verified this commit
-        env:
-          SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # Verified only when the merged pull request's head passed check.yml's `verify`.
-          pr_head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
-            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null) | .head.sha][0] // \"\"")
-          verified=false
-          if [ -n "$pr_head" ]; then
-            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head/check-runs?check_name=verify" \
-              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
-            if [ "$passed" -gt 0 ]; then verified=true; fi
-          fi
-          echo "verified=$verified" >> "$GITHUB_OUTPUT"
-          echo "::notice::$SHA verified by its pull request: $verified"
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
@@ -103,9 +86,15 @@ jobs:
           version: 2026.10.13 # as check.yml
           install_args: node pnpm ast-grep fnox
       - run: pnpm install --frozen-lockfile
-      - if: steps.gate.outputs.verified == 'true'
+      - id: pr
+        name: Check whether this commit's pull request passed verify
+        env:
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tooling/pr-verified.ts
+      - if: steps.pr.outputs.verified == 'true'
         run: pnpm --filter @alessandrojcm/remote-opencode-fs-agent build
-      - if: steps.gate.outputs.verified != 'true'
+      - if: steps.pr.outputs.verified != 'true'
         run: pnpm run verify
       - name: Reject unversioned artifact drift even when Changesets finds nothing to publish
         if: needs.select-mode.outputs.mode == 'none'

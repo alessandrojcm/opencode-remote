@@ -29,19 +29,15 @@ describe("Deploy workflow", () => {
   });
 
   test("a commit no pull request verified runs the full verify before deploying", () => {
-    const gate = steps[0];
+    const pr = steps[index("node tooling/pr-verified.ts")];
     const build = steps[index("pnpm run build")];
     const verify = steps[index("pnpm run verify")];
 
-    expect(gate?.id).toBe("gate");
-    expect(gate?.run).toContain("/commits/$SHA/pulls");
-    expect(gate?.run).toContain(".merge_commit_sha == ");
-    // A merged pull request is not enough: its head must have passed check.yml's `verify`.
-    expect(gate?.run).toContain("/commits/$pr_head/check-runs?check_name=verify");
-    expect(gate?.run).toContain('.app.slug == "github-actions"');
-    expect(gate?.run).toContain('.conclusion == "success"');
-    expect(build?.if).toBe("steps.gate.outputs.verified == 'true'");
-    expect(verify?.if).toContain("steps.gate.outputs.verified != 'true'");
+    expect(pr?.id).toBe("pr");
+    expect(pr?.env?.SHA).toBe("${{ steps.gate.outputs.sha }}");
+    expect(index("node tooling/pr-verified.ts")).toBeLessThan(index("pnpm run build"));
+    expect(build?.if).toBe("steps.gate.outputs.sha != '' && steps.pr.outputs.verified == 'true'");
+    expect(verify?.if).toBe("steps.gate.outputs.sha != '' && steps.pr.outputs.verified != 'true'");
     expect(index("pnpm run verify")).toBeLessThan(index("alchemy deploy"));
 
     const check = parse(readFileSync(".github/workflows/check.yml", "utf8"));
