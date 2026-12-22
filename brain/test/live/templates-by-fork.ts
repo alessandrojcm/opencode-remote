@@ -4,6 +4,7 @@ import { SpritesSdk, type SpritesError, type SpritesSdkInterface } from "@remote
 import { type Duration, Effect, Layer, Redacted, Result } from "effect";
 import { SSHD_SERVICE } from "../../src/lifecycle/provisioner.ts";
 import { writeBytes } from "./sprite-files.ts";
+import { archiveEnvironment } from "../../../tooling/deploy/bootstrap.ts";
 import { BRAIN_ACTIONS, nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
@@ -93,7 +94,7 @@ const bundle = () =>
       "worker",
       "tooling",
     ],
-    { cwd: repo, maxBuffer: 256 * 1024 * 1024 },
+    { cwd: repo, env: { ...process.env, ...archiveEnvironment }, maxBuffer: 256 * 1024 * 1024 },
   );
 
 const brainPath = 'export PATH="$HOME/.local/bin:$PATH"';

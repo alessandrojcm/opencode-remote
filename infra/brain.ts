@@ -280,8 +280,8 @@ export class SpritesRootToken extends Context.Service<
 /** `fly sprites` with the root token, for the host actions. */
 const spriteCli =
   (token: Redacted.Redacted<string>): Command =>
-  (program, args, input) =>
-    run(program, args, input, { SPRITE_TOKEN: Redacted.value(token) });
+  (program, args, input, environment) =>
+    run(program, args, input, { ...environment, SPRITE_TOKEN: Redacted.value(token) });
 
 const host = { organization: ORGANIZATION, brain: BRAIN };
 

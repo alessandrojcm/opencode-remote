@@ -27,8 +27,9 @@ unattended, Worker changes included. `main` is not re-verified after a merge: br
 requires the pull request's `verify` check (`check.yml`) on a branch that is up to date with
 `main`, so the merged tree is the verified one. The run:
 
-1. Skips unless the commit is still `main`'s head. A commit merged from a pull request is only
-   built; any other commit (a direct push) runs the full `pnpm run verify`.
+1. Skips unless the commit is still `main`'s head. A commit merged from a pull request whose head
+   has a successful `verify` check run is only built; any other commit (a direct push, a bypassed
+   or failed check) runs the full `pnpm run verify`.
 2. Names the relay image by its inputs (`relay/dist/main.mjs`, the Dockerfile and `start.sh`) as
    `remote-opencode-relay:src-<hash>`. It reuses that image when GHCR already has it, so an
    unchanged relay leaves the Machine alone; otherwise it builds and pushes it. The Fly Machine

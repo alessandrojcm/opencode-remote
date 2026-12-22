@@ -296,6 +296,35 @@ test("runtime deploy uploads only the release and the entrypoint, never credenti
   expect(lines.indexOf("await import")).toBeLessThan(lines.indexOf("ln -sfn"));
 });
 
+test("the runtime archive carries no macOS AppleDouble entries", () => {
+  const root = runtimeFixture();
+  const marked = path.join(root, "brain", "dist", "index.mjs");
+  writeFileSync(marked, "export {};\n");
+
+  // On macOS an extended attribute is what makes bsdtar add a `._index.mjs` entry.
+  if (process.platform === "darwin")
+    execFileSync("xattr", ["-w", "com.remote-opencode.test", "marked", marked]);
+
+  let entries: string[] = [];
+  let environment: Readonly<Record<string, string>> | undefined;
+
+  const command: Command = (program, args, _input, env) => {
+    if (program === "tar") {
+      environment = env;
+      execFileSync(program, args, { env: { ...process.env, ...env } });
+      entries = execFileSync("tar", ["-tzf", args[1]!], { encoding: "utf8" }).split("\n");
+    }
+
+    return "";
+  };
+
+  deployRuntime(command, selected, root);
+
+  expect(environment).toEqual(expect.objectContaining({ COPYFILE_DISABLE: "1" }));
+  expect(entries).toContain("./brain/dist/index.mjs");
+  expect(entries.filter((entry) => path.basename(entry).startsWith("._"))).toEqual([]);
+});
+
 test.each([false, true])(
   "a missing runtime import cannot activate a release (cached: %s)",
   (cached) => {

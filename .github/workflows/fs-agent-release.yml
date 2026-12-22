@@ -34,6 +34,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # Dispatches check.yml on the release PR (below).
+      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -46,17 +48,35 @@ jobs:
       - run: fnox --version
       - run: pnpm install --frozen-lockfile
       - uses: changesets/action/version@v2
+        id: changesets
         with:
           script: pnpm run release:version
           pr-title: Release fs agent
           commit-message: Version fs agent and update the Brain pin
+      # Events made with GITHUB_TOKEN start no workflows, so the release PR gets no
+      # `pull_request` check; dispatch is the exception. Run check.yml on the PR's branch so
+      # the required `verify` check reports on its head.
+      - name: Run check.yml on the release PR
+        if: steps.changesets.outputs.pr-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.changesets.outputs.pr-number }}
+        run: |
+          branch=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefName --jq .headRefName)
+          gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
 
-  verify:
+  # Builds the fs agent for the publication gate and the publish artifact. A commit merged from
+  # a pull request whose head passed check.yml's `verify` (branch protection requires it on an
+  # up-to-date branch) is only built; any other commit runs the full `pnpm run verify`.
+  build:
     needs: select-mode
     if: needs.select-mode.outputs.mode != 'version'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # tooling/pr-verified.ts reads the merged pull request and its head's `verify` check run.
+      pull-requests: read
+      checks: read
     steps:
       - uses: actions/checkout@v6
         with:
@@ -65,9 +85,17 @@ jobs:
         with:
           version: 2026.10.13 # as check.yml
           install_args: node pnpm ast-grep fnox
-      - run: fnox --version
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run verify
+      - id: pr
+        name: Check whether this commit's pull request passed verify
+        env:
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: node tooling/pr-verified.ts
+      - if: steps.pr.outputs.verified == 'true'
+        run: pnpm --filter @alessandrojcm/remote-opencode-fs-agent build
+      - if: steps.pr.outputs.verified != 'true'
+        run: pnpm run verify
       - name: Reject unversioned artifact drift even when Changesets finds nothing to publish
         if: needs.select-mode.outputs.mode == 'none'
         run: pnpm run fs-agent:check-published
@@ -83,7 +111,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [select-mode, verify]
+    needs: [select-mode, build]
     if: needs.select-mode.outputs.mode == 'publish'
     runs-on: ubuntu-latest
     permissions:

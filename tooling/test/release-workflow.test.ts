@@ -7,7 +7,7 @@ test.each([
   ["check.yml", "test"],
   ["deploy-brain.yml", "deploy"],
   ["fs-agent-release.yml", "version"],
-  ["fs-agent-release.yml", "verify"],
+  ["fs-agent-release.yml", "build"],
 ])("%s %s installs the tools required by product verification", (file, job) => {
   const workflow = parse(readFileSync(`.github/workflows/${file}`, "utf8"));
 

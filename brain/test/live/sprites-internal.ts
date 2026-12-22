@@ -21,6 +21,7 @@ import {
 } from "../../src/routing/sprites-transport.ts";
 import { shq } from "../../src/routing/transport.ts";
 import { writeBytes } from "./sprite-files.ts";
+import { archiveEnvironment } from "../../../tooling/deploy/bootstrap.ts";
 import { nodeExec } from "../../../tooling/sprites-tokens.ts";
 
 /**
@@ -146,7 +147,7 @@ const bundle = () =>
       "worker",
       "tooling",
     ],
-    { cwd: repo, maxBuffer: 256 * 1024 * 1024 },
+    { cwd: repo, env: { ...process.env, ...archiveEnvironment }, maxBuffer: 256 * 1024 * 1024 },
   );
 
 const liveEnv = [`BRAIN_LIVE_SANDBOX=${sandbox}`, `BRAIN_LIVE_SSH_DIRECTORY=${remoteSsh}`].join(
