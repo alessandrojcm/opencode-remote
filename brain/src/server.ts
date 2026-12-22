@@ -421,7 +421,8 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   );
 
   const picker = Context.get(lifecycleContext, ProjectPicker);
-  const projects = Context.get(lifecycleContext, ProjectLifecycle);
+  // Brain plugins get everything but `discard`, which only the User's reopen in the picker may do.
+  const { discard: _discard, ...pluginLifecycle } = Context.get(lifecycleContext, ProjectLifecycle);
 
   const context = yield* Layer.build(
     createRoutes(
@@ -506,20 +507,7 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               setConfigSyncError,
               customizationStatus,
               holds: yield* TaskHolds,
-              // Everything but `discard`, which only the User's reopen in the picker may do.
-              lifecycle: {
-                blueprints: projects.blueprints,
-                repositories: projects.repositories,
-                create: projects.create,
-                editSetup: projects.editSetup,
-                projects: projects.projects,
-                status: projects.status,
-                cancel: projects.cancel,
-                fnoxStatus: projects.fnoxStatus,
-                awaitBuild: projects.awaitBuild,
-                awaitRoute: projects.awaitRoute,
-                prepareTemplate: projects.prepareTemplate,
-              },
+              lifecycle: pluginLifecycle,
             });
           }),
         ),
@@ -540,9 +528,11 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
   yield* seams.sweepSandboxes;
 
   const app = yield* brainApplication(
-    withProjectPicker(Context.get(context, HttpRouter.HttpRouter).asHttpEffect()).pipe(
-      Effect.provideService(ProjectPicker, picker),
-    ),
+    withProjectPicker(Context.get(context, HttpRouter.HttpRouter).asHttpEffect(), {
+      // What `createRoutes` builds its `ServerAuth.Config` from (`password` above).
+      password: Option.some(Redacted.value(config.password)),
+      username: "opencode",
+    }).pipe(Effect.provideService(ProjectPicker, picker)),
   );
 
   const http = yield* NodeHttpServer.make(createServer, {

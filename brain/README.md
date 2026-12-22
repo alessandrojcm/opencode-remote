@@ -245,7 +245,9 @@ never interrupts one.
   are fatal and recorded at their stage. A Sprite is recorded as `requested` before its create call,
   so an unanswered create stays accounted for. Nothing is deleted automatically; `discard` (the
   [project picker](#the-project-picker)'s reopen only, not Brain plugins) destroys the recorded
-  Sprites of a create that ended without a route and drops its record. `cancel` interrupts
+  Sprites of a create that ended without a route and drops its record. A Sandbox name that
+  already exists (`SandboxExists`) is someone else's Sprite: it leaves the record, so nothing ever
+  destroys it as this Project's. `cancel` interrupts
   a build the same way; after the route it stops the scripts and the Project stays routed.
   Repositories that are attached Config repos are refused. `DEFAULT_PROJECT_SETUP` (Blueprint
   `base`, `mise trust --yes` then `mise install`, either allowed to fail) is the setup for a Project
@@ -338,6 +340,13 @@ intercepts at both of those points, through one service, `ProjectPicker` (`layer
 `ProjectLifecycle` and `SandboxRouter`; `layerNone` with no picker, the contract's other Layer;
 contract and behaviour in `test/picker.test.ts`):
 
+- **Authorization first:** `withProjectPicker` acts only on a request that OpenCode's own check
+  (`authorizedRequest` from `@opencode/server/middleware/authorization`: Basic or `auth_token`,
+  pairing sessions, the session cookie, constant-time) accepts, against the password `createRoutes`
+  gets. Any other request goes to OpenCode untouched, which answers 401 or validates its own
+  tickets, so no unauthenticated request can create or discard a Sandbox. OpenCode's own
+  Authorization middleware runs inside its HttpApi, together with the Location middleware, so the
+  Brain has no seam between the two.
 - **Default directory:** `withProjectPicker`, wrapped around the embedded OpenCode handler in
   `server.ts`, gives a request that names no Location (no `location[directory]` query, no
   `x-opencode-directory` header) the Projects root (`BRAIN_PROJECTS_ROOT`, `/projects`) instead of
@@ -345,7 +354,8 @@ contract and behaviour in `test/picker.test.ts`):
   `/projects`. If the root can't be made, the default stays OpenCode's, and the error is logged.
 - **Listing and search:** `pickerFileSystemReplacement` decorates OpenCode's `FileSystem.node` (the
   service behind `file.list`/`file.find`; the Location comes from the node's context). Under the
-  root, wherever no route applies, the root lists GitHub owners. An owner lists the repositories
+  root, wherever the requested path has no route (owner-shaped routes such as `/projects/legacy`
+  and routes nested in a repository folder stay Working copies), the root lists GitHub owners. An owner lists the repositories
   from `ProjectLifecycle.repositories` (public, not Config repos, cached 60 s), plus its existing
   Projects. A repository folder without a Project lists empty. `file.find` matches repository and
   owner folders by name. Routed Working copies and paths outside the root list as usual. Neither
@@ -367,7 +377,8 @@ contract and behaviour in `test/picker.test.ts`):
   There is no confirmation. `withProjectPicker` decides by the records, not the operation state:
   a Project whose scripts failed after its route is routed and opens normally.
 
-The emitted-Brain checks (default Location, listing, search and a refused open) are in
+The emitted-Brain checks (default Location, listing, search, a refused open and a 401 for an
+unauthenticated one that creates nothing) are in
 `test/brain-lifecycle.test.ts`.
 
 Setting `BRAIN_LIVE_SECRETS_{GATEWAY,PROJECT,CONFIG,NAME,SHA256}` adds the

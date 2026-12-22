@@ -2,6 +2,8 @@ import path from "node:path";
 import { FileSystem as OpenCodeFileSystem } from "@opencode/core/filesystem";
 import { Location } from "@opencode/core/location";
 import { RelativePath } from "@opencode/core/schema";
+import type { ServerAuth } from "@opencode/server/auth";
+import { authorizedRequest } from "@opencode/server/middleware/authorization";
 import { Context, Duration, Effect, FileSystem, Layer, Option, Schema, Semaphore } from "effect";
 import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SandboxRouter } from "../routing/router.ts";
@@ -62,26 +64,32 @@ export function pickerPlace(root: string, value: string): PickerPlace | undefine
   };
 }
 
-/** Owner → repository names, sorted, from `owner/name` pairs. */
+/**
+ * Owner → repository names, sorted, from `owner/name` pairs. A `Map`, so names such as
+ * `constructor` or `__proto__` are ordinary keys rather than inherited properties.
+ */
 export function pickerTree(names: readonly string[]) {
-  const tree: Record<string, string[]> = {};
+  const tree = new Map<string, string[]>();
 
   for (const fullName of names) {
     const [owner, name] = fullName.split("/");
 
     if (!owner || !name) continue;
 
-    const repositories = tree[owner] ?? [];
+    const repositories = tree.get(owner) ?? [];
 
     if (!repositories.includes(name)) repositories.push(name);
 
-    tree[owner] = repositories;
+    tree.set(owner, repositories);
   }
 
-  for (const repositories of Object.values(tree)) repositories.sort();
+  for (const repositories of tree.values()) repositories.sort();
 
   return tree;
 }
+
+/** What `pickerTree` builds: owner → sorted repository names. */
+export type PickerTree = ReadonlyMap<string, readonly string[]>;
 
 /** Whether `query`'s characters appear in `target` in order, ignoring case. */
 function subsequence(query: string, target: string) {
@@ -98,18 +106,18 @@ function subsequence(query: string, target: string) {
  * of the whole relative path, shortest first.
  */
 export function pickerMatches(
-  tree: Readonly<Record<string, readonly string[]>>,
+  tree: PickerTree,
   place: { readonly kind: "root" } | { readonly kind: "owner"; readonly owner: string },
   query: string,
   limit: number,
 ) {
   const candidates =
     place.kind === "root"
-      ? Object.entries(tree).flatMap(([owner, names]) => [
+      ? [...tree].flatMap(([owner, names]) => [
           `${owner}/`,
           ...names.map((name) => `${owner}/${name}/`),
         ])
-      : (tree[place.owner] ?? []).map((name) => `${name}/`);
+      : (tree.get(place.owner) ?? []).map((name) => `${name}/`);
 
   const wanted = query.toLowerCase().replace(/\/+$/, "");
 
@@ -234,16 +242,17 @@ export class ProjectPicker extends Context.Service<ProjectPicker, ProjectPickerI
           ]);
         });
 
-        /** The place of a path that is the picker's to answer: not routed, under the root. */
+        /**
+         * The place of a path that is the picker's to answer: under the root and not routed. The
+         * requested path's own route is checked first, so any configured route under the root
+         * (owner-shaped, such as `/projects/legacy`, or nested inside a repository folder) keeps
+         * working as a Working copy. A route contains everything below its prefix, so a routed
+         * repository folder covers the paths inside it too.
+         */
         const virtualPlace = Effect.fn("ProjectPicker.virtualPlace")(function* (directory: string) {
-          const place = pickerPlace(root, directory);
+          if ((yield* router.sandboxFor(directory)) !== undefined) return undefined;
 
-          if (place === undefined) return undefined;
-
-          if (place.kind === "repository" && (yield* router.sandboxFor(place.directory)))
-            return undefined;
-
-          return place;
+          return pickerPlace(root, directory);
         });
 
         const list = Effect.fn("ProjectPicker.list")(function* (directory: string) {
@@ -253,9 +262,9 @@ export class ProjectPicker extends Context.Service<ProjectPicker, ProjectPickerI
 
           const folders = yield* tree;
 
-          if (place.kind === "root") return Option.some(Object.keys(folders).toSorted());
+          if (place.kind === "root") return Option.some([...folders.keys()].toSorted());
 
-          const names = folders[place.owner];
+          const names = folders.get(place.owner);
 
           if (names === undefined) return Option.none();
 
@@ -518,13 +527,27 @@ function openErrorResponse(error: ProjectOpenError) {
  * Runs `handler` (the embedded OpenCode server) after the picker has seen the request: a request
  * naming no Location gets the picker's root as its Location, and one naming a repository folder
  * waits until that Project is routed, or gets the reason it is not.
+ *
+ * Only an authorized request reaches the picker, checked exactly as OpenCode's own Authorization
+ * middleware checks it (`authorizedRequest`: Basic or `auth_token`, pairing sessions, the session
+ * cookie, constant-time) against `auth`, the same password `createRoutes` gets. Any other request
+ * goes to OpenCode untouched, which answers 401 or validates its own tickets, so an unauthenticated
+ * request can neither create nor discard a Sandbox.
  */
 export const withProjectPicker = <E, R>(
   handler: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+  auth: ServerAuth.Info,
 ) =>
   Effect.gen(function* () {
     const picker = yield* ProjectPicker;
     const request = yield* HttpServerRequest.HttpServerRequest;
+
+    const authorized = yield* Effect.flatMap(HttpServerRequest.HttpServerRequest, (current) =>
+      authorizedRequest(current, auth),
+    );
+
+    if (!authorized) return yield* handler;
+
     const directory = requestDirectory(request.url, request.headers);
 
     if (directory === undefined) {

@@ -288,6 +288,25 @@ describe("brain.lifecycle through the emitted Brain", () => {
     expect(existsSync(directory)).toBe(false);
   });
 
+  test("an unauthenticated open never reaches the picker: OpenCode answers 401, nothing is created", async () => {
+    const directory = path.join(projectsRoot, "o", "fresh");
+    const before = await call("projects");
+    const calls = h.fake.calls().length;
+
+    for (const credentials of [{ auth: false }, { password: "wrong" }] as const) {
+      const opened = await h.request("GET", "/api/location", { directory, ...credentials });
+
+      // The picker's own refusal would be a 404 naming the repository.
+      expect(opened.status, opened.text).toBe(401);
+      expect(opened.body).toMatchObject({ message: "Authentication required" });
+    }
+
+    expect((await call("projects")).body).toEqual(before.body);
+    expect(h.fake.calls().length).toBe(calls);
+    expect(h.output()).not.toContain("creating a Project opened from the picker");
+    expect(existsSync(directory)).toBe(false);
+  });
+
   test("answers only at the Brain's RPC Location", async () => {
     const response = await h.request("POST", "/api/rpc/brain.lifecycle/projects", {
       directory: h.projects.a,

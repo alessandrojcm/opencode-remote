@@ -38,7 +38,13 @@ export interface Harness {
   readonly request: (
     method: string,
     pathname: string,
-    options?: { readonly directory?: string; readonly body?: Schema.Json; readonly auth?: boolean },
+    options?: {
+      readonly directory?: string;
+      readonly body?: Schema.Json;
+      readonly auth?: boolean;
+      /** Basic auth with this password instead of the Brain's. */
+      readonly password?: string;
+    },
   ) => Promise<{ readonly status: number; readonly body: Schema.Json; readonly text: string }>;
   /** Stops the Brain and boots it again on the same directories and routes. */
   readonly restart: () => Promise<void>;
@@ -205,7 +211,12 @@ export async function startHarness(
     request: async (method, pathname, options = {}) => {
       const headers = new Headers();
 
-      if (options.auth !== false) headers.set("authorization", authorization);
+      if (options.password !== undefined)
+        headers.set(
+          "authorization",
+          `Basic ${Buffer.from(`opencode:${options.password}`).toString("base64")}`,
+        );
+      else if (options.auth !== false) headers.set("authorization", authorization);
 
       if (options.directory) headers.set("x-opencode-directory", options.directory);
 

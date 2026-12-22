@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { NodeFileSystem, NodeServices } from "@effect/platform-node";
 import { type Duration, Effect, Layer, Option, Ref, Schedule } from "effect";
-import { Headers } from "effect/http";
+import { Headers, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { afterAll, beforeAll, describe, expect, test } from "vite-plus/test";
 import { ConfigRepoLock, ConfigRepos } from "../src/config-repos/config-repos.ts";
 import { SpriteHolds } from "../src/holds/sprite-holds.ts";
@@ -19,9 +19,10 @@ import {
   pickerPlace,
   pickerTree,
   requestDirectory,
+  withProjectPicker,
 } from "../src/lifecycle/picker.ts";
 import { ProjectStore } from "../src/lifecycle/project-store.ts";
-import { SandboxProvisioner } from "../src/lifecycle/provisioner.ts";
+import { SandboxExists, SandboxProvisioner } from "../src/lifecycle/provisioner.ts";
 import { ProjectRouteStore, SandboxRouter } from "../src/routing/router.ts";
 import { LocalBackend, LocalTransports } from "./files.ts";
 
@@ -100,6 +101,10 @@ let worlds = 0;
 interface Options {
   readonly provisioner?: Layer.Layer<SandboxProvisioner>;
   readonly openTimeout?: Duration.Input;
+  /** What GitHub lists; `GITHUB` by default. */
+  readonly github?: readonly GitHubRepository[];
+  /** Configured routes, relative to the world's Projects root. */
+  readonly routes?: readonly { readonly prefix: string; readonly sandbox: string }[];
 }
 
 /** A fresh Brain: Blueprints, Project store, route table and a picker over `<world>/projects`. */
@@ -115,7 +120,10 @@ function world(options: Options = {}) {
   );
 
   const router = SandboxRouter.layer({
-    routes: [],
+    routes: (options.routes ?? []).map((route) => ({
+      prefix: path.join(projects, route.prefix),
+      sandbox: route.sandbox,
+    })),
     dataDirectory: path.join(directory, "data"),
   }).pipe(Layer.provide(ProjectRouteStore.layerMemory()));
 
@@ -130,7 +138,7 @@ function world(options: Options = {}) {
         SandboxBaseSetup.layerTest(),
         router,
         TaskHolds.layer().pipe(Layer.provideMerge(Layer.fresh(SpriteHolds.layerMemory))),
-        GitHubRepositories.layerTest(GITHUB),
+        GitHubRepositories.layerTest(options.github ?? GITHUB),
         LocalBackend,
         ConfigRepos.layerTest({
           skills: path.join(root, "home", ".agents"),
@@ -465,6 +473,222 @@ describe("ProjectPicker.layer opening", () => {
   });
 });
 
+describe("ProjectPicker.layer edge cases", () => {
+  test("owners and repositories named like Object.prototype members are ordinary folders", async () => {
+    const at = world({
+      github: [
+        repository("constructor/x"),
+        repository("toString/__proto__"),
+        repository("o/constructor"),
+        repository("hasOwnProperty/valueOf"),
+      ],
+    });
+
+    const result = await run(
+      at,
+      Effect.gen(function* () {
+        const picker = yield* ProjectPicker;
+
+        return {
+          root: yield* picker.list(at.projects),
+          constructor: yield* picker.list(path.join(at.projects, "constructor")),
+          toString: yield* picker.list(path.join(at.projects, "toString")),
+          owner: yield* picker.list(path.join(at.projects, "o")),
+          repository: yield* picker.list(path.join(at.projects, "toString", "__proto__")),
+          unknown: yield* picker.list(path.join(at.projects, "valueOf")),
+          found: yield* picker.find(at.projects, { query: "__proto" }),
+        };
+      }),
+    );
+
+    expect(result).toEqual({
+      root: Option.some(["constructor", "hasOwnProperty", "o", "toString"]),
+      constructor: Option.some(["x"]),
+      toString: Option.some(["__proto__"]),
+      owner: Option.some(["constructor"]),
+      repository: Option.some([]),
+      unknown: Option.none(),
+      found: Option.some(["toString/__proto__/"]),
+    });
+  });
+
+  test("configured routes under the root stay Working copies: owner-shaped and nested", async () => {
+    const at = world({
+      routes: [
+        { prefix: "legacy", sandbox: "sbx-legacy" },
+        { prefix: "o/app/nested", sandbox: "sbx-nested" },
+      ],
+    });
+
+    const result = await run(
+      at,
+      Effect.gen(function* () {
+        const picker = yield* ProjectPicker;
+        const under = (relative: string) => path.join(at.projects, relative);
+
+        return {
+          legacy: yield* picker.list(under("legacy")),
+          legacyInside: yield* picker.list(under("legacy/src")),
+          legacyFind: yield* picker.find(under("legacy"), { query: "app" }),
+          nested: yield* picker.list(under("o/app/nested")),
+          nestedFind: yield* picker.find(under("o/app/nested"), { query: "app" }),
+          opens: yield* Effect.all([
+            picker.open(under("legacy")),
+            picker.open(under("legacy/src")),
+            picker.open(under("o/app/nested")),
+            picker.open(under("o/app/nested/deeper")),
+          ]).pipe(Effect.exit),
+          records: yield* recorded,
+        };
+      }),
+    );
+
+    expect(result.legacy).toEqual(Option.none());
+    expect(result.legacyInside).toEqual(Option.none());
+    expect(result.legacyFind).toEqual(Option.none());
+    expect(result.nested).toEqual(Option.none());
+    expect(result.nestedFind).toEqual(Option.none());
+    expect(result.opens._tag).toBe("Success");
+    expect(result.records).toEqual([]);
+  });
+
+  test("a Sandbox name that already exists is never recorded, so reopening destroys nothing", async () => {
+    const destroyed: string[] = [];
+    const collided: string[] = [];
+
+    // The first creation finds its name taken by someone else's Sprite.
+    const colliding = Layer.effect(
+      SandboxProvisioner,
+      Effect.gen(function* () {
+        const local = yield* SandboxProvisioner;
+
+        return SandboxProvisioner.of({
+          ...local,
+          create: (name) =>
+            collided.length === 0
+              ? Effect.sync(() => collided.push(name)).pipe(
+                  Effect.andThen(Effect.fail(new SandboxExists({ sandbox: name }))),
+                )
+              : local.create(name),
+          destroy: (name) =>
+            Effect.sync(() => destroyed.push(name)).pipe(Effect.andThen(local.destroy(name))),
+        });
+      }),
+    ).pipe(Layer.provide(SandboxProvisioner.layerLocal));
+
+    const at = world({ provisioner: colliding });
+    const directory = path.join(at.projects, "o", "late");
+
+    const result = await run(
+      at,
+      Effect.gen(function* () {
+        const picker = yield* ProjectPicker;
+        const lifecycle = yield* ProjectLifecycle;
+        const failed = yield* picker.open(directory).pipe(Effect.flip);
+        const [record] = yield* lifecycle.projects;
+
+        yield* picker.open(directory);
+
+        return { failed, record, records: yield* settled };
+      }),
+    );
+
+    expect(result.failed).toMatchObject({ outcome: "failed" });
+    expect(result.failed.reason).toMatch(/already exists; refusing to adopt it/);
+    expect(result.record?.operation?.state).toBe("failed");
+    expect(result.record?.resources).toEqual([]);
+    expect(result.record?.warnings).toEqual([]);
+    // The reopen discarded the failed create without touching the other Sprite.
+    expect(destroyed).toEqual([]);
+    expect(result.records).toEqual([
+      { project: expect.any(String), repository: "https://github.com/o/late", state: "succeeded" },
+    ]);
+  });
+});
+
+describe("withProjectPicker", () => {
+  const auth = { password: Option.some("secret"), username: "opencode" };
+
+  const basic = (user: string, password: string) =>
+    `Basic ${Buffer.from(`${user}:${password}`).toString("base64")}`;
+
+  /** One request through the wrapper with a recording picker; what the picker and handler saw. */
+  const call = async (url: string, headers: Record<string, string>) => {
+    const opened: string[] = [];
+    const seen: (string | undefined)[] = [];
+
+    const picker = Layer.succeed(
+      ProjectPicker,
+      ProjectPicker.of({
+        defaultDirectory: Option.some("/projects"),
+        list: () => Effect.succeedNone,
+        find: () => Effect.succeedNone,
+        open: (directory) => Effect.sync(() => void opened.push(directory)),
+      }),
+    );
+
+    const handler = Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+
+      seen.push(request.headers["x-opencode-directory"]);
+
+      return HttpServerResponse.text("opencode");
+    });
+
+    await Effect.runPromise(
+      withProjectPicker(handler, auth).pipe(
+        Effect.provideService(
+          HttpServerRequest.HttpServerRequest,
+          HttpServerRequest.fromWeb(new Request(`http://brain${url}`, { headers })),
+        ),
+        Effect.provide(picker),
+      ),
+    );
+
+    return { opened, seen };
+  };
+
+  const repository = { "x-opencode-directory": "/projects/o/app" };
+
+  test("never opens for a request without valid credentials, and leaves it to OpenCode", async () => {
+    for (const headers of [
+      repository,
+      { ...repository, authorization: basic("opencode", "wrong") },
+      { ...repository, authorization: basic("someone", "secret") },
+      { ...repository, authorization: "Bearer secret" },
+    ])
+      expect(await call("/api/location", headers)).toEqual({
+        opened: [],
+        seen: ["/projects/o/app"],
+      });
+
+    // Nor through the `auth_token` query with a wrong password, or the default Location.
+    expect(
+      await call(
+        `/api/location?auth_token=${Buffer.from("opencode:wrong").toString("base64")}`,
+        repository,
+      ),
+    ).toEqual({ opened: [], seen: ["/projects/o/app"] });
+    expect(await call("/api/location", {})).toEqual({ opened: [], seen: [undefined] });
+  });
+
+  test("opens for an authorized request, by header or `auth_token`, and sets the default Location", async () => {
+    expect(
+      await call("/api/location", { ...repository, authorization: basic("opencode", "secret") }),
+    ).toEqual({ opened: ["/projects/o/app"], seen: ["/projects/o/app"] });
+    expect(
+      await call(
+        `/api/location?auth_token=${Buffer.from("opencode:secret").toString("base64")}`,
+        repository,
+      ),
+    ).toEqual({ opened: ["/projects/o/app"], seen: ["/projects/o/app"] });
+    expect(await call("/api/location", { authorization: basic("opencode", "secret") })).toEqual({
+      opened: [],
+      seen: [encodeURIComponent("/projects")],
+    });
+  });
+});
+
 describe("picker paths", () => {
   test("places paths under the root", () => {
     expect(pickerPlace("/projects", "/projects")).toEqual({ kind: "root" });
@@ -484,7 +708,12 @@ describe("picker paths", () => {
   test("matches repository names before looser matches", () => {
     const tree = pickerTree(["o/app", "o/mapper", "x/a-p-p", "o/app"]);
 
-    expect(tree).toEqual({ o: ["app", "mapper"], x: ["a-p-p"] });
+    expect(tree).toEqual(
+      new Map([
+        ["o", ["app", "mapper"]],
+        ["x", ["a-p-p"]],
+      ]),
+    );
     expect(pickerMatches(tree, { kind: "root" }, "app", 10)).toEqual([
       "o/app/",
       "o/mapper/",

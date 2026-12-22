@@ -204,6 +204,11 @@ function routeState(project: string, records: readonly ProjectRecord[]) {
   return refused(record.operation?.error ?? `Project ${project} has no routed Sandbox`);
 }
 
+/** The record without resource `name`, which turned out not to be the Project's. */
+function withoutResource(record: ProjectRecord, name: string): ProjectRecord {
+  return { ...record, resources: record.resources.filter((resource) => resource.name !== name) };
+}
+
 const STAGE_REASONS: Partial<Record<LifecycleStage, string>> = {
   sandbox: "creating the Sandbox",
   transport: "connecting to the Sandbox",
@@ -420,9 +425,18 @@ export class ProjectLifecycle extends Context.Service<
             ...each,
             resources: [...each.resources, { kind: "sprite", name: sandbox, state: "requested" }],
           }));
-          yield* provisioner
-            .create(sandbox)
-            .pipe(Effect.mapError((error) => fail("sandbox", error.reason)));
+          yield* provisioner.create(sandbox).pipe(
+            // Confirmed not ours: it existed before this create, so it leaves the record, and
+            // nothing (a reopen's `discard` included) may ever destroy it as this Project's.
+            Effect.catchTag("SandboxExists", (error) =>
+              update(id, (each) => withoutResource(each, sandbox)).pipe(
+                Effect.andThen(Effect.fail(fail("sandbox", error.message))),
+              ),
+            ),
+            Effect.catchTag("ProvisionError", (error) =>
+              Effect.fail(fail("sandbox", error.reason)),
+            ),
+          );
           yield* update(id, (each) => ({
             ...each,
             resources: each.resources.map((resource) =>

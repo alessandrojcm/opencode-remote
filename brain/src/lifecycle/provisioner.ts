@@ -27,6 +27,19 @@ export class ProvisionError extends Schema.TaggedError<ProvisionError>()("Provis
   }
 }
 
+/**
+ * `create` found a Sandbox with that name already there and made nothing. The Sprite is someone
+ * else's (another Project's, or one made outside the Brain), so the caller must not record it as
+ * its own or ever destroy it.
+ */
+export class SandboxExists extends Schema.TaggedError<SandboxExists>()("SandboxExists", {
+  sandbox: Schema.String,
+}) {
+  override get message() {
+    return `Sandbox ${this.sandbox} already exists; refusing to adopt it`;
+  }
+}
+
 /** The template checkpoint Sandboxes fork from; `built` when this call made it. */
 export interface PreparedTemplate {
   readonly checkpoint: string;
@@ -35,8 +48,8 @@ export interface PreparedTemplate {
 
 /** Creating a Project's Sandbox and making it reachable through the Brain's transport. */
 export interface SandboxProvisionerInterface {
-  /** Creates Sandbox `name`. Fails, creating nothing, when it already exists. */
-  readonly create: (name: string) => Effect.Effect<void, ProvisionError>;
+  /** Creates Sandbox `name`. Fails with `SandboxExists`, creating nothing, when it already exists. */
+  readonly create: (name: string) => Effect.Effect<void, ProvisionError | SandboxExists>;
   /** Makes an existing Sandbox reachable through the Brain's transport. Idempotent. */
   readonly connect: (name: string) => Effect.Effect<void, ProvisionError>;
   /** Destroys Sandbox `name` and everything on it. Succeeds when it does not exist. */
@@ -584,8 +597,7 @@ export class SandboxProvisioner extends Context.Service<
           Effect.gen(function* () {
             const existing = yield* sprites.get(name).pipe(Effect.option);
 
-            if (Option.isSome(existing))
-              return yield* failed(name, `Sandbox ${name} already exists; refusing to adopt it`);
+            if (Option.isSome(existing)) return yield* new SandboxExists({ sandbox: name });
 
             yield* requireTemplate;
 
@@ -708,14 +720,7 @@ export class SandboxProvisioner extends Context.Service<
             names.has(name) ? [false, names] : [true, new Set([...names, name])],
           ).pipe(
             Effect.flatMap((added) =>
-              added
-                ? Effect.void
-                : Effect.fail(
-                    new ProvisionError({
-                      sandbox: name,
-                      reason: `Sandbox ${name} already exists; refusing to adopt it`,
-                    }),
-                  ),
+              added ? Effect.void : Effect.fail(new SandboxExists({ sandbox: name })),
             ),
           ),
         connect: () => Effect.void,
