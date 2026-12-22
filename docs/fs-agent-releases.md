@@ -18,9 +18,10 @@ compatibility, not whether a fix is installed.
    This does **not** choose a release policy for the Brain itself.
 3. Merge the reviewed release PR once its `verify` check passes. On the merge, a
    separate `build` job builds the fs agent for the publish job, which alone gets OIDC
-   permissions. It does not re-verify a commit merged from a pull request: branch
-   protection already required `verify` on an up-to-date branch. Any other commit on
-   `main` (a direct push) runs the full `pnpm run verify` first. Only the publish job
+   permissions. It does not re-verify a commit merged from a pull request whose head
+   has a successful `verify` check run (branch protection requires one on an
+   up-to-date branch). Any other commit on `main` (a direct push, a bypassed or
+   failed check) runs the full `pnpm run verify` first. Only the publish job
    has `id-token: write`; the version job has GitHub write permissions but no npm identity.
 4. The publish job runs the independent `RemoteOpenCodeFsAgent` Alchemy stack.
    Its Action publishes the packed tarball with npm and confirms registry integrity.
@@ -54,9 +55,11 @@ and approve pull requests** before using the version job.
 
 ## One-time npm bootstrap (owner)
 
-This repository is private; do not make it public for provenance. npm supports
-OIDC publication from a private repository but does not generate provenance for
-it. No `NPM_TOKEN` or registry credential belongs on a Sandbox.
+This repository is public. npm generates a provenance attestation automatically
+when a public package is published through trusted publishing (OIDC) from a public
+repository, so CI publications carry provenance without a `--provenance` flag; the
+owner's interactive bootstrap publish does not. No `NPM_TOKEN` or registry
+credential belongs on a Sandbox.
 
 The package must exist before its trusted publisher can be configured. An initial
 interactive publish and npm trust configuration require the owner's npm account:

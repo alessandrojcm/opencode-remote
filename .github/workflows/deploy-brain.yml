@@ -4,9 +4,9 @@
 # plan is applied unattended. Secrets live only in the `sprites-admin` environment (deployment
 # branches: main) and reach only the deploy step; this workflow never runs for pull requests.
 #
-# One job, so a deploy waits for a single runner. A commit merged from a pull request was verified
-# there (branch protection requires the `verify` check on an up-to-date branch), so it is only
-# built; any other commit (a direct push) runs the full `pnpm run verify` first.
+# One job, so a deploy waits for a single runner. A commit merged from a pull request whose head
+# passed check.yml's `verify` (branch protection requires it on an up-to-date branch) is only
+# built; any other commit (a direct push, a bypassed check) runs the full `pnpm run verify` first.
 name: Deploy
 on:
   push:
@@ -31,6 +31,9 @@ jobs:
       # The relay image goes to GHCR. The package must be public: the Fly Machine pulls it
       # anonymously (Packages -> remote-opencode-relay -> Change visibility, once).
       packages: write
+      # The gate reads the merged pull request and its head's `verify` check run.
+      pull-requests: read
+      checks: read
     steps:
       # Deploy exactly this commit, and only while it is still main's head: an older run that
       # waited behind another deploy must not replace a newer release.
@@ -46,9 +49,15 @@ jobs:
             exit 0
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
-          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
-            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null)] | length")
-          if [ "$merged" -gt 0 ]; then verified=true; else verified=false; fi
+          # Verified only when the merged pull request's head passed check.yml's `verify`.
+          pr_head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null) | .head.sha][0] // \"\"")
+          verified=false
+          if [ -n "$pr_head" ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head/check-runs?check_name=verify" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
+            if [ "$passed" -gt 0 ]; then verified=true; fi
+          fi
           echo "verified=$verified" >> "$GITHUB_OUTPUT"
           echo "::notice::deploying $SHA (verified by its pull request: $verified)"
       - if: steps.gate.outputs.sha != ''

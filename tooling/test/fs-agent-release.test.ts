@@ -706,7 +706,11 @@ test("the release workflow separates verification and GitHub writes from npm OID
 
   expect(workflow.on.push.branches).toEqual(["main"]);
   expect(workflow.permissions).toEqual({});
-  expect(workflow.jobs.build.permissions).toEqual({ contents: "read" });
+  expect(workflow.jobs.build.permissions).toEqual({
+    contents: "read",
+    "pull-requests": "read",
+    checks: "read",
+  });
   expect(workflow.jobs.version.permissions).toEqual({
     contents: "write",
     "pull-requests": "write",
@@ -732,6 +736,10 @@ test("the release build fully verifies any commit its pull request did not", () 
   expect(steps[0]?.id).toBe("gate");
   expect(steps[0]?.run).toContain("/commits/$SHA/pulls");
   expect(steps[0]?.run).toContain(".merge_commit_sha == ");
+  // A merged pull request is not enough: its head must have passed check.yml's `verify`.
+  expect(steps[0]?.run).toContain("/commits/$pr_head/check-runs?check_name=verify");
+  expect(steps[0]?.run).toContain('.app.slug == "github-actions"');
+  expect(steps[0]?.run).toContain('.conclusion == "success"');
   expect(build?.if).toBe("steps.gate.outputs.verified == 'true'");
   expect(verify?.if).toBe("steps.gate.outputs.verified != 'true'");
   expect(index("pnpm run fs-agent:check-published")).toBeGreaterThan(index("pnpm run verify"));

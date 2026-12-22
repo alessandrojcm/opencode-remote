@@ -66,14 +66,17 @@ jobs:
           gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
 
   # Builds the fs agent for the publication gate and the publish artifact. A commit merged from
-  # a pull request was verified there (branch protection requires check.yml's `verify` on an
-  # up-to-date branch), so it is only built; any other commit runs the full `pnpm run verify`.
+  # a pull request whose head passed check.yml's `verify` (branch protection requires it on an
+  # up-to-date branch) is only built; any other commit runs the full `pnpm run verify`.
   build:
     needs: select-mode
     if: needs.select-mode.outputs.mode != 'version'
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      # The gate reads the merged pull request and its head's `verify` check run.
+      pull-requests: read
+      checks: read
     steps:
       - id: gate
         name: Check whether a pull request verified this commit
@@ -81,9 +84,15 @@ jobs:
           SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          merged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
-            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null)] | length")
-          if [ "$merged" -gt 0 ]; then verified=true; else verified=false; fi
+          # Verified only when the merged pull request's head passed check.yml's `verify`.
+          pr_head=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/pulls" \
+            --jq "[.[] | select(.merge_commit_sha == \"$SHA\" and .merged_at != null) | .head.sha][0] // \"\"")
+          verified=false
+          if [ -n "$pr_head" ]; then
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/commits/$pr_head/check-runs?check_name=verify" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions" and .conclusion == "success")] | length')
+            if [ "$passed" -gt 0 ]; then verified=true; fi
+          fi
           echo "verified=$verified" >> "$GITHUB_OUTPUT"
           echo "::notice::$SHA verified by its pull request: $verified"
       - uses: actions/checkout@v6

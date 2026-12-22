@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vite-plus/test";
 import { parse } from "yaml";
 import { TOKEN_RENEW_DAYS } from "../../infra/brain.ts";
@@ -36,6 +36,10 @@ describe("Deploy workflow", () => {
     expect(gate?.id).toBe("gate");
     expect(gate?.run).toContain("/commits/$SHA/pulls");
     expect(gate?.run).toContain(".merge_commit_sha == ");
+    // A merged pull request is not enough: its head must have passed check.yml's `verify`.
+    expect(gate?.run).toContain("/commits/$pr_head/check-runs?check_name=verify");
+    expect(gate?.run).toContain('.app.slug == "github-actions"');
+    expect(gate?.run).toContain('.conclusion == "success"');
     expect(build?.if).toBe("steps.gate.outputs.verified == 'true'");
     expect(verify?.if).toContain("steps.gate.outputs.verified != 'true'");
     expect(index("pnpm run verify")).toBeLessThan(index("alchemy deploy"));
@@ -46,6 +50,20 @@ describe("Deploy workflow", () => {
     expect(check.jobs.verify.needs).toEqual(["static", "test"]);
     expect(check.jobs.verify.if).toBe("always()");
     expect(Object.keys(check.on).sort()).toEqual(["pull_request", "workflow_dispatch"]);
+  });
+
+  test("only check.yml reports a check run named verify, which the gates trust", () => {
+    const reporters = readdirSync(".github/workflows").flatMap((file) => {
+      const jobs: Record<string, { name?: string }> = parse(
+        readFileSync(`.github/workflows/${file}`, "utf8"),
+      ).jobs;
+
+      return Object.entries(jobs)
+        .filter(([key, job]) => (job.name ?? key) === "verify")
+        .map(([key]) => `${file}:${key}`);
+    });
+
+    expect(reporters).toEqual(["check.yml:verify"]);
   });
 
   test("the monthly run renews Sprites tokens before their renewal window closes", () => {
@@ -103,7 +121,12 @@ describe("Deploy workflow", () => {
       "@${{ steps.relay-image.outputs.digest || steps.relay-build.outputs.digest }}",
     );
     expect(deploy?.run).toMatch(/@sha256:\[a-f0-9\]\{64\}\$/);
-    expect(workflow.jobs.deploy.permissions).toEqual({ contents: "read", packages: "write" });
+    expect(workflow.jobs.deploy.permissions).toEqual({
+      contents: "read",
+      packages: "write",
+      "pull-requests": "read",
+      checks: "read",
+    });
   });
 
   test("the build and the fs agent gate run before the deploy, and the gate is never skipped", () => {
