@@ -47,6 +47,11 @@ import { SandboxBaseSetup } from "./lifecycle/base-setup.ts";
 import { Blueprints } from "./lifecycle/blueprints.ts";
 import { GitHubRepositories } from "./lifecycle/github.ts";
 import { ProjectLifecycle, projectRoutes } from "./lifecycle/lifecycle.ts";
+import {
+  ProjectPicker,
+  pickerFileSystemReplacement,
+  withProjectPicker,
+} from "./lifecycle/picker.ts";
 import { ProjectStore } from "./lifecycle/project-store.ts";
 import { SandboxProvisioner } from "./lifecycle/provisioner.ts";
 import { SPRITES_INTERNAL_PATH, spriteTransports } from "./routing/sprites-transport.ts";
@@ -354,33 +359,6 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
     ),
   );
 
-  const context = yield* Layer.build(
-    createRoutes(
-      {
-        password: Redacted.value(config.password),
-        app: { name: "remote-opencode-brain", version: OPENCODE_VERSION },
-        // As `opencode serve`: Sessions live in `<data>/opencode.db` (relative paths resolve
-        // against the data directory). Without it OpenCode keeps them in memory, and a restart
-        // loses every Session.
-        database: { path: "opencode.db" },
-        // fff is a native indexer of the Brain's disk; routed watches run on the Sandbox instead.
-        fs: { fff: false },
-      },
-      () => (url ? [url] : []),
-      seams.replacements,
-    ).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices)),
-  );
-
-  yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
-    fs.makeDirectory(config.brainDirectory, { recursive: true }),
-  ).pipe(Effect.provide(NodeFileSystem.layer));
-
-  const pluginDirectory = Option.isSome(config.pluginDirectory)
-    ? config.pluginDirectory.value
-    : yield* findPluginDirectory().pipe(Effect.provide(NodeFileSystem.layer));
-
-  const sessions = Context.get(context, Session.Service);
-
   const provisioning = yield* sandboxProvisioner(config, sandboxSshDirectory);
   const provisioner = provisioning.provisioner;
   const tokenWarning = yield* Ref.make<string | undefined>(undefined);
@@ -424,6 +402,57 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
       ),
     ),
   );
+
+  // Built in the server's scope, before OpenCode's routes, which the project picker needs: builds
+  // run here, so a plugin reload never interrupts one, and holds outlive every plugin instance.
+  const lifecycleContext = yield* Layer.build(
+    ProjectPicker.layer({ root: config.lifecycle.projectsRoot }).pipe(
+      Layer.provide(
+        Layer.mergeAll(Layer.succeed(SandboxRouter, seams.router), NodeFileSystem.layer),
+      ),
+      Layer.provideMerge(lifecycle),
+      Layer.provideMerge(TaskHolds.layer()),
+      Layer.provide(
+        Option.isSome(config.spriteApi)
+          ? SpriteHolds.layerKeepAwake(config.spriteApi.value)
+          : SpriteHolds.layerNone,
+      ),
+    ),
+  );
+
+  const picker = Context.get(lifecycleContext, ProjectPicker);
+  // Brain plugins get everything but `discard`, which only the User's reopen in the picker may do.
+  const { discard: _discard, ...pluginLifecycle } = Context.get(lifecycleContext, ProjectLifecycle);
+
+  const context = yield* Layer.build(
+    createRoutes(
+      {
+        password: Redacted.value(config.password),
+        app: { name: "remote-opencode-brain", version: OPENCODE_VERSION },
+        // As `opencode serve`: Sessions live in `<data>/opencode.db` (relative paths resolve
+        // against the data directory). Without it OpenCode keeps them in memory, and a restart
+        // loses every Session.
+        database: { path: "opencode.db" },
+        // fff is a native indexer of the Brain's disk; routed watches run on the Sandbox instead.
+        fs: { fff: false },
+      },
+      () => (url ? [url] : []),
+      [
+        ...seams.replacements,
+        yield* pickerFileSystemReplacement.pipe(Effect.provideService(ProjectPicker, picker)),
+      ],
+    ).pipe(Layer.provideMerge(NodeHttpServer.layerHttpServices)),
+  );
+
+  yield* Effect.flatMap(FileSystem.FileSystem, (fs) =>
+    fs.makeDirectory(config.brainDirectory, { recursive: true }),
+  ).pipe(Effect.provide(NodeFileSystem.layer));
+
+  const pluginDirectory = Option.isSome(config.pluginDirectory)
+    ? config.pluginDirectory.value
+    : yield* findPluginDirectory().pipe(Effect.provide(NodeFileSystem.layer));
+
+  const sessions = Context.get(context, Session.Service);
 
   // The host outlives every plugin instance, so holds survive plugin reloads.
   const brainPlugins = yield* Layer.build(
@@ -478,19 +507,12 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               setConfigSyncError,
               customizationStatus,
               holds: yield* TaskHolds,
-              lifecycle: yield* ProjectLifecycle,
+              lifecycle: pluginLifecycle,
             });
           }),
         ),
       ),
-      // Builds run in the server's scope, so a plugin reload never interrupts one.
-      Layer.provideMerge(lifecycle),
-      Layer.provideMerge(TaskHolds.layer()),
-      Layer.provide(
-        Option.isSome(config.spriteApi)
-          ? SpriteHolds.layerKeepAwake(config.spriteApi.value)
-          : SpriteHolds.layerNone,
-      ),
+      Layer.provideMerge(Layer.succeedContext(lifecycleContext)),
       Layer.provide(
         Layer.mergeAll(
           Layer.succeed(SdkPlugins.Service, Context.get(context, SdkPlugins.Service)),
@@ -505,7 +527,13 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   yield* seams.sweepSandboxes;
 
-  const app = yield* brainApplication(Context.get(context, HttpRouter.HttpRouter).asHttpEffect());
+  const app = yield* brainApplication(
+    withProjectPicker(Context.get(context, HttpRouter.HttpRouter).asHttpEffect(), {
+      // What `createRoutes` builds its `ServerAuth.Config` from (`password` above).
+      password: Option.some(Redacted.value(config.password)),
+      username: "opencode",
+    }).pipe(Effect.provideService(ProjectPicker, picker)),
+  );
 
   const http = yield* NodeHttpServer.make(createServer, {
     port: config.port,

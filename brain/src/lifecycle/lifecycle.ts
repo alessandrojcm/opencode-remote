@@ -139,6 +139,12 @@ export interface ProjectLifecycleInterface {
     project: string,
     timeout: Duration.Input,
   ) => Effect.Effect<RouteWait, LifecycleError>;
+  /**
+   * Drops a Project whose create ended without a route, destroying every Sprite it recorded, so
+   * its repository can be created again. Refuses a running create and a routed Project: removal
+   * is the User's alone (ticket 38), so Brain plugins do not get this.
+   */
+  readonly discard: (project: string) => Effect.Effect<void, LifecycleError>;
   /** Builds the Sandbox template's current checkpoint unless it exists; the deploy calls it. */
   readonly prepareTemplate: Effect.Effect<PreparedTemplate, LifecycleError>;
 }
@@ -196,6 +202,11 @@ function routeState(project: string, records: readonly ProjectRecord[]) {
   if (record.operation?.state === "running") return "building" satisfies RouteWait;
 
   return refused(record.operation?.error ?? `Project ${project} has no routed Sandbox`);
+}
+
+/** The record without resource `name`, which turned out not to be the Project's. */
+function withoutResource(record: ProjectRecord, name: string): ProjectRecord {
+  return { ...record, resources: record.resources.filter((resource) => resource.name !== name) };
 }
 
 const STAGE_REASONS: Partial<Record<LifecycleStage, string>> = {
@@ -414,9 +425,18 @@ export class ProjectLifecycle extends Context.Service<
             ...each,
             resources: [...each.resources, { kind: "sprite", name: sandbox, state: "requested" }],
           }));
-          yield* provisioner
-            .create(sandbox)
-            .pipe(Effect.mapError((error) => fail("sandbox", error.reason)));
+          yield* provisioner.create(sandbox).pipe(
+            // Confirmed not ours: it existed before this create, so it leaves the record, and
+            // nothing (a reopen's `discard` included) may ever destroy it as this Project's.
+            Effect.catchTag("SandboxExists", (error) =>
+              update(id, (each) => withoutResource(each, sandbox)).pipe(
+                Effect.andThen(Effect.fail(fail("sandbox", error.message))),
+              ),
+            ),
+            Effect.catchTag("ProvisionError", (error) =>
+              Effect.fail(fail("sandbox", error.reason)),
+            ),
+          );
           yield* update(id, (each) => ({
             ...each,
             resources: each.resources.map((resource) =>
@@ -927,6 +947,54 @@ export class ProjectLifecycle extends Context.Service<
             if (outcome.value instanceof LifecycleError) return yield* outcome.value;
 
             return outcome.value;
+          }),
+          discard: Effect.fn("ProjectLifecycle.discard")(function* (project: string) {
+            const record = yield* find(project);
+
+            if (record.operation?.state === "running" || (yield* FiberMap.has(builds, project)))
+              return yield* refused("The Project's create is still running");
+
+            // A Project whose scripts failed after the route is still a usable Project.
+            if (
+              record.sandbox?.available === true ||
+              (yield* router.sandboxFor(record.directory)) !== undefined
+            )
+              return yield* refused("The Project is routed; only a failed create is discarded");
+
+            yield* Effect.scoped(
+              Effect.andThen(
+                holds.scoped(
+                  { kind: "lifecycle", id: record.operation?.id ?? project },
+                  {
+                    for: "10 minutes",
+                    purpose: `Discarding the failed create of ${record.repository}`,
+                  },
+                ),
+                Effect.forEach(
+                  record.resources,
+                  (resource) =>
+                    provisioner
+                      .destroy(resource.name)
+                      .pipe(
+                        Effect.mapError((error) =>
+                          refused(
+                            `Sandbox ${resource.name} could not be destroyed: ${error.reason}`,
+                          ),
+                        ),
+                      ),
+                  { discard: true },
+                ),
+              ),
+            );
+
+            yield* SubscriptionRef.updateEffect(state, (records) => {
+              const next = records.filter((each) => each.id !== project);
+
+              return store.save(next).pipe(
+                Effect.mapError(() => refused("The Project record could not be removed")),
+                Effect.as(next),
+              );
+            });
           }),
           // Held like a build, so the Brain stays awake while the template is built.
           prepareTemplate: Effect.scoped(

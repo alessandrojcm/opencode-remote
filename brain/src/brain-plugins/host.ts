@@ -68,8 +68,11 @@ export interface BrainHostInterface {
    * setup (as `brain.task` does from `activeSessions`), and holds nobody rebuilds expire.
    */
   readonly holds: TaskHoldsInterface;
-  /** Projects, their Sandboxes and Blueprint builds; the server owns running builds. */
-  readonly lifecycle: ProjectLifecycleInterface;
+  /**
+   * Projects, their Sandboxes and Blueprint builds; the server owns running builds. Without
+   * `discard`: destroying a Sandbox stays with the User (the project picker's reopen).
+   */
+  readonly lifecycle: Omit<ProjectLifecycleInterface, "discard">;
 }
 
 export class BrainHost extends Context.Service<BrainHost, BrainHostInterface>()(

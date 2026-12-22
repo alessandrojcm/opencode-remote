@@ -97,23 +97,23 @@ BRAIN_PASSWORD=… BRAIN_ROUTES=routes.json \
   mise exec -- node brain/dist/index.mjs
 ```
 
-| Variable                                 | Meaning                                                                                                          |
-| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                        |
-| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                                   |
-| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                        |
-| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                           |
-| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                        |
-| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                        |
-| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                                   |
-| `BRAIN_SPRITE_API`                       | Sprite runtime socket whose keep-awake lease carries holds, or `none`; default `/.sprite/api.sock` when present. |
-| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional private Sprites token file, read before every Sprites call; never RPC-selected.                         |
-| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                                   |
-| `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`.          |
-| `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when configured.         |
-| `BRAIN_SANDBOX_LABEL`                    | The label `connect` requires (the org grant's target); default `remote-opencode-sandbox`.                        |
-| `BRAIN_SANDBOX_TEMPLATE`                 | The labelled template Sprite Sandboxes are forked from; default `sbx-template`.                                  |
-| `BRAIN_GITHUB_GATEWAY`                   | A GitHub Connector `gateway_base_url` for the picker; unset discovers it on a Sprite, else no picker.            |
+| Variable                                 | Meaning                                                                                                                                                                                 |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BRAIN_PASSWORD` / `BRAIN_PASSWORD_FILE` | Required. OpenCode Basic-auth password (user `opencode`).                                                                                                                               |
+| `BRAIN_ROUTES`                           | JSON file of provisioned Sandbox routes (below). Without it nothing is routed.                                                                                                          |
+| `PORT`, `BRAIN_HOSTNAME`                 | Listen address; defaults `4096`, `127.0.0.1`. `PORT=0` picks a free port.                                                                                                               |
+| `XDG_*_HOME`                             | OpenCode's data, state, config and cache roots, as for stock OpenCode.                                                                                                                  |
+| `BRAIN_DIRECTORY`                        | The Control plane's RPC Location; default `/srv/brain` (created at boot).                                                                                                               |
+| `BRAIN_PLUGIN_DIRECTORY`                 | Brain plugin files; default `dist/brain-plugins/` (source: `src/brain-plugins/plugins/`).                                                                                               |
+| `BRAIN_PLUGIN_GUARD`                     | `off` lets config remove guarded Brain plugins: a debugging escape hatch only.                                                                                                          |
+| `BRAIN_SPRITE_API`                       | Sprite runtime socket whose keep-awake lease carries holds, or `none`; default `/.sprite/api.sock` when present.                                                                        |
+| `BRAIN_SANDBOX_TOKEN_FILE`               | Optional private Sprites token file, read before every Sprites call; never RPC-selected.                                                                                                |
+| `BRAIN_PID_DIRECTORY`                    | Sandbox pid directory, default `/tmp/oc-spawn`; only for shared-disk fixtures.                                                                                                          |
+| `BRAIN_PROJECTS_ROOT`                    | Where created Projects' Working copies live on Sandboxes, `<root>/<owner>/<repo>`; default `/projects`. Also the [project picker](#the-project-picker)'s root and the default Location. |
+| `BRAIN_SANDBOX_PROVISIONER`              | `sprites`, `local` (fixture Sandboxes on the Brain's disk) or `none`; default `sprites` when configured.                                                                                |
+| `BRAIN_SANDBOX_LABEL`                    | The label `connect` requires (the org grant's target); default `remote-opencode-sandbox`.                                                                                               |
+| `BRAIN_SANDBOX_TEMPLATE`                 | The labelled template Sprite Sandboxes are forked from; default `sbx-template`.                                                                                                         |
+| `BRAIN_GITHUB_GATEWAY`                   | A GitHub Connector `gateway_base_url` for the picker; unset discovers it on a Sprite, else no picker.                                                                                   |
 
 Sessions persist in `$XDG_DATA_HOME/opencode/opencode.db`, as with `opencode serve`
 (`createRoutes` without `database.path` would keep them in memory).
@@ -243,7 +243,11 @@ never interrupts one.
   with the create's error; any number of callers can wait on one create. Blueprint and Project
   script exits are warnings, with output discarded. Sprite, ssh, base-setup, clone and route failures
   are fatal and recorded at their stage. A Sprite is recorded as `requested` before its create call,
-  so an unanswered create stays accounted for. Nothing is deleted automatically. `cancel` interrupts
+  so an unanswered create stays accounted for. Nothing is deleted automatically; `discard` (the
+  [project picker](#the-project-picker)'s reopen only, not Brain plugins) destroys the recorded
+  Sprites of a create that ended without a route and drops its record. A Sandbox name that
+  already exists (`SandboxExists`) is someone else's Sprite: it leaves the record, so nothing ever
+  destroys it as this Project's. `cancel` interrupts
   a build the same way; after the route it stops the scripts and the Project stays routed.
   Repositories that are attached Config repos are refused. `DEFAULT_PROJECT_SETUP` (Blueprint
   `base`, `mise trust --yes` then `mise install`, either allowed to fail) is the setup for a Project
@@ -326,6 +330,56 @@ carry the label and have distinct, correctly pinned host keys, and prints each c
 It mints a Brain-shaped child, copies the workspace to the Brain Sprite, and runs the suite there.
 Then it destroys every Sprite and the grant and revokes the child, even on failure. On 2026-12-08,
 create-to-ready took 29.0 s with the template build and 6.3 s from the ready template.
+
+### The project picker
+
+The stock apps' "Open project" picker creates Projects (ticket 79, `src/lifecycle/picker.ts`).
+OpenCode has no hook for it: the picker starts at the server's default Location, fills itself from
+`file.list` and `file.find`, and opens a folder by sending its path as a Location. The Brain
+intercepts at both of those points, through one service, `ProjectPicker` (`layer` over
+`ProjectLifecycle` and `SandboxRouter`; `layerNone` with no picker, the contract's other Layer;
+contract and behaviour in `test/picker.test.ts`):
+
+- **Authorization first:** `withProjectPicker` acts only on a request that OpenCode's own check
+  (`authorizedRequest` from `@opencode/server/middleware/authorization`: Basic or `auth_token`,
+  pairing sessions, the session cookie, constant-time) accepts, against the password `createRoutes`
+  gets. Any other request goes to OpenCode untouched, which answers 401 or validates its own
+  tickets, so no unauthenticated request can create or discard a Sandbox. OpenCode's own
+  Authorization middleware runs inside its HttpApi, together with the Location middleware, so the
+  Brain has no seam between the two.
+- **Default directory:** `withProjectPicker`, wrapped around the embedded OpenCode handler in
+  `server.ts`, gives a request that names no Location (no `location[directory]` query, no
+  `x-opencode-directory` header) the Projects root (`BRAIN_PROJECTS_ROOT`, `/projects`) instead of
+  the process's working directory. The picker makes the root at boot. The deploy already creates
+  `/projects`. If the root can't be made, the default stays OpenCode's, and the error is logged.
+- **Listing and search:** `pickerFileSystemReplacement` decorates OpenCode's `FileSystem.node` (the
+  service behind `file.list`/`file.find`; the Location comes from the node's context). Under the
+  root, wherever the requested path has no route (owner-shaped routes such as `/projects/legacy`
+  and routes nested in a repository folder stay Working copies), the root lists GitHub owners. An owner lists the repositories
+  from `ProjectLifecycle.repositories` (public, not Config repos, cached 60 s), plus its existing
+  Projects. A repository folder without a Project lists empty. `file.find` matches repository and
+  owner folders by name. Routed Working copies and paths outside the root list as usual. Neither
+  listing nor searching creates anything. When the repository list fails, only existing Projects
+  show, and a warning is logged.
+- **Opening:** `withProjectPicker` checks each request whose Location is
+  `<root>/<owner>/<repo>` (or inside it) and has no route, before OpenCode builds that Location,
+  which would otherwise answer 404. Finding the record and starting a create is serialised, so
+  concurrent opens share one create. A repository without a Project is created with
+  `DEFAULT_PROJECT_SETUP`. The request then waits on `awaitRoute` for up to 45 s, under the apps'
+  60 s request limit. Answers:
+  - routed: the request goes through;
+  - still building: 503 `ServiceUnavailableError`; reopening waits on the same create;
+  - a create that ended without a route: 503 with its error; the next open `discard`s it and
+    creates again;
+  - private, unknown or Config repositories, and owner folders: 404 `LocationNotFoundError` at
+    once, with nothing created.
+
+  There is no confirmation. `withProjectPicker` decides by the records, not the operation state:
+  a Project whose scripts failed after its route is routed and opens normally.
+
+The emitted-Brain checks (default Location, listing, search, a refused open and a 401 for an
+unauthenticated one that creates nothing) are in
+`test/brain-lifecycle.test.ts`.
 
 Setting `BRAIN_LIVE_SECRETS_{GATEWAY,PROJECT,CONFIG,NAME,SHA256}` adds the
 Secrets Connector checks: the Project is created with `secretsConnector`, and its `fnox.toml` reads a
@@ -687,7 +741,9 @@ core are Brain-home state only: database blob migrations, the private-executable
 - **Nodes and services:** `CrossSpawnSpawner.node`; `FSUtil.node`, `FSUtil.layer`,
   `FSUtil.FileSystemError`; `Environment.node`/`Service`, `makeFiles`, `makeLocalDriver`, `Failed`,
   `NotFound`, `WrongKind`; `EffectFlock.node` (decorated by `src/flock.ts`); `Watcher.node`/`Service`; `Project.node.mapLayer`
-  (`resolve`); `Pty.node.mapLayer`; `PersistentPty.node.mapLayer` (new since 2.0.29: Session
+  (`resolve`); `FileSystem.node.mapLayer` (`list`/`find`, the project picker; its base layer
+  resolves `Location.directory` with `realPath`, and `file.list` paths are relative to it);
+  `Pty.node.mapLayer`; `PersistentPty.node.mapLayer` (new since 2.0.29: Session
   terminals through the `opencode-pty` daemon); `ConfigPluginSource.node.mapLayer`; `Location.Service`;
   `Config.Service.entries`; `Host.resolve`; `LayerNode.compile`; `makeLocationNode`; `Global.Path`.
 - **Brain plugins:** `SdkPlugins.Service.register` (re-registering an ID keeps its place and
@@ -696,6 +752,11 @@ core are Brain-home state only: database blob migrations, the private-executable
   re-enables it"; the registry re-running the previous version when a setup fails; the
   `session.execution.{started,succeeded,failed,interrupted}` events reaching the `BRAIN_DIRECTORY`
   instance from every Location.
+- **Untyped assumptions (picker):** the server's Location middleware reads `location[directory]`
+  and then `x-opencode-directory`, else `process.cwd()` (`requestDirectory` copies the first two);
+  a location node's layer context contains `Location.Service`; the stock picker lists absolute
+  paths against the default Location and opens a folder with `file.list(".")` and `location.get`
+  in that Location.
 - **Untyped assumptions:** `FSUtil.layer` bypasses its FileSystem only in `scan` and `globUp`; `glob` stays at FSUtil's version (13.0.5, bundled into the agent), and any
   other backend's `scan` must match it; git
   spawns use the worktree cwd or path flags; the snapshot store is

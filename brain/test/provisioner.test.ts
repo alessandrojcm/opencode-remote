@@ -13,6 +13,7 @@ import {
   prunableCheckpoints,
   SSHD_CONFIG,
   SSHD_START,
+  SandboxExists,
   SandboxProvisioner,
   templateCheckpoint,
   templateSetup,
@@ -150,7 +151,23 @@ describe.each(contract)("SandboxProvisioner.%s", (_, layer) => {
       }),
     );
 
-    expect(result.reason).toBe("Sandbox sbx-new already exists; refusing to adopt it");
+    expect(result).toBeInstanceOf(SandboxExists);
+    expect(result.message).toBe("Sandbox sbx-new already exists; refusing to adopt it");
+  });
+
+  test("destroys a Sandbox, so its name can be created again, and ignores one that is gone", async () => {
+    await run(
+      layer(),
+      Effect.gen(function* () {
+        const provisioner = yield* SandboxProvisioner;
+
+        yield* provisioner.create("sbx-new");
+        yield* provisioner.destroy("sbx-new");
+        yield* provisioner.destroy("sbx-new");
+        yield* provisioner.destroy("sbx-never");
+        yield* provisioner.create("sbx-new");
+      }),
+    );
   });
 });
 
@@ -409,7 +426,7 @@ describe("SandboxProvisioner.layer", () => {
       { fsAgent: stale },
     );
 
-    expect(result.error.reason).toBe("The fs agent is 1.0.0, not the Brain's pin 1.2.3-stale");
+    expect(result.error.message).toBe("The fs agent is 1.0.0, not the Brain's pin 1.2.3-stale");
     expect(result.checkpoints).toEqual([]);
   });
 
@@ -425,8 +442,8 @@ describe("SandboxProvisioner.layer", () => {
       ["other"],
     );
 
-    expect(missing.result.reason).toContain("The Sandbox template sbx-template is missing");
-    expect(unlabelled.result.reason).toContain("lacks the ro-sandbox label");
+    expect(missing.result.message).toContain("The Sandbox template sbx-template is missing");
+    expect(unlabelled.result.message).toContain("lacks the ro-sandbox label");
   });
 
   test("refuses a Sandbox without the Sandbox label, before any setup", async () => {
