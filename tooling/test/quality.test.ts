@@ -1,8 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
+import { Schema } from "effect";
 import { expect, test } from "vite-plus/test";
+
+const LintReport = Schema.fromJsonString(
+  Schema.Struct({
+    diagnostics: Schema.Array(Schema.Struct({ code: Schema.String, filename: Schema.String })),
+    number_of_files: Schema.Number,
+  }),
+);
 
 function withQualityFixture(run: (root: string) => void) {
   const root = mkdtempSync(resolve(tmpdir(), "remote-opencode-quality-"));
@@ -45,13 +53,27 @@ test("test layout rule rejects misplaced tests and runner imports but allows wor
       const file = resolve(root, fixture.path);
       mkdirSync(resolve(file, ".."), { recursive: true });
       writeFileSync(file, `${fixture.source}\n`);
-      const result = runTool("lint", file);
-      const output = result.stdout + result.stderr;
-
-      expect(result.status, `${fixture.path}: ${output}`).toBe(fixture.rejected ? 1 : 0);
-
-      if (fixture.rejected) expect(output).toContain("repo(require-test-directory)");
     }
+
+    const result = runTool("lint", "--format", "json", root);
+
+    const report = Schema.decodeUnknownSync(LintReport)(
+      result.stdout.slice(result.stdout.indexOf("{")),
+    );
+
+    const rejected = report.diagnostics.map(
+      ({ code, filename }) => `${code} ${relative(root, resolve(filename))}`,
+    );
+
+    // Every fixture was linted, so an unreported one was allowed rather than skipped.
+    expect(report.number_of_files).toBe(cases.length);
+    expect(rejected.toSorted()).toEqual(
+      cases
+        .flatMap((fixture) =>
+          fixture.rejected ? [`repo(require-test-directory) ${fixture.path}`] : [],
+        )
+        .toSorted(),
+    );
   } finally {
     rmSync(root, { recursive: true });
   }

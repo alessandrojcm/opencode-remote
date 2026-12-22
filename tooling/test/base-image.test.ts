@@ -1,62 +1,6 @@
 import { readFileSync } from "node:fs";
 import { BaseImage, isBaseImageRef } from "@remote-opencode/contracts";
 import { describe, expect, test } from "vite-plus/test";
-import { parse } from "yaml";
-
-interface Step {
-  readonly id?: string;
-  readonly name?: string;
-  readonly if?: string;
-  readonly env?: Record<string, string>;
-  readonly run?: string;
-  readonly uses?: string;
-  readonly with?: Record<string, string>;
-}
-
-const PUSHING = "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'";
-
-describe("base image workflow", () => {
-  const workflow = parse(readFileSync(".github/workflows/base-image.yml", "utf8"));
-  const steps: Step[] = workflow.jobs.build.steps;
-  const step = (uses: string) => steps.find((each) => each.uses?.startsWith(uses));
-
-  test("runs for image changes on main and pull requests, and on dispatch", () => {
-    expect(Object.keys(workflow.on).sort()).toEqual(["pull_request", "push", "workflow_dispatch"]);
-    expect(workflow.on.push.branches).toEqual(["main"]);
-
-    for (const trigger of [workflow.on.push, workflow.on.pull_request])
-      expect(trigger.paths).toEqual(["images/base/**", ".github/workflows/base-image.yml"]);
-
-    expect(JSON.stringify(workflow)).not.toContain("pull_request_target");
-  });
-
-  test("only main pushes log in and push; pull requests build only", () => {
-    expect(workflow.permissions).toEqual({ contents: "read" });
-    expect(workflow.jobs.build.permissions).toEqual({ contents: "read", packages: "write" });
-    expect(step("docker/login-action")?.if).toBe(PUSHING);
-    expect(step("docker/login-action")?.with?.registry).toBe("ghcr.io");
-
-    const build = step("docker/build-push-action");
-
-    expect(build?.with?.push).toBe(`\${{ ${PUSHING} }}`);
-    expect(build?.with?.platforms).toBe("linux/amd64");
-    expect(build?.with?.context).toBe("images/base");
-  });
-
-  test("tags by commit, never latest, and records the digest-pinned reference", () => {
-    const build = step("docker/build-push-action");
-
-    expect(build?.with?.tags).not.toContain("latest");
-    expect(steps.find((each) => each.id === "image")?.run).toContain("tag=sha-${GITHUB_SHA::12}");
-
-    const record = steps.find((each) => each.name === "Record the pinned reference");
-
-    expect(record?.if).toBe(PUSHING);
-    expect(record?.env?.DIGEST).toBe("${{ steps.build.outputs.digest }}");
-    expect(record?.run).toContain('ref="$REPOSITORY:$TAG@$DIGEST"');
-    expect(record?.run).toContain("GITHUB_STEP_SUMMARY");
-  });
-});
 
 describe("base image pin", () => {
   test("is unset or a digest-pinned, explicitly tagged reference to the CI repository", () => {

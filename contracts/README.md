@@ -7,8 +7,7 @@
 
 The package exports `Health` for scaffold health responses and RPC conventions
 (`Rpc`, `ProjectArgument`, `brainDirectory`), plus the feature RPCs their tickets
-added. `brain-push.ts` carries the push contract's schemas: the endpoint allowlist, Sign-in id,
-subscription and encrypted payload ([push delivery](../docs/push-delivery.md)).
+added.
 
 Vite+ packages the library into:
 

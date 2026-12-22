@@ -29,7 +29,7 @@ Sprites exec runs commands as the image's user but doesn't set `HOME` or `LANG`,
 
 [`check.sh`](check.sh) checks the user, sudo, sshd's version, that no host keys are baked in, and
 every pinned tool's version. The build runs it as its last step; run it on a new Sprite with
-`/usr/local/lib/remote-opencode/check-base-image.sh`. `tooling/test/base-image-workflow.test.ts`
+`/usr/local/lib/remote-opencode/check-base-image.sh`. `tooling/test/base-image.test.ts`
 keeps `check.sh` aligned with `mise.toml` and the repository's own pins.
 
 Size: about 480 MB compressed, 1.3 GB unpacked (node 230 MB, bun 100 MB, fnox 80 MB).

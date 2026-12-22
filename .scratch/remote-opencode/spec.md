@@ -140,7 +140,7 @@ Sources: [13](issues/13-config-repo.md), [04](issues/04-credentials-and-rebuild.
 
 - A running turn holds a Sprite Task on the Brain. Lifecycle work and pending MCP logins also hold it awake. The phone is not responsible for keeping work running.
 - The stock OpenCode app owns its event stream and reconnection. An open stream through the relay keeps the Brain awake while the app is open; closing the app lets it sleep.
-- Notifications for turn completion and waiting permissions/questions come from OpenCode's own push, which the app registers with the Brain on connect. Ticket [59](issues/59-opencode-push-replaces-web-push.md) confirms delivery and then removes the product's Web Push (`brain.push`, the [push delivery contract](../../docs/push-delivery.md)). If OpenCode's push needs the Brain awake to deliver, a Task hold covers it; never a release linger.
+- Notifications for turn completion and waiting permissions/questions come from OpenCode's own push, which the app registers with the Brain on connect. Ticket [59](issues/59-opencode-push-replaces-web-push.md) confirms delivery; the product's own Web Push (`brain.push`) was removed on 2026-12-22. If OpenCode's push needs the Brain awake to deliver, a Task hold covers it; never a release linger.
 
 Sources: [05](issues/05-worker-to-sprite-proxy.md), [07](issues/07-web-push-from-the-sprite.md), [25](issues/25-control-plane-stack.md).
 
@@ -192,7 +192,6 @@ These are not permission to choose a new architecture silently. Resolve each bef
 | Brain releases | One Alchemy stack deploys from CI ([ticket 73](issues/73-alchemy-owned-deployment.md)); its open questions are unattended Worker/Access changes, CI access to Alchemy state and secrets in that state | Safe production updates (73) |
 | Non-Project Sessions | Config repo editing and loose-chat design | “Edit in a Session” and in-app config conflict resolution |
 | Backup/recovery contract | Adapter/copy selection, coverage, consistency/cutover, recovery-point expectations; unexplained Litestream gap | Move/rebuild guarantees |
-| Push production protocol | Contract specified ([ticket 44](issues/44-push-delivery-contract.md), [push delivery contract](../../docs/push-delivery.md)). Still unverified: the implementation, a real tap/wake through a sleeping Brain and an expired Sign-in, provider-specific responses, and visible OS delivery | Reliable away-from-phone workflow; iOS remains parked |
 | Preview production lifecycle | Connection holds/grace/lost clients, cold service startup, Stop/failure states and Reset routing | Reliable Preview lifecycle |
 | Phone authorization | Production relay and Cloudflare One enrollment ([56](issues/56-production-relay-and-pairing.md)); Preview access through Cloudflare One, cross-Preview API/CORS | Actual phone/private-app use |
 | Toolchain compatibility | Vitest 5 Worker integration, Cloudflare Vite plugin, SDK on Node/workerd, real Alchemy Access resources | First build/deployment |
