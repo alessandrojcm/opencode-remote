@@ -16,17 +16,26 @@ allowBuilds:
   workerd: true
 
 minimumReleaseAgeExclude:
-  - "@opencode/ai@2.5.0"
-  - "@opencode/client@2.5.0"
-  - "@opencode/codemode@2.5.0"
-  - "@opencode/core@2.5.0"
-  - "@opencode/plugin-browser@2.5.0"
-  - "@opencode/plugin@2.5.0"
-  - "@opencode/protocol@2.5.0"
-  - "@opencode/schema@2.5.0"
-  - "@opencode/server@2.5.0"
-  - "@opencode/simulation@2.5.0"
-  - "@opencode/util@2.5.0"
+  - "@opencode/ai@2.6.7"
+  - "@opencode/client@2.6.7"
+  - "@opencode/codemode@2.6.7"
+  - "@opencode/core@2.6.7"
+  - "@opencode/plugin-browser@2.6.7"
+  - "@opencode/plugin@2.6.7"
+  - "@opencode/protocol@2.6.7"
+  - "@opencode/pty-darwin-arm64@0.6.1"
+  - "@opencode/pty-darwin-x64@0.6.1"
+  - "@opencode/pty-linux-arm64-gnu@0.6.1"
+  - "@opencode/pty-linux-arm64-musl@0.6.1"
+  - "@opencode/pty-linux-x64-gnu@0.6.1"
+  - "@opencode/pty-linux-x64-musl@0.6.1"
+  - "@opencode/pty-win32-arm64@0.6.1"
+  - "@opencode/pty-win32-x64@0.6.1"
+  - "@opencode/pty@0.6.1"
+  - "@opencode/schema@2.6.7"
+  - "@opencode/server@2.6.7"
+  - "@opencode/simulation@2.6.7"
+  - "@opencode/util@2.6.7"
   - marked@18.1.2
 
 overrides:
