@@ -46,6 +46,8 @@ import { SecretError, Secrets } from "./config-repos/secrets.ts";
 import { SandboxBaseSetup } from "./lifecycle/base-setup.ts";
 import { Blueprints } from "./lifecycle/blueprints.ts";
 import { GitHubRepositories } from "./lifecycle/github.ts";
+import { ClaudeCode } from "./updates/claude-code.ts";
+import { PinRequests } from "./updates/pin-requests.ts";
 import { ProjectLifecycle, projectRoutes } from "./lifecycle/lifecycle.ts";
 import {
   ProjectPicker,
@@ -454,6 +456,25 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
 
   const sessions = Context.get(context, Session.Service);
 
+  const updatesContext = yield* Layer.build(
+    Layer.mergeAll(
+      Option.isSome(config.updates.toolPrefix)
+        ? ClaudeCode.layer({ prefix: config.updates.toolPrefix.value }).pipe(
+            Layer.provide(NodeServices.layer),
+          )
+        : ClaudeCode.layerUnavailable,
+      Option.isSome(config.lifecycle.githubGateway)
+        ? PinRequests.layer(config.lifecycle.githubGateway.value, config.updates.repository).pipe(
+            Layer.provide(FetchHttpClient.layer),
+          )
+        : Option.isSome(config.spriteApi)
+          ? PinRequests.layerDiscovered(config.updates.repository).pipe(
+              Layer.provide(FetchHttpClient.layer),
+            )
+          : PinRequests.layerUnavailable,
+    ),
+  );
+
   // The host outlives every plugin instance, so holds survive plugin reloads.
   const brainPlugins = yield* Layer.build(
     BrainPlugins.layer(pluginDirectory).pipe(
@@ -508,6 +529,10 @@ export const startBrain = Effect.fn("Brain.start")(function* (config: BrainConfi
               customizationStatus,
               holds: yield* TaskHolds,
               lifecycle: pluginLifecycle,
+              updates: {
+                claudeCode: Context.get(updatesContext, ClaudeCode),
+                pins: Context.get(updatesContext, PinRequests),
+              },
             });
           }),
         ),

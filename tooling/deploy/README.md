@@ -133,7 +133,22 @@ action reactivates the release it replaced and fails the deploy; a release that 
 is left alone. It restores code only: the database and `start-brain.sh` are not per release.
 
 Keep the TUI on the repository's pinned server version. Its `/update` suggestion is not a
-coordinated Brain release.
+coordinated Brain release; use the Brain's `/update-opencode` instead.
+
+### Updating pinned tools
+
+The Brain's `/update-opencode` and `/update-claude` commands ([tool updates](../../brain/README.md#brain-plugins-holds-and-crash-cleanup))
+dispatch `.github/workflows/update-pins.yml`, which can also be run by hand (target
+`opencode` or `claude-code`, version `X.Y.Z` or a dist-tag). It runs `tooling/bump-pins.ts`,
+updates the lockfile and pushes the commit to an `update-pins/<target>-<version>` branch, then
+dispatches `check.yml` there and waits for it. Only when that run's `verify` passes does it
+fast-forward `main` to the commit, which branch protection admits because the commit carries a
+passing `verify` and is up to date with `main` (GitHub Actions cannot be a bypass actor on a
+personal repository). Any failure, including `main` moving meanwhile, leaves `main` untouched;
+the branch is deleted either way. Because a `GITHUB_TOKEN` push starts no workflow, an OpenCode
+bump then dispatches the Deploy workflow, which verifies again (the commit has no pull request)
+before deploying. A Claude Code bump does not deploy: `/update-claude` already installed it, and
+the next deploy's host setup installs the same pin.
 
 ### Operator commands
 

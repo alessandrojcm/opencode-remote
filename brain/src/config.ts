@@ -81,6 +81,21 @@ export interface BrainConfig {
   readonly fsAgent: FsAgentPackage;
   /** Project creation: where Working copies live and how Sandboxes are made. */
   readonly lifecycle: LifecycleConfig;
+  /** Tool updates from the Brain's slash commands (`brain.updates`). */
+  readonly updates: UpdatesConfig;
+}
+
+export interface UpdatesConfig {
+  /**
+   * `BRAIN_TOOL_PREFIX` (default `$HOME/.local`): the npm prefix host setup installs Claude Code
+   * into, whose `bin` leads the Brain Service's PATH. None without either variable.
+   */
+  readonly toolPrefix: Option.Option<string>;
+  /**
+   * `BRAIN_UPDATE_REPOSITORY` (default `alessandrojcm/opencode-remote`): the `owner/repo` whose
+   * `update-pins.yml` workflow pins and deploys updates.
+   */
+  readonly repository: string;
 }
 
 /**
@@ -248,6 +263,19 @@ export const brainConfig: Effect.Effect<
           "BRAIN_GITHUB_GATEWAY",
         ),
       ),
+    },
+    updates: {
+      toolPrefix: yield* Config.option(
+        Config.schema(AbsolutePath, "BRAIN_TOOL_PREFIX").pipe(
+          Config.orElse(() =>
+            Config.schema(AbsolutePath, "HOME").pipe(Config.map((home) => `${home}/.local`)),
+          ),
+        ),
+      ),
+      repository: yield* Config.schema(
+        Schema.String.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]*\/[A-Za-z0-9_.-]+$/)),
+        "BRAIN_UPDATE_REPOSITORY",
+      ).pipe(Config.withDefault("alessandrojcm/opencode-remote")),
     },
   };
 });

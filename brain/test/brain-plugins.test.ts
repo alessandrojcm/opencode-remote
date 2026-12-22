@@ -98,6 +98,10 @@ const host = Layer.effect(
         awaitRoute: () => Effect.die("unused"),
         prepareTemplate: Effect.die("unused"),
       },
+      updates: {
+        claudeCode: { install: () => Effect.die("unused") },
+        pins: { request: () => Effect.die("unused") },
+      },
     });
   }),
 ).pipe(Layer.provide(TaskHolds.layer()), Layer.provide(SpriteHolds.layerMemory));

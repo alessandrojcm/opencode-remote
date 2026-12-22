@@ -6,6 +6,8 @@ import type { ConfigReposInterface, ConfigRepoKind } from "../config-repos/confi
 import type { SecretsInterface } from "../config-repos/secrets.ts";
 import type { ProjectSecretsInterface } from "../config-repos/project-secrets.ts";
 import type { ProjectLifecycleInterface } from "../lifecycle/lifecycle.ts";
+import type { ClaudeCodeInterface } from "../updates/claude-code.ts";
+import type { PinRequestsInterface } from "../updates/pin-requests.ts";
 
 /**
  * The pinned OpenCode release whose internal layer nodes the seams replace: the Brain's exact
@@ -19,7 +21,7 @@ export const OPENCODE_VERSION = brainPackage.dependencies["@opencode/server"];
  * release. The loader refuses a file whose `serverVersion` differs, so a plugin built for
  * another server never runs. Bump the leading number when `BrainHostInterface` changes.
  */
-export const BRAIN_HOST_VERSION = `12+opencode-${OPENCODE_VERSION}`;
+export const BRAIN_HOST_VERSION = `13+opencode-${OPENCODE_VERSION}`;
 
 /**
  * Brain plugins whose loss breaks the app, Control plane features included. Config `remove`s
@@ -73,6 +75,14 @@ export interface BrainHostInterface {
    * `discard`: destroying a Sandbox stays with the User (the project picker's reopen).
    */
   readonly lifecycle: Omit<ProjectLifecycleInterface, "discard">;
+  /**
+   * Host tool updates: Claude Code installs on the Brain at once, and pin changes go through the
+   * repository's `update-pins.yml` workflow, so the next deploy keeps what was installed.
+   */
+  readonly updates: {
+    readonly claudeCode: ClaudeCodeInterface;
+    readonly pins: PinRequestsInterface;
+  };
 }
 
 export class BrainHost extends Context.Service<BrainHost, BrainHostInterface>()(
