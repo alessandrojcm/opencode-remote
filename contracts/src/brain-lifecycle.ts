@@ -81,7 +81,10 @@ export const LifecycleOperation = Schema.Struct({
   error: Schema.optional(Schema.String),
 });
 
-/** A resource a build created or may have created; never deleted automatically. */
+/**
+ * A resource a build created or may have created; deleted only when the User reopens a
+ * failed create, which discards it and creates the Project again.
+ */
 export const LifecycleResource = Schema.Struct({
   kind: Schema.Literal("sprite"),
   name: Schema.String,

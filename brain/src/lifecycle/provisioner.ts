@@ -39,6 +39,8 @@ export interface SandboxProvisionerInterface {
   readonly create: (name: string) => Effect.Effect<void, ProvisionError>;
   /** Makes an existing Sandbox reachable through the Brain's transport. Idempotent. */
   readonly connect: (name: string) => Effect.Effect<void, ProvisionError>;
+  /** Destroys Sandbox `name` and everything on it. Succeeds when it does not exist. */
+  readonly destroy: (name: string) => Effect.Effect<void, ProvisionError>;
   /**
    * Makes sure the template has the checkpoint `create` forks, building it when missing, so the
    * first creation after a release does not wait for a build. Idempotent.
@@ -670,6 +672,22 @@ export class SandboxProvisioner extends Context.Service<
                 Effect.mapError(() => failed(name, "The Sandbox's host key could not be pinned")),
               );
             }),
+          // A Sprite that is already gone is what destroying it wanted; the list says whether it is.
+          destroy: (name) =>
+            sprites.destroy(name).pipe(
+              Effect.catchTag("SpritesError", () =>
+                sprites.list().pipe(
+                  Effect.flatMap((listed) =>
+                    listed.some((each) => each.name === name)
+                      ? Effect.fail(failed(name, "The Sandbox could not be destroyed"))
+                      : Effect.void,
+                  ),
+                  Effect.catchTag("SpritesError", () =>
+                    Effect.fail(failed(name, "The Sandbox could not be destroyed")),
+                  ),
+                ),
+              ),
+            ),
         });
       }),
     );
@@ -701,6 +719,9 @@ export class SandboxProvisioner extends Context.Service<
             ),
           ),
         connect: () => Effect.void,
+        // The disk is shared with the Brain, so nothing on it is removed; the name is freed.
+        destroy: (name) =>
+          Ref.update(created, (names) => new Set([...names].filter((each) => each !== name))),
         prepareTemplate: Effect.succeed({ checkpoint: "local", built: false }),
       });
     }),
@@ -713,6 +734,7 @@ export class SandboxProvisioner extends Context.Service<
       SandboxProvisioner.of({
         create: (name) => Effect.fail(new ProvisionError({ sandbox: name, reason })),
         connect: (name) => Effect.fail(new ProvisionError({ sandbox: name, reason })),
+        destroy: (name) => Effect.fail(new ProvisionError({ sandbox: name, reason })),
         prepareTemplate: Effect.fail(
           new ProvisionError({ sandbox: SandboxNetwork.template, reason }),
         ),

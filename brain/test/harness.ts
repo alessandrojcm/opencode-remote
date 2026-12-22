@@ -137,6 +137,8 @@ export async function startHarness(
           BRAIN_PID_DIRECTORY: pidDirectory,
           BRAIN_SPRITE_API: path.join(root, "sprite-api.sock"),
           BRAIN_FS_AGENT_PACKAGE: fsAgentTarball,
+          // The project picker's root is made at boot; never the host's `/projects`.
+          BRAIN_PROJECTS_ROOT: path.join(root, "picker"),
           PORT: "0",
           ...options.env,
         },

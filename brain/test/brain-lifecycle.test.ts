@@ -228,6 +228,66 @@ describe("brain.lifecycle through the emitted Brain", () => {
     expect(await authorized(after.directory)).toBe(true);
   });
 
+  test("the project picker opens at the Projects root and lists Projects there", async () => {
+    // No Location: the picker's root. The fixture has no GitHub Connector, so only the existing
+    // Project shows, as an owner folder and a repository folder.
+    const located = await h.request("GET", "/api/location");
+
+    expect(located.status, located.text).toBe(200);
+    expect(located.body).toMatchObject({ directory: projectsRoot });
+
+    const paths = async (pathname: string) => {
+      const response = await h.request("GET", pathname);
+
+      expect(response.status, response.text).toBe(200);
+
+      return Schema.decodeUnknownSync(
+        Schema.Struct({
+          location: Schema.Struct({ directory: Schema.String }),
+          data: Schema.Array(Schema.Struct({ path: Schema.String, type: Schema.String })),
+        }),
+      )(response.body);
+    };
+
+    const owners = await paths(`/api/fs/list?path=${encodeURIComponent(projectsRoot)}`);
+
+    expect(owners).toEqual({
+      location: expect.objectContaining({ directory: projectsRoot }),
+      data: [{ path: "o/", type: "directory" }],
+    });
+
+    const repositories = await paths(
+      `/api/fs/list?path=${encodeURIComponent(path.join(projectsRoot, "o"))}`,
+    );
+
+    expect(repositories.data).toEqual([{ path: "o/app/", type: "directory" }]);
+
+    // The routed Working copy lists its real files.
+    const working = await paths(
+      `/api/fs/list?path=${encodeURIComponent(path.join(projectsRoot, "o", "app"))}`,
+    );
+
+    expect(working.data).toContainEqual({ path: "o/app/README.md", type: "file" });
+
+    const found = await paths("/api/fs/find?query=ap&type=directory");
+
+    expect(found.data).toEqual([{ path: "o/app/", type: "directory" }]);
+  });
+
+  test("opening a repository that cannot be created fails at once and creates nothing", async () => {
+    const directory = path.join(projectsRoot, "o", "private");
+    const before = await call("projects");
+    const opened = await h.request("GET", "/api/location", { directory });
+
+    expect(opened.status).toBe(404);
+    expect(opened.body).toMatchObject({
+      location: { directory },
+      message: expect.stringMatching(/^o\/private cannot be opened: /),
+    });
+    expect((await call("projects")).body).toEqual(before.body);
+    expect(existsSync(directory)).toBe(false);
+  });
+
   test("answers only at the Brain's RPC Location", async () => {
     const response = await h.request("POST", "/api/rpc/brain.lifecycle/projects", {
       directory: h.projects.a,

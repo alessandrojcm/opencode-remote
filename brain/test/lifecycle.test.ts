@@ -506,6 +506,7 @@ describe("ProjectLifecycle create", () => {
       SandboxProvisioner.of({
         create: (name) => Effect.sync(() => void created.push(name)),
         connect: () => Effect.void,
+        destroy: () => Effect.void,
         prepareTemplate: Effect.die("unused"),
       }),
     );
@@ -633,6 +634,7 @@ describe("ProjectLifecycle fatal stages", () => {
             new ProvisionError({ sandbox: name, reason: "The Sprite could not be created" }),
           ),
         connect: () => Effect.void,
+        destroy: () => Effect.void,
         prepareTemplate: Effect.die("unused"),
       }),
     );
@@ -727,6 +729,7 @@ describe("ProjectLifecycle awaitRoute", () => {
       SandboxProvisioner.of({
         create: () => Effect.never,
         connect: () => Effect.void,
+        destroy: () => Effect.void,
         prepareTemplate: Effect.die("unused"),
       }),
     );
@@ -778,6 +781,7 @@ describe("ProjectLifecycle durability", () => {
       SandboxProvisioner.of({
         create: (name) => Effect.sync(() => void created.push(name)),
         connect: () => Effect.void,
+        destroy: () => Effect.void,
         prepareTemplate: Effect.die("unused"),
       }),
     );

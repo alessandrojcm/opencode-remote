@@ -152,6 +152,21 @@ describe.each(contract)("SandboxProvisioner.%s", (_, layer) => {
 
     expect(result.reason).toBe("Sandbox sbx-new already exists; refusing to adopt it");
   });
+
+  test("destroys a Sandbox, so its name can be created again, and ignores one that is gone", async () => {
+    await run(
+      layer(),
+      Effect.gen(function* () {
+        const provisioner = yield* SandboxProvisioner;
+
+        yield* provisioner.create("sbx-new");
+        yield* provisioner.destroy("sbx-new");
+        yield* provisioner.destroy("sbx-new");
+        yield* provisioner.destroy("sbx-never");
+        yield* provisioner.create("sbx-new");
+      }),
+    );
+  });
 });
 
 describe("SandboxProvisioner.layer", () => {
