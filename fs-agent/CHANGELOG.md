@@ -1,5 +1,11 @@
 # @alessandrojcm/remote-opencode-fs-agent
 
+## 0.3.2
+
+### Patch Changes
+
+- Point `repository.url` at the renamed GitHub repository, `alessandrojcm/opencode-remote`, which npm trusted publishing requires to match.
+
 ## 0.3.1
 
 ### Patch Changes
