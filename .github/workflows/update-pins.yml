@@ -1,9 +1,9 @@
 # Moves a pinned tool version on main, started by the Brain's /update-opencode and /update-claude
 # commands (brain.updates, through its GitHub Connector) or by hand. It bumps the pins
 # (tooling/bump-pins.ts) on an `update-pins/<target>-<version>` branch and dispatches check.yml
-# there, as fs-agent-release.yml does for its PR. Only when that run's required `verify` passes is
-# main fast-forwarded to the commit: branch protection admits it because the commit carries a
-# passing `verify` on a branch up to date with main. Any failure aborts with main untouched.
+# there. Only when that run passes on the commit does it report `verify` as a commit status there
+# and fast-forward main, which branch protection admits for a commit with a passing `verify` that is
+# up to date with main. Any failure aborts with main untouched.
 #
 # A push made with GITHUB_TOKEN starts no other workflow, so an OpenCode bump dispatches the Deploy
 # workflow itself. A Claude Code bump does not deploy: /update-claude already installed that version
@@ -37,6 +37,8 @@ jobs:
       contents: write
       # Dispatches and watches check.yml, then dispatches deploy-brain.yml.
       actions: write
+      # The `verify` commit status for the commit check.yml passed.
+      statuses: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -81,8 +83,9 @@ jobs:
           git push --force origin "HEAD:refs/heads/$branch"
           echo "name=$branch" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      # The full `pnpm run verify`, reported as the required `verify` check on the commit.
-      - if: steps.diff.outputs.changed == 'true'
+      # The full `pnpm run verify` on the bump's own commit.
+      - id: verify
+        if: steps.diff.outputs.changed == 'true'
         name: Verify the bump with check.yml
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,7 +103,22 @@ jobs:
           done
           [ -n "$run" ] || { echo "check.yml did not start on $BRANCH" >&2; exit 1; }
           echo "::notice::verifying in run $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
           gh run watch "$run" --repo "$GITHUB_REPOSITORY" --exit-status
+      # Checks from a workflow_dispatch run never satisfy a required status check (GitHub's
+      # "Troubleshooting required status checks"), so report the run that just passed on this exact
+      # commit as the `verify` commit status, which GitHub's documentation recommends instead.
+      - if: steps.diff.outputs.changed == 'true'
+        name: Report the passed verify on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.branch.outputs.sha }}
+          RUN: ${{ steps.verify.outputs.run }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state=success -f context=verify \
+            -f description="check.yml passed on this commit" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
       - if: steps.diff.outputs.changed == 'true'
         name: Fast-forward main
         run: git push origin HEAD:main

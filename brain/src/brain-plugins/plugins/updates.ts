@@ -76,7 +76,7 @@ export default Plugin.define<Scope.Scope | BrainHost>({
 
         yield* report(
           input,
-          `[brain.updates] Requested OpenCode ${version}. The workflow bumps the OpenCode, Claude Agent SDK and Effect pins, runs verify (aborting on any failure), pushes to main and deploys; the Brain restarts when the release activates. Follow it at ${pinned.runs}`,
+          `[brain.updates] Requested OpenCode ${version}. The workflow bumps the OpenCode and Claude Agent SDK pins (refusing a release on another Effect), verifies the bump with check.yml, and only then moves main and deploys; the Brain restarts when the release activates. Follow it at ${pinned.runs}`,
         );
       });
 

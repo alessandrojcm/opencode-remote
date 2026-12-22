@@ -141,10 +141,12 @@ The Brain's `/update-opencode` and `/update-claude` commands ([tool updates](../
 dispatch `.github/workflows/update-pins.yml`, which can also be run by hand (target
 `opencode` or `claude-code`, version `X.Y.Z` or a dist-tag). It runs `tooling/bump-pins.ts`,
 updates the lockfile and pushes the commit to an `update-pins/<target>-<version>` branch, then
-dispatches `check.yml` there and waits for it. Only when that run's `verify` passes does it
-fast-forward `main` to the commit, which branch protection admits because the commit carries a
-passing `verify` and is up to date with `main` (GitHub Actions cannot be a bypass actor on a
-personal repository). Any failure, including `main` moving meanwhile, leaves `main` untouched;
+dispatches `check.yml` there and waits for it. Checks from a `workflow_dispatch` run never satisfy
+a required status check, so only when that run passes on the commit does the workflow post a
+`verify` commit status on it (with `GITHUB_TOKEN`, as GitHub recommends) and fast-forward `main`,
+which branch protection admits for a commit with a passing `verify` that is up to date with `main`
+(GitHub Actions cannot be a bypass actor on a personal repository). Any failure, including `main`
+moving meanwhile, leaves `main` untouched;
 the branch is deleted either way. Because a `GITHUB_TOKEN` push starts no workflow, an OpenCode
 bump then dispatches the Deploy workflow, which verifies again (the commit has no pull request)
 before deploying. A Claude Code bump does not deploy: `/update-claude` already installed it, and
