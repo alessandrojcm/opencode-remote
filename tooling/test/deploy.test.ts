@@ -696,7 +696,8 @@ test("the operator CLI computes the digest without a token and needs one to reac
   expect(digest.stderr).toBe("");
   expect(digest.stdout.trim()).toMatch(/^[a-f0-9]{64}$/);
   expect(cli("active").stderr).toContain("root token is required");
-});
+  // Three cold Node starts take over 13 s when the whole suite runs beside them.
+}, 60_000);
 
 test("rollback leaves the Brain alone when the failed release never became active", () => {
   const brain = brainHome([first, second]);

@@ -406,7 +406,10 @@ describe("ProjectPicker.layer opening", () => {
           first,
           second,
           waiting,
-          reopened: yield* picker.open(directory).pipe(Effect.exit),
+          // The released create may outlast one 200 ms limit, so reopen as the User would.
+          reopened: yield* picker
+            .open(directory)
+            .pipe(Effect.retry({ while: (error) => error.outcome === "building" }), Effect.exit),
         };
       }),
     );
